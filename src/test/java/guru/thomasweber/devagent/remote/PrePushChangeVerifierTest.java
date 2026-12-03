@@ -5,6 +5,7 @@ import guru.thomasweber.devagent.spi.build.SanitizedLog;
 import guru.thomasweber.devagent.testutil.GateVerdictMother;
 import guru.thomasweber.devagent.workspace.BackendBuildService;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
+import guru.thomasweber.devagent.workspace.PathGuard;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -83,6 +84,22 @@ class PrePushChangeVerifierTest {
         assertThat(verifier.verifyChanges(tempDir, "target-agent", "sha-1", null)).isTrue();
         assertThat(verifier.verifyChanges(tempDir, "target-agent", "sha-blank", "adrs")).isTrue();
         assertThat(verifier.verifyChanges(tempDir, "target-agent", null, "adrs")).isTrue();
+
+        when(worktreeService.computeDiffAgainstBase(tempDir, "sha-protected"))
+            .thenReturn("diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml\n--- a/.github/workflows/ci.yml\n+++ b/.github/workflows/ci.yml\n+evil")
+            .thenReturn("diff --git a/src/Safe.java b/.husky/pre-commit\n+evil");
+        assertThat(verifier.verifyChanges(tempDir, "target-agent", "sha-protected", "adrs")).isFalse();
+        assertThat(verifier.verifyChanges(tempDir, "target-agent", "sha-protected", "adrs")).isFalse();
+
+        when(worktreeService.computeDiffAgainstBase(tempDir, "sha-plus"))
+            .thenReturn("--- a/.gitlab-ci.yml\n+++ b/.gitlab-ci.yml\n+evil")
+            .thenReturn("--- a/src/Safe.java\n+++ b/.gitlab-ci.yml\n+evil");
+        assertThat(verifier.verifyChanges(tempDir, "target-agent", "sha-plus", "adrs")).isFalse();
+        assertThat(verifier.verifyChanges(tempDir, "target-agent", "sha-plus", "adrs")).isFalse();
+
+        assertThat(PathGuard.isProtectedAutomationPath(null)).isFalse();
+        assertThat(PathGuard.isProtectedAutomationPath("  ")).isFalse();
+        assertThat(PathGuard.isProtectedAutomationPath("./mvnw")).isTrue();
 
         PrePushChangeVerifier minimal = new PrePushChangeVerifier(null, null, worktreeService, null);
         assertThat(minimal.verifyChanges(tempDir, "target-agent", "sha-1", "adrs")).isTrue();

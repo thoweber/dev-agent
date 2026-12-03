@@ -67,7 +67,10 @@ class WorkspaceRulesLoaderTest {
                   - "docs/adr/*.md"
             """);
         Files.createDirectories(customProject.resolve("guidelines/sub"));
-        Files.writeString(customProject.resolve("guidelines/sub/01-custom.md"), "# Custom Nested Rule");
+        Files.writeString(
+            customProject.resolve("guidelines/sub/01-custom.md"),
+            "# Custom Nested Rule\nsecret=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234\n"
+        );
         Files.createDirectories(customProject.resolve("docs/adr"));
         Files.writeString(customProject.resolve("docs/adr/ADR-001.md"), "# Excluded from rules block");
 
@@ -76,7 +79,7 @@ class WorkspaceRulesLoaderTest {
 
         assertThat(loaded)
             .contains("Custom Nested Rule")
-            .doesNotContain("Excluded from rules block");
+            .doesNotContain("Excluded from rules block", "ghp_1234567890");
 
         Files.writeString(customProject.resolve(".agents/dev-agent.yaml"), """
             agent:

@@ -168,5 +168,11 @@ class CodeWorkspaceToolsTest {
         assertThatThrownBy(() -> CodeWorkspaceTools.runInRemoteRemediationScope(() ->
             tools.writeWorkspaceFile(".agents", "bad")
         )).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> CodeWorkspaceTools.runInRemoteRemediationScope(() ->
+            tools.writeWorkspaceFile(".mvn/wrapper/maven-wrapper.properties", "bad")
+        )).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> CodeWorkspaceTools.runInRemoteRemediationScope(() ->
+            tools.writeWorkspaceFile(".gitlab-ci.yml", "bad")
+        )).isInstanceOf(SecurityException.class);
     }
 }

@@ -20,7 +20,6 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -42,13 +41,6 @@ public class CodeWorkspaceTools {
         "target-agent",
         ".cache-agent",
         "node_modules"
-    );
-    private static final Set<String> PROTECTED_WRAPPER_FILES = Set.of(
-        "mvnw",
-        "mvnw.cmd",
-        "mvnw.bat",
-        "gradlew",
-        "gradlew.bat"
     );
 
     private final WorkspaceContextResolver contextResolver;
@@ -187,12 +179,7 @@ public class CodeWorkspaceTools {
         if (!Boolean.TRUE.equals(REMOTE_REMEDIATION_ACTIVE.orElse(Boolean.FALSE))) {
             return;
         }
-        String normalized = repoPath.relativize().toString().replace('\\', '/').toLowerCase(Locale.ROOT);
-        if (normalized.startsWith(".github/")
-            || ".github".equals(normalized)
-            || normalized.startsWith(".agents/")
-            || ".agents".equals(normalized)
-            || PROTECTED_WRAPPER_FILES.contains(normalized)) {
+        if (PathGuard.isProtectedAutomationPath(repoPath.relativize().toString())) {
             throw new SecurityException("Refusing modification to protected automation or wrapper path during remote remediation: " + repoPath.relativize());
         }
     }

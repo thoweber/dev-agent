@@ -60,8 +60,12 @@ class MetricLogEntityIT {
     @Test
     @DisplayName("Given MetricLogEntity missing non-nullable phaseName - when persisted - then database constraint fails")
     void givenMissingRequiredColumn_whenPersisted_thenRejectsWithPersistenceException() {
-        assertThatThrownBy(() -> QuarkusTransaction.requiringNew().run(MetricLogEntityIT::persistInvalidMetric))
+        assertThatThrownBy(MetricLogEntityIT::runInvalidMetricTx)
             .isInstanceOf(RuntimeException.class);
+    }
+
+    private static void runInvalidMetricTx() {
+        QuarkusTransaction.requiringNew().run(MetricLogEntityIT::persistInvalidMetric);
     }
 
     private static void persistInvalidMetric() {

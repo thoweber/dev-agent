@@ -44,8 +44,8 @@ class RemoteEndpointValidatorTest {
     }
 
     @Test
-    @DisplayName("Given redirect to loopback or private/link-local/CGNAT IPs - when validated - then permits loopback and blocks private ranges")
-    void givenRedirectTarget_whenValidated_thenBlocksPrivateAndLinkLocalIps() throws Exception {
+    @DisplayName("Given redirect to loopback, private/link-local/CGNAT IPs, or public host - when validated - then enforces SSRF rules")
+    void givenRedirectTarget_whenValidated_thenBlocksPrivateAndLinkLocalIps() {
         assertThat(validator.validateRedirectUri("http://127.0.0.1:8089/logs/1.txt")).isNotNull();
 
         assertThatThrownBy(() -> validator.validateRedirectUri("https://169.254.169.254/latest/meta-data"))
@@ -56,7 +56,15 @@ class RemoteEndpointValidatorTest {
             .hasMessageContaining("private or link-local");
         assertThatThrownBy(() -> validator.validateRedirectUri("https://100.64.0.1/cgnat"))
             .isInstanceOf(RemoteException.class);
+        assertThatThrownBy(() -> validator.validateRedirectUri("https://nonexistent.invalid.example/path"))
+            .isInstanceOf(RemoteException.class)
+            .hasMessageContaining("Failed to resolve redirect host");
+        assertThat(validator.validateRedirectUri("https://8.8.8.8/public.log")).isNotNull();
+    }
 
+    @Test
+    @DisplayName("Given IPv4, IPv6, and loopback host candidates - when inspected - then classifies unsafe and loopback addresses accurately")
+    void givenIpAddressesAndHosts_whenInspected_thenClassifiesRangesAccurately() throws Exception {
         assertThat(RemoteEndpointValidator.isUnsafeRedirectAddress(InetAddress.getByName("100.64.0.1"))).isTrue();
         assertThat(RemoteEndpointValidator.isUnsafeRedirectAddress(InetAddress.getByName("100.127.255.254"))).isTrue();
         assertThat(RemoteEndpointValidator.isUnsafeRedirectAddress(InetAddress.getByName("100.63.0.1"))).isFalse();
@@ -72,9 +80,5 @@ class RemoteEndpointValidatorTest {
         assertThat(RemoteEndpointValidator.isLoopbackHost(null)).isFalse();
         assertThat(RemoteEndpointValidator.isLoopbackHost("::1")).isTrue();
         assertThat(RemoteEndpointValidator.isLoopbackHost("example.com")).isFalse();
-        assertThatThrownBy(() -> validator.validateRedirectUri("https://nonexistent.invalid.example/path"))
-            .isInstanceOf(RemoteException.class)
-            .hasMessageContaining("Failed to resolve redirect host");
-        assertThat(validator.validateRedirectUri("https://8.8.8.8/public.log")).isNotNull();
     }
 }

@@ -69,7 +69,8 @@ public class WorkspaceRulesLoader {
         StringBuilder sb = new StringBuilder();
         for (RepoPath ruleFile : matchedFiles) {
             try {
-                String content = PathGuard.readRegularFileBounded(ruleFile.toPath(), PathGuard.DEFAULT_MAX_TEXT_FILE_BYTES);
+                String raw = PathGuard.readRegularFileBounded(ruleFile.toPath(), PathGuard.DEFAULT_MAX_TEXT_FILE_BYTES);
+                String content = secretFilter.sanitize(raw).value();
                 if (sb.length() + content.length() > MAX_RULES_CONTEXT_CHARS) {
                     int remaining = MAX_RULES_CONTEXT_CHARS - sb.length();
                     if (remaining > 0) {

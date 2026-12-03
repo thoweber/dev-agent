@@ -12,19 +12,57 @@ import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.EnumSet;
+import java.util.Locale;
 import java.util.Set;
 
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 /**
- * Shared path canonicalization, bounded no-follow reads, and owner-only atomic file writes.
+ * Shared path canonicalization, bounded no-follow reads, owner-only atomic file writes,
+ * and deterministic automation/workflow path policy checks.
  */
 public final class PathGuard {
 
     public static final int DEFAULT_MAX_TEXT_FILE_BYTES = 1_048_576;
+    private static final Set<String> PROTECTED_AUTOMATION_DIRS = Set.of(
+        ".git",
+        ".github",
+        ".agents",
+        ".mvn",
+        "gradle",
+        ".husky",
+        ".circleci"
+    );
+    private static final Set<String> PROTECTED_AUTOMATION_FILES = Set.of(
+        "mvnw",
+        "mvnw.cmd",
+        "mvnw.bat",
+        "gradlew",
+        "gradlew.bat",
+        ".gitlab-ci.yml"
+    );
 
     private PathGuard() {
+    }
+
+    public static boolean isProtectedAutomationPath(String relativePath) {
+        if (isNull(relativePath) || relativePath.isBlank()) {
+            return false;
+        }
+        String normalized = relativePath.trim().replace('\\', '/').toLowerCase(Locale.ROOT);
+        while (normalized.startsWith("./")) {
+            normalized = normalized.substring(2);
+        }
+        if (PROTECTED_AUTOMATION_FILES.contains(normalized)) {
+            return true;
+        }
+        for (String protectedDir : PROTECTED_AUTOMATION_DIRS) {
+            if (protectedDir.equals(normalized) || normalized.startsWith(protectedDir + "/")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static Path toRealOrNormalized(Path path) {

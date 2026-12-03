@@ -5,6 +5,7 @@ import guru.thomasweber.devagent.model.GateVerdict;
 import guru.thomasweber.devagent.spi.build.SanitizedLog;
 import guru.thomasweber.devagent.workspace.BackendBuildService;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
+import guru.thomasweber.devagent.workspace.PathGuard;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -74,11 +75,18 @@ public class PrePushChangeVerifier {
     }
 
     private boolean verifyArchitectGate(Path worktreePath, String diffBaseRef, String retrievedAdrs) {
-        if (Objects.isNull(architectGatekeeper) || Objects.isNull(diffBaseRef) || diffBaseRef.isBlank()) {
+        if (Objects.isNull(diffBaseRef) || diffBaseRef.isBlank()) {
             return true;
         }
         String diff = gitWorktreeService.computeDiffAgainstBase(worktreePath, diffBaseRef);
         if (Objects.isNull(diff) || diff.isBlank()) {
+            return true;
+        }
+        if (hasProtectedPathModification(diff)) {
+            LOG.warn("Rejected remediation diff modifying protected CI, hook, or wrapper paths.");
+            return false;
+        }
+        if (Objects.isNull(architectGatekeeper)) {
             return true;
         }
         GateVerdict verdict = architectGatekeeper.evaluate(diff, Objects.requireNonNullElse(retrievedAdrs, ""));
@@ -87,5 +95,28 @@ public class PrePushChangeVerifier {
             return false;
         }
         return true;
+    }
+
+    private static boolean hasProtectedPathModification(String diff) {
+        for (String line : diff.split("\\R")) {
+            if (isProtectedHeaderPath(line)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isProtectedHeaderPath(String line) {
+        if (line.startsWith("+++ b/") || line.startsWith("--- a/")) {
+            return PathGuard.isProtectedAutomationPath(line.substring(6));
+        }
+        if (line.startsWith("diff --git a/")) {
+            int split = line.indexOf(" b/");
+            if (split > 13) {
+                return PathGuard.isProtectedAutomationPath(line.substring(13, split))
+                    || PathGuard.isProtectedAutomationPath(line.substring(split + 3));
+            }
+        }
+        return false;
     }
 }
