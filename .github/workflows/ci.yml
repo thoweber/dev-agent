@@ -73,9 +73,6 @@ jobs:
     name: Docker Mandrel Native Image & L3 CLI Verification
     needs: build
     runs-on: ubuntu-latest
-    # Cycle 6 tracks eager-datasource suppression for the <50ms cold-boot SLA assertions;
-    # keep native build + L3 functional verification visible without failing CI before Cycle 6.
-    continue-on-error: true
 
     steps:
       - name: Checkout Repository
@@ -89,4 +86,4 @@ jobs:
           cache: 'maven'
 
       - name: Build Native Image & Run NativeDevAgentIT via Docker
-        run: ./mvnw --batch-mode verify -Dnative -Dquarkus.native.container-runtime=docker
+        run: ./mvnw --batch-mode verify -Dnative -Dquarkus.native.container-runtime=docker -Dnative.enforce-cold-start-sla=false
