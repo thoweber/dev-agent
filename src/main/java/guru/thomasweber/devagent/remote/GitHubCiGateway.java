@@ -51,20 +51,20 @@ public class GitHubCiGateway {
         String authHeader = RemoteAuthHeaders.formatBearerAuth(token);
         List<CiCheckRun> runs = new ArrayList<>();
         int page = 1;
-        while (page <= MAX_PAGES) {
+        boolean hasMorePages = true;
+        while (page <= MAX_PAGES && hasMorePages) {
             GitHubDtos.CheckRunsResponse response = restClient.listCheckRuns(
                 authHeader, coord.owner(), coord.repo(), headSha, PAGE_SIZE, page
             );
             if (isNull(response) || response.checkRuns().isEmpty()) {
-                break;
+                hasMorePages = false;
+            } else {
+                for (GitHubDtos.CheckRunItem item : response.checkRuns()) {
+                    runs.add(toDomain(item, null));
+                }
+                hasMorePages = runs.size() < response.totalCount() && response.checkRuns().size() >= PAGE_SIZE;
+                page++;
             }
-            for (GitHubDtos.CheckRunItem item : response.checkRuns()) {
-                runs.add(toDomain(item, null));
-            }
-            if (runs.size() >= response.totalCount() || response.checkRuns().size() < PAGE_SIZE) {
-                break;
-            }
-            page++;
         }
         return List.copyOf(runs);
     }

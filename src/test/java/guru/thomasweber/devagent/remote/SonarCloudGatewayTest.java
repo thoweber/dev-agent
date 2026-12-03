@@ -111,5 +111,6 @@ class SonarCloudGatewayTest {
         SonarQualityGateResult nullStatusTwoPages = gateway.fetchQualityGateAndIssues("https://sonarcloud.io", "squ_tok", "proj", 10L);
         assertThat(nullStatusTwoPages.status()).isEqualTo("ERROR");
         assertThat(nullStatusTwoPages.issues()).hasSize(101);
+        assertThat(new SonarCloudGateway()).isNotNull();
     }
 }

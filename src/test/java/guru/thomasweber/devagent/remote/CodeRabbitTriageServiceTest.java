@@ -67,8 +67,7 @@ class CodeRabbitTriageServiceTest {
             mock(AdrContextRetriever.class),
             mock(VerifiedBranchPublisher.class),
             new SecretRedactionFilter(),
-            Clock.fixed(Instant.parse("2026-12-03T12:00:00Z"), ZoneOffset.UTC),
-            d -> {}
+            new PollingBackoff(Clock.fixed(Instant.parse("2026-12-03T12:00:00Z"), ZoneOffset.UTC), d -> {})
         );
 
         CodeRabbitTriageService.CodeRabbitTriageResult result = service.triageReviews(createRequest(config));
@@ -143,8 +142,7 @@ class CodeRabbitTriageServiceTest {
             factory, triageAi, remediationAi, adrRetriever,
             new VerifiedBranchPublisher(verifier, worktreeService),
             new SecretRedactionFilter(),
-            Clock.fixed(Instant.parse("2026-12-03T12:00:00Z"), ZoneOffset.UTC),
-            d -> {}
+            new PollingBackoff(Clock.fixed(Instant.parse("2026-12-03T12:00:00Z"), ZoneOffset.UTC), d -> {})
         );
 
         CodeRabbitTriageService.CodeRabbitTriageResult result = service.triageReviews(createRequest(defaultCrConfig(2)));
@@ -202,8 +200,7 @@ class CodeRabbitTriageServiceTest {
         CodeRabbitTriageService service = new CodeRabbitTriageService(
             factory, triageAi, mock(RemoteRemediationAiService.class), adrRetriever,
             mock(VerifiedBranchPublisher.class), new SecretRedactionFilter(),
-            Clock.fixed(Instant.parse("2026-12-03T12:00:00Z"), ZoneOffset.UTC),
-            d -> {}
+            new PollingBackoff(Clock.fixed(Instant.parse("2026-12-03T12:00:00Z"), ZoneOffset.UTC), d -> {})
         );
 
         CodeRabbitTriageService.CodeRabbitTriageResult result = service.triageReviews(createRequest(defaultCrConfig(2)));
@@ -278,8 +275,7 @@ class CodeRabbitTriageServiceTest {
         CodeRabbitTriageService service = new CodeRabbitTriageService(
             factory, triageAi, mock(RemoteRemediationAiService.class), adrRetriever,
             new VerifiedBranchPublisher(verifier, worktreeService), new SecretRedactionFilter(),
-            Clock.fixed(Instant.parse("2026-12-03T12:00:00Z"), ZoneOffset.UTC),
-            d -> {}
+            new PollingBackoff(Clock.fixed(Instant.parse("2026-12-03T12:00:00Z"), ZoneOffset.UTC), d -> {})
         );
 
         CodeRabbitTriageService.CodeRabbitTriageResult result = service.triageReviews(createRequest(defaultCrConfig(3)));
@@ -319,10 +315,11 @@ class CodeRabbitTriageServiceTest {
         CodeRabbitTriageService service = new CodeRabbitTriageService(
             factory, mock(CodeRabbitTriageAiService.class), mock(RemoteRemediationAiService.class),
             mock(AdrContextRetriever.class), mock(VerifiedBranchPublisher.class), new SecretRedactionFilter(),
-            advancingClock, d -> {}
+            new PollingBackoff(advancingClock, d -> {})
         );
 
-        assertThatThrownBy(() -> service.triageReviews(createRequest(defaultCrConfig(2))))
+        CodeRabbitTriageService.CodeRabbitTriageRequest req = createRequest(defaultCrConfig(2));
+        assertThatThrownBy(() -> service.triageReviews(req))
             .isInstanceOf(RemoteException.class)
             .hasMessageContaining("Bad credentials");
     }
@@ -372,8 +369,7 @@ class CodeRabbitTriageServiceTest {
         CodeRabbitTriageService service = new CodeRabbitTriageService(
             factory, triageAi, mock(RemoteRemediationAiService.class), adrRetriever,
             mock(VerifiedBranchPublisher.class), new SecretRedactionFilter(),
-            Clock.fixed(Instant.parse("2026-12-03T12:00:00Z"), ZoneOffset.UTC),
-            d -> {}
+            new PollingBackoff(Clock.fixed(Instant.parse("2026-12-03T12:00:00Z"), ZoneOffset.UTC), d -> {})
         );
 
         CodeRabbitTriageService.CodeRabbitTriageResult result = service.triageReviews(createRequest(defaultCrConfig(2)));
@@ -418,8 +414,7 @@ class CodeRabbitTriageServiceTest {
             adrRetriever,
             new VerifiedBranchPublisher(verifier, worktreeService),
             new SecretRedactionFilter(),
-            Clock.fixed(Instant.parse("2026-12-03T12:00:00Z"), ZoneOffset.UTC),
-            d -> {}
+            new PollingBackoff(Clock.fixed(Instant.parse("2026-12-03T12:00:00Z"), ZoneOffset.UTC), d -> {})
         );
 
         CodeRabbitTriageService.CodeRabbitTriageResult result = service.triageReviews(createRequest(defaultCrConfig(2)));
@@ -474,8 +469,7 @@ class CodeRabbitTriageServiceTest {
             adrRetriever,
             new VerifiedBranchPublisher(verifier, worktreeService),
             new SecretRedactionFilter(),
-            Clock.fixed(Instant.parse("2026-12-03T12:00:00Z"), ZoneOffset.UTC),
-            d -> {}
+            new PollingBackoff(Clock.fixed(Instant.parse("2026-12-03T12:00:00Z"), ZoneOffset.UTC), d -> {})
         );
 
         CodeRabbitTriageService.CodeRabbitTriageResult result = service.triageReviews(createRequest(defaultCrConfig(2)));
@@ -495,6 +489,9 @@ class CodeRabbitTriageServiceTest {
             any(), eq("tok"), eq("T-3"),
             argThat(body -> body.startsWith("Keep explicit invariant."))
         );
+        assertThat(new CodeRabbitTriageService(
+            gateway, triageAi, mock(RemoteRemediationAiService.class), adrRetriever, null, new SecretRedactionFilter()
+        )).isNotNull();
     }
 
     private DevAgentConfig defaultCrConfig(int maxTurns) {

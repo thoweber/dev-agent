@@ -119,7 +119,8 @@ class GitHubRemoteResolverTest {
             """);
         GitHubRemoteResolver resolver = new GitHubRemoteResolver(subprocess);
 
-        assertThatThrownBy(() -> resolver.resolve(tempDir, insecureConfig.delivery().github()))
+        DevAgentConfig.DeliveryConfig.GithubConfig githubConfig = insecureConfig.delivery().github();
+        assertThatThrownBy(() -> resolver.resolve(tempDir, githubConfig))
             .isInstanceOf(RemoteException.class)
             .hasMessageContaining("insecure http");
     }
@@ -165,5 +166,15 @@ class GitHubRemoteResolverTest {
             .hasValueSatisfying(coord -> assertThat(coord.apiBaseUrl()).isEqualTo("https://api.github.com"));
         assertThat(resolver.resolve(tempDir, null))
             .hasValueSatisfying(coord -> assertThat(coord.apiBaseUrl()).isEqualTo("https://api.github.com"));
+
+        when(subprocess.execute(any(), eq(tempDir), any()))
+            .thenReturn(ProcessResultMother.success("https://github.com//thoweber/dev-agent/"))
+            .thenReturn(ProcessResultMother.success("https://user@/thoweber/dev-agent.git"))
+            .thenReturn(ProcessResultMother.success("   "));
+        assertThat(resolver.resolve(tempDir, null))
+            .hasValueSatisfying(coord -> assertThat(coord.repo()).isEqualTo("dev-agent"));
+        assertThat(resolver.resolve(tempDir, null)).isEmpty();
+        assertThat(resolver.resolve(tempDir, null)).isEmpty();
+        assertThat(new GitHubRemoteResolver()).isNotNull();
     }
 }

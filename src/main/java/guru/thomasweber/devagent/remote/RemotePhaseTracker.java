@@ -46,16 +46,16 @@ public class RemotePhaseTracker {
 
     public void emitPhase(Path repoRoot, WorktreeState state, String phase, String message) {
         Instant now = Instant.now();
+        SanitizedOutput sanitized = secretFilter.sanitize(message);
         WorktreeState updated = state.toBuilder()
             .status(TaskStatus.CI_POLLING)
             .phase(phase)
             .updatedAt(now)
-            .lastMessage(message)
+            .lastMessage(sanitized.value())
             .build();
         socketService.writeHeartbeat(repoRoot, updated);
         if (nonNull(persistenceService)) {
             try {
-                SanitizedOutput sanitized = secretFilter.sanitize(message);
                 persistenceService.recordStateChange(
                     TaskStateChangeEvent.builder()
                         .projectId(state.projectId())

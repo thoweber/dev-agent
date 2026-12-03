@@ -50,27 +50,41 @@ public class PrePushChangeVerifier {
         String diffBaseRef,
         String retrievedAdrs
     ) {
-        if (nonNull(buildService) && buildService.hasApplicableBuildSystem(worktreePath)) {
-            SanitizedLog compileLog = buildService.compile(worktreePath, null, targetDir);
-            if (nonNull(compileLog) && (compileLog.exitCode() != 0 || compileLog.hasErrors())) {
-                LOG.warnf("Local compile verification failed before remote push (exit=%d)", compileLog.exitCode());
-                return false;
-            }
-            SanitizedLog testLog = buildService.test(worktreePath, null, "*Test", targetDir);
-            if (nonNull(testLog) && (testLog.exitCode() != 0 || testLog.hasErrors())) {
-                LOG.warnf("Local test verification failed before remote push (exit=%d)", testLog.exitCode());
-                return false;
-            }
+        if (!verifyBuildAndTests(worktreePath, targetDir)) {
+            return false;
         }
-        if (nonNull(architectGatekeeper) && nonNull(diffBaseRef) && !diffBaseRef.isBlank()) {
-            String diff = gitWorktreeService.computeDiffAgainstBase(worktreePath, diffBaseRef);
-            if (nonNull(diff) && !diff.isBlank()) {
-                GateVerdict verdict = architectGatekeeper.evaluate(diff, Objects.requireNonNullElse(retrievedAdrs, ""));
-                if (nonNull(verdict) && !verdict.approved()) {
-                    LOG.warnf("ArchitectGatekeeper rejected remediation diff: %s", secretFilter.sanitize(verdict.summary()).value());
-                    return false;
-                }
-            }
+        return verifyArchitectGate(worktreePath, diffBaseRef, retrievedAdrs);
+    }
+
+    private boolean verifyBuildAndTests(Path worktreePath, String targetDir) {
+        if (Objects.isNull(buildService) || !buildService.hasApplicableBuildSystem(worktreePath)) {
+            return true;
+        }
+        SanitizedLog compileLog = buildService.compile(worktreePath, null, targetDir);
+        if (nonNull(compileLog) && (compileLog.exitCode() != 0 || compileLog.hasErrors())) {
+            LOG.warnf("Local compile verification failed before remote push (exit=%d)", compileLog.exitCode());
+            return false;
+        }
+        SanitizedLog testLog = buildService.test(worktreePath, null, "*Test", targetDir);
+        if (nonNull(testLog) && (testLog.exitCode() != 0 || testLog.hasErrors())) {
+            LOG.warnf("Local test verification failed before remote push (exit=%d)", testLog.exitCode());
+            return false;
+        }
+        return true;
+    }
+
+    private boolean verifyArchitectGate(Path worktreePath, String diffBaseRef, String retrievedAdrs) {
+        if (Objects.isNull(architectGatekeeper) || Objects.isNull(diffBaseRef) || diffBaseRef.isBlank()) {
+            return true;
+        }
+        String diff = gitWorktreeService.computeDiffAgainstBase(worktreePath, diffBaseRef);
+        if (Objects.isNull(diff) || diff.isBlank()) {
+            return true;
+        }
+        GateVerdict verdict = architectGatekeeper.evaluate(diff, Objects.requireNonNullElse(retrievedAdrs, ""));
+        if (nonNull(verdict) && !verdict.approved()) {
+            LOG.warnf("ArchitectGatekeeper rejected remediation diff: %s", secretFilter.sanitize(verdict.summary()).value());
+            return false;
         }
         return true;
     }

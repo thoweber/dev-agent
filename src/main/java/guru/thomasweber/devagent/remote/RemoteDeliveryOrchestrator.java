@@ -19,6 +19,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 import static java.util.Objects.isNull;
+import static java.util.Objects.nonNull;
 
 /**
  * Coordinates the automated remote delivery lifecycle inside an isolated worktree:
@@ -80,61 +81,58 @@ public class RemoteDeliveryOrchestrator {
     ) {
     }
 
+    @RegisterForReflection
+    @Builder(toBuilder = true)
+    private record DeliveryContext(
+        Path repoRoot,
+        Path worktreePath,
+        GitHubCoordinate coordinate,
+        String token,
+        WorktreeState state,
+        String branch,
+        String rulesContext,
+        String baseCommit,
+        String targetDir,
+        DevAgentConfig config
+    ) {
+    }
+
+    private record PreparationOutcome(DeliveryContext context, RemoteDeliveryOutcome skipOutcome) {}
+
     public RemoteDeliveryOutcome deliver(DeliveryRequest request) {
-        if (isNull(request) || request.offline()) {
-            return skipped("Offline mode enabled (--offline); skipping remote delivery.");
-        }
-        Path repoRoot = request.repoRoot();
-        Path worktreePath = request.worktreePath();
-        if (!gitWorktreeService.isGitRepository(repoRoot) || !gitWorktreeService.hasRemote(repoRoot, "origin")) {
-            return skipped("No Git origin remote configured; skipping remote delivery.");
+        PreparationOutcome prep = prepareDelivery(request);
+        if (nonNull(prep.skipOutcome())) {
+            return prep.skipOutcome();
         }
 
-        DevAgentConfig config = Objects.requireNonNullElseGet(request.config(), () -> configLoader.loadForWorkspace(repoRoot));
-        Optional<GitHubCoordinate> coordOpt = remoteResolver.resolve(repoRoot, config.delivery().github());
-        if (coordOpt.isEmpty()) {
-            return skipped("Origin remote is not a configured GitHub repository.");
-        }
-        Optional<String> tokenOpt = credentialsResolver.resolveGitHubToken();
-        if (tokenOpt.isEmpty()) {
-            return skipped("GITHUB_TOKEN/GH_TOKEN not set; skipping remote delivery.");
-        }
-
-        GitHubCoordinate coord = coordOpt.get();
-        String token = tokenOpt.get();
-        WorktreeState state = request.state();
-        String branch = state.branch();
-        String rulesContext = rulesLoader.loadRulesContext(repoRoot);
-
-        phaseTracker.emitPhase(repoRoot, state, "PR_OPENING", "Pushing branch and opening Pull Request");
-        gitWorktreeService.commitChanges(worktreePath, "feat(" + state.taskId() + "): implement task changes");
-        gitWorktreeService.pushBranch(worktreePath, branch);
-        String headSha = gitWorktreeService.resolveCurrentCommit(worktreePath);
+        DeliveryContext ctx = prep.context();
+        phaseTracker.emitPhase(ctx.repoRoot(), ctx.state(), "PR_OPENING", "Pushing branch and opening Pull Request");
+        gitWorktreeService.commitChanges(ctx.worktreePath(), "feat(" + ctx.state().taskId() + "): implement task changes");
+        gitWorktreeService.pushBranch(ctx.worktreePath(), ctx.branch());
+        String headSha = gitWorktreeService.resolveCurrentCommit(ctx.worktreePath());
 
         PullRequestRef pr = draftPullRequestService.ensureDraftPullRequest(
-            coord, token, branch, config.delivery().github(), state.taskId(), request.instruction()
+            ctx.coordinate(), ctx.token(), ctx.branch(), ctx.config().delivery().github(), ctx.state().taskId(), request.instruction()
         );
 
-        phaseTracker.emitPhase(repoRoot, state, "CI_POLLING", "Polling remote CI checks for PR #" + pr.number());
-        RemoteCiHealingService.CiHealingResult ciResult = runCiCheck(request, coord, token, headSha, rulesContext, config);
+        phaseTracker.emitPhase(ctx.repoRoot(), ctx.state(), "CI_POLLING", "Polling remote CI checks for PR #" + pr.number());
+        RemoteCiHealingService.CiHealingResult ciResult = runCiCheck(ctx, headSha);
         if (ciResult.status() != CiCheckStatus.PASSED) {
             return failedOutcome(pr, true, ciResult.turnsUsed(), 0, 0, 0, ciResult.summary());
         }
         headSha = ciResult.headSha();
         int totalCiTurns = ciResult.turnsUsed();
 
-        phaseTracker.emitPhase(repoRoot, state, "SONAR_REMEDIATION", "Auditing SonarCloud Quality Gate for PR #" + pr.number());
+        phaseTracker.emitPhase(ctx.repoRoot(), ctx.state(), "SONAR_REMEDIATION", "Auditing SonarCloud Quality Gate for PR #" + pr.number());
         String sonarToken = credentialsResolver.resolveSonarToken().orElse(null);
-        SonarCloudRemediationService.SonarRemediationResult sonarResult = runSonarCheck(
-            request, coord, token, pr, headSha, rulesContext, sonarToken, config
-        );
+        SonarCloudRemediationService.SonarRemediationResult sonarResult = runSonarCheck(ctx, pr, headSha, sonarToken);
         if (!sonarResult.passed()) {
             return failedOutcome(pr, true, totalCiTurns, sonarResult.fixesApplied(), 0, 0, sonarResult.summary());
         }
         int totalSonarFixes = sonarResult.fixesApplied();
         if (totalSonarFixes > 0 && !Objects.equals(sonarResult.headSha(), headSha)) {
             headSha = Objects.requireNonNullElse(sonarResult.headSha(), headSha);
-            RemoteCiHealingService.CiHealingResult postSonarCi = runCiCheck(request, coord, token, headSha, rulesContext, config);
+            RemoteCiHealingService.CiHealingResult postSonarCi = runCiCheck(ctx, headSha);
             totalCiTurns += postSonarCi.turnsUsed();
             if (postSonarCi.status() != CiCheckStatus.PASSED) {
                 return failedOutcome(pr, true, totalCiTurns, totalSonarFixes, 0, 0, postSonarCi.summary());
@@ -142,73 +140,108 @@ public class RemoteDeliveryOrchestrator {
             headSha = postSonarCi.headSha();
         }
 
-        phaseTracker.emitPhase(repoRoot, state, "CODERABBIT_TRIAGE", "Triaging CodeRabbit review threads on PR #" + pr.number());
+        return runCodeRabbitAndFinalize(ctx, pr, headSha, sonarToken, totalCiTurns, totalSonarFixes);
+    }
+
+    private PreparationOutcome prepareDelivery(DeliveryRequest request) {
+        if (isNull(request) || request.offline()) {
+            return new PreparationOutcome(null, skipped("Offline mode enabled (--offline); skipping remote delivery."));
+        }
+        Path repoRoot = request.repoRoot();
+        if (!gitWorktreeService.isGitRepository(repoRoot) || !gitWorktreeService.hasRemote(repoRoot, "origin")) {
+            return new PreparationOutcome(null, skipped("No Git origin remote configured; skipping remote delivery."));
+        }
+        DevAgentConfig config = Objects.requireNonNullElseGet(request.config(), () -> configLoader.loadForWorkspace(repoRoot));
+        Optional<GitHubCoordinate> coordOpt = remoteResolver.resolve(repoRoot, config.delivery().github());
+        if (coordOpt.isEmpty()) {
+            return new PreparationOutcome(null, skipped("Origin remote is not a configured GitHub repository."));
+        }
+        Optional<String> tokenOpt = credentialsResolver.resolveGitHubToken();
+        if (tokenOpt.isEmpty()) {
+            return new PreparationOutcome(null, skipped("GITHUB_TOKEN/GH_TOKEN not set; skipping remote delivery."));
+        }
+        WorktreeState state = request.state();
+        DeliveryContext context = DeliveryContext.builder()
+            .repoRoot(repoRoot)
+            .worktreePath(request.worktreePath())
+            .coordinate(coordOpt.get())
+            .token(tokenOpt.get())
+            .state(state)
+            .branch(state.branch())
+            .rulesContext(rulesLoader.loadRulesContext(repoRoot))
+            .baseCommit(request.baseCommit())
+            .targetDir(request.targetDir())
+            .config(config)
+            .build();
+        return new PreparationOutcome(context, null);
+    }
+
+    private RemoteDeliveryOutcome runCodeRabbitAndFinalize(
+        DeliveryContext ctx,
+        PullRequestRef pr,
+        String headSha,
+        String sonarToken,
+        int initialCiTurns,
+        int initialSonarFixes
+    ) {
+        phaseTracker.emitPhase(ctx.repoRoot(), ctx.state(), "CODERABBIT_TRIAGE", "Triaging CodeRabbit review threads on PR #" + pr.number());
         CodeRabbitTriageService.CodeRabbitTriageResult triageResult = codeRabbitTriageService.triageReviews(
             CodeRabbitTriageService.CodeRabbitTriageRequest.builder()
-                .repoRoot(repoRoot)
-                .worktreePath(worktreePath)
-                .coordinate(coord)
-                .token(token)
+                .repoRoot(ctx.repoRoot())
+                .worktreePath(ctx.worktreePath())
+                .coordinate(ctx.coordinate())
+                .token(ctx.token())
                 .pullRequest(pr)
-                .branch(branch)
+                .branch(ctx.branch())
                 .headSha(headSha)
-                .rulesContext(rulesContext)
-                .targetDir(request.targetDir())
-                .deliveryConfig(config.delivery())
+                .rulesContext(ctx.rulesContext())
+                .targetDir(ctx.targetDir())
+                .deliveryConfig(ctx.config().delivery())
                 .build()
         );
+        int totalCiTurns = initialCiTurns;
+        int totalSonarFixes = initialSonarFixes;
         if (triageResult.pushedCommit()) {
-            headSha = Objects.requireNonNullElse(triageResult.headSha(), headSha);
-            RemoteCiHealingService.CiHealingResult postReviewCi = runCiCheck(request, coord, token, headSha, rulesContext, config);
+            String nextSha = Objects.requireNonNullElse(triageResult.headSha(), headSha);
+            RemoteCiHealingService.CiHealingResult postReviewCi = runCiCheck(ctx, nextSha);
             totalCiTurns += postReviewCi.turnsUsed();
             if (postReviewCi.status() != CiCheckStatus.PASSED) {
                 return failedOutcome(
-                    pr,
-                    true,
-                    totalCiTurns,
-                    totalSonarFixes,
-                    triageResult.resolvedThreads(),
-                    triageResult.deferredHumanThreads(),
-                    postReviewCi.summary()
+                    pr, true, totalCiTurns, totalSonarFixes,
+                    triageResult.resolvedThreads(), triageResult.deferredHumanThreads(), postReviewCi.summary()
                 );
             }
-            headSha = postReviewCi.headSha();
-
-            if (config.delivery().sonar().enabled()) {
+            if (ctx.config().delivery().sonar().enabled()) {
                 SonarCloudRemediationService.SonarRemediationResult postReviewSonar = runSonarCheck(
-                    request, coord, token, pr, headSha, rulesContext, sonarToken, config
+                    ctx, pr, postReviewCi.headSha(), sonarToken
                 );
                 totalSonarFixes += postReviewSonar.fixesApplied();
                 if (!postReviewSonar.passed()) {
                     return failedOutcome(
-                        pr,
-                        true,
-                        totalCiTurns,
-                        totalSonarFixes,
-                        triageResult.resolvedThreads(),
-                        triageResult.deferredHumanThreads(),
-                        postReviewSonar.summary()
+                        pr, true, totalCiTurns, totalSonarFixes,
+                        triageResult.resolvedThreads(), triageResult.deferredHumanThreads(), postReviewSonar.summary()
                     );
                 }
             }
         }
 
+        PullRequestRef effectivePr = pr;
         boolean promoted = false;
         if (!triageResult.humanInterventionRequired()) {
-            promoted = draftPullRequestService.promoteToReadyForReview(coord, token, pr);
+            promoted = draftPullRequestService.promoteToReadyForReview(ctx.coordinate(), ctx.token(), effectivePr);
             if (promoted) {
-                pr = pr.toBuilder().draft(false).build();
-                phaseTracker.emitPhase(repoRoot, state, "PR_PROMOTED", "Promoted PR #" + pr.number() + " to Ready for Review");
+                effectivePr = effectivePr.toBuilder().draft(false).build();
+                phaseTracker.emitPhase(ctx.repoRoot(), ctx.state(), "PR_PROMOTED", "Promoted PR #" + effectivePr.number() + " to Ready for Review");
             }
         }
 
         String summary = buildSuccessSummary(
-            pr, totalCiTurns, totalSonarFixes, triageResult.resolvedThreads(), triageResult.deferredHumanThreads(), triageResult.humanInterventionRequired()
+            effectivePr, totalCiTurns, totalSonarFixes, triageResult.resolvedThreads(), triageResult.deferredHumanThreads(), triageResult.humanInterventionRequired()
         );
         return RemoteDeliveryOutcome.builder()
             .executed(true)
             .skipped(false)
-            .pullRequest(pr)
+            .pullRequest(effectivePr)
             .deliverySucceeded(true)
             .promotedReady(promoted)
             .humanInterventionRequired(triageResult.humanInterventionRequired())
@@ -220,58 +253,47 @@ public class RemoteDeliveryOrchestrator {
             .build();
     }
 
-    private RemoteCiHealingService.CiHealingResult runCiCheck(
-        DeliveryRequest request,
-        GitHubCoordinate coord,
-        String token,
-        String headSha,
-        String rulesContext,
-        DevAgentConfig config
-    ) {
+    private RemoteCiHealingService.CiHealingResult runCiCheck(DeliveryContext ctx, String headSha) {
         return ciHealingService.pollAndHeal(
             RemoteCiHealingService.CiHealingRequest.builder()
-                .repoRoot(request.repoRoot())
-                .worktreePath(request.worktreePath())
-                .coordinate(coord)
-                .token(token)
-                .taskId(request.state().taskId())
-                .branch(request.state().branch())
+                .repoRoot(ctx.repoRoot())
+                .worktreePath(ctx.worktreePath())
+                .coordinate(ctx.coordinate())
+                .token(ctx.token())
+                .taskId(ctx.state().taskId())
+                .branch(ctx.branch())
                 .headSha(headSha)
-                .baseCommit(request.baseCommit())
-                .rulesContext(rulesContext)
-                .targetDir(request.targetDir())
-                .deliveryConfig(config.delivery())
-                .budgetConfig(config.budget())
+                .baseCommit(ctx.baseCommit())
+                .rulesContext(ctx.rulesContext())
+                .targetDir(ctx.targetDir())
+                .deliveryConfig(ctx.config().delivery())
+                .budgetConfig(ctx.config().budget())
                 .build()
         );
     }
 
     private SonarCloudRemediationService.SonarRemediationResult runSonarCheck(
-        DeliveryRequest request,
-        GitHubCoordinate coord,
-        String token,
+        DeliveryContext ctx,
         PullRequestRef pr,
         String headSha,
-        String rulesContext,
-        String sonarToken,
-        DevAgentConfig config
+        String sonarToken
     ) {
         return sonarRemediationService.remediateIfNeeded(
             SonarCloudRemediationService.SonarRemediationRequest.builder()
-                .repoRoot(request.repoRoot())
-                .worktreePath(request.worktreePath())
-                .coordinate(coord)
-                .githubToken(token)
-                .taskId(request.state().taskId())
+                .repoRoot(ctx.repoRoot())
+                .worktreePath(ctx.worktreePath())
+                .coordinate(ctx.coordinate())
+                .githubToken(ctx.token())
+                .taskId(ctx.state().taskId())
                 .pullRequest(pr)
-                .branch(request.state().branch())
+                .branch(ctx.branch())
                 .headSha(headSha)
-                .baseCommit(request.baseCommit())
-                .rulesContext(rulesContext)
-                .targetDir(request.targetDir())
+                .baseCommit(ctx.baseCommit())
+                .rulesContext(ctx.rulesContext())
+                .targetDir(ctx.targetDir())
                 .sonarToken(sonarToken)
-                .deliveryConfig(config.delivery())
-                .budgetConfig(config.budget())
+                .deliveryConfig(ctx.config().delivery())
+                .budgetConfig(ctx.config().budget())
                 .build()
         );
     }

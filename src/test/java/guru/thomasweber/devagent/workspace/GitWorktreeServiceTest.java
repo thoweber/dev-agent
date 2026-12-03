@@ -429,8 +429,9 @@ class GitWorktreeServiceTest {
         GitWorktreeService service = new GitWorktreeService(real, new GitExcludeManager());
         String diff = service.computeDiffAgainstBase(repo, baseSha);
 
-        assertThat(diff).contains("Existing.java", "BrandNew.java");
-        assertThat(diff).doesNotContain("state.json", "worker.log", "cache.bin", "out.class", "SymNew.java");
+        assertThat(diff)
+            .contains("Existing.java", "BrandNew.java")
+            .doesNotContain("state.json", "worker.log", "cache.bin", "out.class", "SymNew.java");
         assertThatThrownBy(() -> service.computeDiffAgainstBase(repo, "--bad"))
             .isInstanceOf(SecurityException.class);
 
@@ -450,6 +451,49 @@ class GitWorktreeServiceTest {
         assertThat(mockedDiffService.computeDiffAgainstBase(repo, "base-sha"))
             .contains("diff line without newline", "+safe")
             .doesNotContain("-bad", "../escape");
+    }
+
+    @Test
+    @DisplayName("Given hasRemote and computeDiffAgainstBase edge inputs - when invoked - then handles nulls, flags, and blank git outputs cleanly")
+    void givenRemoteAndDiffEdgeCases_whenInvoked_thenHandlesSafely(@TempDir Path edgeRepo) {
+        SubprocessExecutor mocked = mock(SubprocessExecutor.class);
+        GitWorktreeService service = new GitWorktreeService(mocked, new GitExcludeManager());
+
+        assertThatThrownBy(() -> service.hasRemote(edgeRepo, null)).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> service.hasRemote(edgeRepo, "  ")).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> service.hasRemote(edgeRepo, "-origin")).isInstanceOf(SecurityException.class);
+        assertThat(service.hasRemote(null, "origin")).isFalse();
+        Path missingDir = edgeRepo.resolve("missing");
+        assertThat(service.hasRemote(missingDir, "origin")).isFalse();
+
+        when(mocked.execute(eq(List.of("git", "remote", "get-url", "origin")), eq(edgeRepo), any(Duration.class)))
+            .thenReturn(ProcessResultMother.failure(1, "", "err"))
+            .thenReturn(ProcessResultMother.success("   "))
+            .thenReturn(ProcessResultMother.success("https://github.com/thoweber/dev-agent.git"));
+
+        assertThat(service.hasRemote(edgeRepo, "origin")).isFalse();
+        assertThat(service.hasRemote(edgeRepo, "origin")).isFalse();
+        assertThat(service.hasRemote(edgeRepo, "origin")).isTrue();
+
+        assertThatThrownBy(() -> service.computeDiffAgainstBase(edgeRepo, null)).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> service.computeDiffAgainstBase(edgeRepo, "   ")).isInstanceOf(SecurityException.class);
+
+        when(mocked.execute(eq(List.of("git", "diff", "main")), eq(edgeRepo), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("  "))
+            .thenReturn(ProcessResultMother.success("tracked diff\n"));
+        when(mocked.execute(eq(List.of("git", "ls-files", "--others", "--exclude-standard")), eq(edgeRepo), any(Duration.class)))
+            .thenReturn(null)
+            .thenReturn(ProcessResultMother.success("   "));
+        assertThat(service.computeDiffAgainstBase(edgeRepo, "main")).isEmpty();
+        assertThat(service.computeDiffAgainstBase(edgeRepo, "main")).isEqualTo("tracked diff\n");
+
+        when(mocked.execute(eq(List.of("git", "diff", "head-1")), eq(edgeRepo), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success(""));
+        when(mocked.execute(eq(List.of("git", "ls-files", "--others", "--exclude-standard")), eq(edgeRepo), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("empty.txt"));
+        when(mocked.execute(eq(List.of("git", "diff", "--no-index", "--", "/dev/null", "empty.txt")), eq(edgeRepo), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success(""));
+        assertThat(service.computeDiffAgainstBase(edgeRepo, "head-1")).isEmpty();
     }
 
     private static void initGitRepo(SubprocessExecutor executor, Path dir) {

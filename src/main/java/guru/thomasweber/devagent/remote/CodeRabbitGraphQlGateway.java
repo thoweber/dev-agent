@@ -31,6 +31,10 @@ import static java.util.Objects.nonNull;
 @RegisterForReflection
 public class CodeRabbitGraphQlGateway {
 
+    private static final String FIELD_NODES = "nodes";
+    private static final String FIELD_PAGE_INFO = "pageInfo";
+    private static final String VAR_THREAD_ID = "threadId";
+
     private static final int COMMENTS_PAGE_SIZE = 100;
     private static final int MAX_COMMENT_PAGES = 10;
 
@@ -191,13 +195,13 @@ public class CodeRabbitGraphQlGateway {
             GraphQlErrorValidator.validateNoGraphQlErrors(response, "fetch PR review threads", secretFilter);
 
             JsonNode conn = response.path("data").path("repository").path("pullRequest").path("reviewThreads");
-            JsonNode nodes = conn.path("nodes");
+            JsonNode nodes = conn.path(FIELD_NODES);
             if (nodes.isArray()) {
                 for (JsonNode node : nodes) {
                     all.add(parseReviewThread(graphQlClient, authHeader, node));
                 }
             }
-            JsonNode pageInfo = conn.path("pageInfo");
+            JsonNode pageInfo = conn.path(FIELD_PAGE_INFO);
             boolean hasNext = pageInfo.path("hasNextPage").asBoolean(false);
             String endCursor = pageInfo.path("endCursor").asText(null);
             if (!hasNext || isNull(endCursor) || endCursor.isBlank() || !seenCursors.add(endCursor)) {
@@ -214,13 +218,13 @@ public class CodeRabbitGraphQlGateway {
         String scrubbedBody = secretFilter.sanitize(body).value();
         JsonNode replyResp = graphQlClient.execute(
             authHeader,
-            new GitHubDtos.GraphQlRequest(ADD_THREAD_REPLY_MUTATION, Map.of("threadId", threadId, "body", scrubbedBody))
+            new GitHubDtos.GraphQlRequest(ADD_THREAD_REPLY_MUTATION, Map.of(VAR_THREAD_ID, threadId, "body", scrubbedBody))
         );
         GraphQlErrorValidator.validateNoGraphQlErrors(replyResp, "reply to thread " + threadId, secretFilter);
 
         JsonNode resolveResp = graphQlClient.execute(
             authHeader,
-            new GitHubDtos.GraphQlRequest(RESOLVE_THREAD_MUTATION, Map.of("threadId", threadId))
+            new GitHubDtos.GraphQlRequest(RESOLVE_THREAD_MUTATION, Map.of(VAR_THREAD_ID, threadId))
         );
         GraphQlErrorValidator.validateNoGraphQlErrors(resolveResp, "resolve thread " + threadId, secretFilter);
     }
@@ -253,9 +257,9 @@ public class CodeRabbitGraphQlGateway {
         String threadId = threadNode.path("id").asText();
         List<ReviewComment> comments = new ArrayList<>();
         JsonNode commentsConn = threadNode.path("comments");
-        appendCommentNodes(commentsConn.path("nodes"), comments);
+        appendCommentNodes(commentsConn.path(FIELD_NODES), comments);
 
-        JsonNode pageInfo = commentsConn.path("pageInfo");
+        JsonNode pageInfo = commentsConn.path(FIELD_PAGE_INFO);
         Set<String> seenCursors = new HashSet<>();
         while (pageInfo.path("hasNextPage").asBoolean(false)) {
             String nextCursor = pageInfo.path("endCursor").asText(null);
@@ -266,13 +270,13 @@ public class CodeRabbitGraphQlGateway {
                 authHeader,
                 new GitHubDtos.GraphQlRequest(
                     FETCH_NESTED_COMMENTS_QUERY,
-                    Map.of("threadId", threadId, "cursor", nextCursor)
+                    Map.of(VAR_THREAD_ID, threadId, "cursor", nextCursor)
                 )
             );
             GraphQlErrorValidator.validateNoGraphQlErrors(nestedResp, "fetch nested comments for " + threadId, secretFilter);
             JsonNode nestedConn = nestedResp.path("data").path("node").path("comments");
-            appendCommentNodes(nestedConn.path("nodes"), comments);
-            pageInfo = nestedConn.path("pageInfo");
+            appendCommentNodes(nestedConn.path(FIELD_NODES), comments);
+            pageInfo = nestedConn.path(FIELD_PAGE_INFO);
         }
 
         Integer line = null;

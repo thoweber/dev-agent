@@ -87,9 +87,15 @@ class RemoteCiHealingServiceTest {
             mock(GitWorktreeService.class), Clock.fixed(Instant.parse("2026-12-03T12:00:00Z"), ZoneOffset.UTC)
         );
 
-        assertThatThrownBy(() -> service.pollAndHeal(createRequest(config)))
+        RemoteCiHealingService.CiHealingRequest invalidReq = createRequest(config);
+        assertThatThrownBy(() -> service.pollAndHeal(invalidReq))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("job-filter-regex");
+
+        assertThat(new RemoteCiHealingService(
+            new GitHubCiGateway(), mock(RemoteRemediationAiService.class),
+            new AdrContextRetriever(), null, mock(LoopCircuitBreaker.class)
+        )).isNotNull();
     }
 
     @Test

@@ -6,7 +6,7 @@ import jakarta.inject.Inject;
 
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 import static java.util.Objects.nonNull;
 
@@ -18,14 +18,14 @@ import static java.util.Objects.nonNull;
 @RegisterForReflection
 public class RemoteCredentialsResolver {
 
-    private final Function<String, String> envLookup;
+    private final UnaryOperator<String> envLookup;
 
     @Inject
     public RemoteCredentialsResolver() {
         this(System::getenv);
     }
 
-    public RemoteCredentialsResolver(Function<String, String> envLookup) {
+    public RemoteCredentialsResolver(UnaryOperator<String> envLookup) {
         this.envLookup = Objects.requireNonNullElse(envLookup, System::getenv);
     }
 

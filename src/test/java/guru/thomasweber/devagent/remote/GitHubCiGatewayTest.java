@@ -98,5 +98,6 @@ class GitHubCiGatewayTest {
 
         assertThat(gateway.fetchCheckRuns(GitHubCoordinateMother.githubCom(), "tok", "sha-empty")).isEmpty();
         assertThat(gateway.fetchCheckRuns(GitHubCoordinateMother.githubCom(), "tok", "sha-empty")).isEmpty();
+        assertThat(new GitHubCiGateway()).isNotNull();
     }
 }

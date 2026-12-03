@@ -50,7 +50,8 @@ class WorkspaceRulesLoaderTest {
 
         Path symlinkProject = Files.createDirectories(tempDir.resolve("sym-proj/.agents"));
         Files.createSymbolicLink(symlinkProject.resolve("rules"), rulesDir);
-        assertThatThrownBy(() -> loader.loadRulesContext(tempDir.resolve("sym-proj")))
+        Path symlinkRoot = tempDir.resolve("sym-proj");
+        assertThatThrownBy(() -> loader.loadRulesContext(symlinkRoot))
             .isInstanceOf(SecurityException.class);
     }
 
@@ -73,8 +74,9 @@ class WorkspaceRulesLoaderTest {
         WorkspaceRulesLoader loader = new WorkspaceRulesLoader();
         String loaded = loader.loadRulesContext(customProject);
 
-        assertThat(loaded).contains("Custom Nested Rule");
-        assertThat(loaded).doesNotContain("Excluded from rules block");
+        assertThat(loaded)
+            .contains("Custom Nested Rule")
+            .doesNotContain("Excluded from rules block");
 
         Files.writeString(customProject.resolve(".agents/dev-agent.yaml"), """
             agent:

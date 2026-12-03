@@ -22,12 +22,10 @@ import lombok.Builder;
 import org.jboss.logging.Logger;
 
 import java.nio.file.Path;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.Consumer;
 
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
@@ -54,8 +52,7 @@ public class CodeRabbitTriageService {
     private final AdrContextRetriever adrRetriever;
     private final VerifiedBranchPublisher branchPublisher;
     private final SecretRedactionFilter secretFilter;
-    private final Clock clock;
-    private final Consumer<Duration> sleeper;
+    private final PollingBackoff pollingBackoff;
 
     @Inject
     public CodeRabbitTriageService(
@@ -73,8 +70,7 @@ public class CodeRabbitTriageService {
             adrRetriever,
             branchPublisher,
             secretFilter,
-            Clock.systemUTC(),
-            PollingBackoff::sleepSafely
+            PollingBackoff.systemDefault()
         );
     }
 
@@ -85,8 +81,7 @@ public class CodeRabbitTriageService {
         AdrContextRetriever adrRetriever,
         VerifiedBranchPublisher branchPublisher,
         SecretRedactionFilter secretFilter,
-        Clock clock,
-        Consumer<Duration> sleeper
+        PollingBackoff pollingBackoff
     ) {
         this(
             new CodeRabbitGraphQlGateway(clientFactory, secretFilter),
@@ -95,8 +90,7 @@ public class CodeRabbitTriageService {
             adrRetriever,
             branchPublisher,
             secretFilter,
-            clock,
-            sleeper
+            pollingBackoff
         );
     }
 
@@ -107,8 +101,7 @@ public class CodeRabbitTriageService {
         AdrContextRetriever adrRetriever,
         VerifiedBranchPublisher branchPublisher,
         SecretRedactionFilter secretFilter,
-        Clock clock,
-        Consumer<Duration> sleeper
+        PollingBackoff pollingBackoff
     ) {
         this.gateway = Objects.requireNonNullElseGet(gateway, CodeRabbitGraphQlGateway::new);
         this.triageAiService = triageAiService;
@@ -119,8 +112,7 @@ public class CodeRabbitTriageService {
             () -> new VerifiedBranchPublisher(null, new GitWorktreeService())
         );
         this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
-        this.clock = Objects.requireNonNullElseGet(clock, Clock::systemUTC);
-        this.sleeper = Objects.requireNonNullElse(sleeper, PollingBackoff::sleepSafely);
+        this.pollingBackoff = Objects.requireNonNullElseGet(pollingBackoff, PollingBackoff::systemDefault);
     }
 
     @RegisterForReflection
@@ -151,6 +143,18 @@ public class CodeRabbitTriageService {
     ) {
     }
 
+    private static final class TriageRunState {
+        int resolvedCount;
+        int deferredCount;
+        boolean pushedCommit;
+        boolean humanInterventionRequired;
+        String currentSha;
+
+        TriageRunState(String initialSha) {
+            this.currentSha = initialSha;
+        }
+    }
+
     public CodeRabbitTriageResult triageReviews(CodeRabbitTriageRequest request) {
         DevAgentConfig.DeliveryConfig.CoderabbitConfig crConfig = request.deliveryConfig().coderabbit();
         if (!crConfig.enabled()) {
@@ -166,7 +170,6 @@ public class CodeRabbitTriageService {
 
         Duration pollTimeout = DeliveryDuration.parse(crConfig.pollTimeout(), Duration.ofMinutes(10));
         Duration pollInterval = DeliveryDuration.parse(crConfig.pollInterval(), Duration.ofSeconds(20));
-
         waitForCodeRabbitCompletion(
             request.coordinate(),
             request.token(),
@@ -182,89 +185,113 @@ public class CodeRabbitTriageService {
         );
 
         int maxBotTurns = Math.max(1, crConfig.maxBotTurns());
-        int resolvedCount = 0;
-        int deferredCount = 0;
-        boolean pushedCommit = false;
-        boolean humanOverrideTriggered = false;
-        String currentSha = request.headSha();
-
+        TriageRunState runState = new TriageRunState(request.headSha());
         for (ReviewThread thread : threads) {
-            if (thread.resolved()) {
-                continue;
-            }
-            if (hasHumanParticipant(thread)) {
-                deferredCount++;
-                humanOverrideTriggered = true;
-                LOG.infof("Human developer override on thread %s; halting automation for this thread.", thread.threadId());
-                continue;
-            }
-            if (exceedsBotPingPongLimit(thread, maxBotTurns)) {
-                deferredCount++;
-                humanOverrideTriggered = true;
-                LOG.infof("Bot ping-pong cap (%d) reached on thread %s; deferring to human.", maxBotTurns, thread.threadId());
-                continue;
-            }
-
-            String threadContext = formatThreadForAi(thread);
-            String queryText = Objects.toString(thread.path(), "") + " " + threadContext;
-            List<ArchitecturalRecord> adrs = adrRetriever.retrieveTopAdrs(request.repoRoot(), queryText, 4);
-            String formattedAdrs = adrRetriever.formatAdrs(adrs);
-            ReviewTriageDecision decision = triageAiService.classify(threadContext, formattedAdrs);
-
-            ReviewTriageAction action = ReviewTriageAction.DEFER_TO_HUMAN;
-            if (nonNull(decision) && nonNull(decision.action())) {
-                action = decision.action();
-            }
-
-            switch (action) {
-                case ACCEPT_AND_FIX -> {
-                    CodeWorkspaceTools.runInRemoteRemediationScope(() ->
-                        remediationAiService.applyReviewFix(threadContext, request.rulesContext(), formattedAdrs)
-                    );
-                    VerifiedBranchPublisher.VerificationOutcome commitOutcome = branchPublisher.verifyCommitAndPush(
-                        request.worktreePath(),
-                        request.targetDir(),
-                        currentSha,
-                        formattedAdrs,
-                        buildReviewCommitMessage(thread),
-                        request.branch()
-                    );
-                    if (commitOutcome == VerifiedBranchPublisher.VerificationOutcome.COMMITTED_AND_PUSHED) {
-                        currentSha = branchPublisher.resolveCurrentCommit(request.worktreePath());
-                        pushedCommit = true;
-                        String reply = appendAutomatedMarker(buildReply(decision, "Applied code fix and verified locally."));
-                        gateway.replyAndResolveThread(request.coordinate(), request.token(), thread.threadId(), reply);
-                        resolvedCount++;
-                    } else {
-                        deferredCount++;
-                        humanOverrideTriggered = true;
-                    }
-                }
-                case REBUT_WITH_ADR -> {
-                    String rebuttal = appendAutomatedMarker(buildAdrRebuttal(decision));
-                    gateway.replyAndResolveThread(request.coordinate(), request.token(), thread.threadId(), rebuttal);
-                    resolvedCount++;
-                }
-                case DISMISS -> {
-                    String dismissal = appendAutomatedMarker(buildReply(decision, "Dismissed automated finding."));
-                    gateway.replyAndResolveThread(request.coordinate(), request.token(), thread.threadId(), dismissal);
-                    resolvedCount++;
-                }
-                case DEFER_TO_HUMAN -> {
-                    deferredCount++;
-                    humanOverrideTriggered = true;
-                }
-            }
+            processThread(request, thread, maxBotTurns, runState);
         }
 
         return CodeRabbitTriageResult.builder()
-            .resolvedThreads(resolvedCount)
-            .deferredHumanThreads(deferredCount)
-            .pushedCommit(pushedCommit)
-            .humanInterventionRequired(humanOverrideTriggered)
-            .headSha(currentSha)
-            .summary("CodeRabbit triage complete: resolved=" + resolvedCount + ", deferred=" + deferredCount)
+            .resolvedThreads(runState.resolvedCount)
+            .deferredHumanThreads(runState.deferredCount)
+            .pushedCommit(runState.pushedCommit)
+            .humanInterventionRequired(runState.humanInterventionRequired)
+            .headSha(runState.currentSha)
+            .summary("CodeRabbit triage complete: resolved=" + runState.resolvedCount + ", deferred=" + runState.deferredCount)
             .build();
+    }
+
+    private void processThread(
+        CodeRabbitTriageRequest request,
+        ReviewThread thread,
+        int maxBotTurns,
+        TriageRunState runState
+    ) {
+        if (thread.resolved()) {
+            return;
+        }
+        if (hasHumanParticipant(thread)) {
+            runState.deferredCount++;
+            runState.humanInterventionRequired = true;
+            LOG.infof("Human developer override on thread %s; halting automation for this thread.", thread.threadId());
+            return;
+        }
+        if (exceedsBotPingPongLimit(thread, maxBotTurns)) {
+            runState.deferredCount++;
+            runState.humanInterventionRequired = true;
+            LOG.infof("Bot ping-pong cap (%d) reached on thread %s; deferring to human.", maxBotTurns, thread.threadId());
+            return;
+        }
+
+        String threadContext = formatThreadForAi(thread);
+        String queryText = Objects.toString(thread.path(), "") + " " + threadContext;
+        List<ArchitecturalRecord> adrs = adrRetriever.retrieveTopAdrs(request.repoRoot(), queryText, 4);
+        String formattedAdrs = adrRetriever.formatAdrs(adrs);
+        ReviewTriageDecision decision = triageAiService.classify(threadContext, formattedAdrs);
+
+        ReviewTriageAction action = ReviewTriageAction.DEFER_TO_HUMAN;
+        if (nonNull(decision) && nonNull(decision.action())) {
+            action = decision.action();
+        }
+        executeTriageAction(request, thread, threadContext, formattedAdrs, decision, action, runState);
+    }
+
+    private void executeTriageAction(
+        CodeRabbitTriageRequest request,
+        ReviewThread thread,
+        String threadContext,
+        String formattedAdrs,
+        ReviewTriageDecision decision,
+        ReviewTriageAction action,
+        TriageRunState runState
+    ) {
+        switch (action) {
+            case ACCEPT_AND_FIX -> applyFixAndResolve(request, thread, threadContext, formattedAdrs, decision, runState);
+            case REBUT_WITH_ADR -> {
+                String rebuttal = appendAutomatedMarker(buildAdrRebuttal(decision));
+                gateway.replyAndResolveThread(request.coordinate(), request.token(), thread.threadId(), rebuttal);
+                runState.resolvedCount++;
+            }
+            case DISMISS -> {
+                String dismissal = appendAutomatedMarker(buildReply(decision, "Dismissed automated finding."));
+                gateway.replyAndResolveThread(request.coordinate(), request.token(), thread.threadId(), dismissal);
+                runState.resolvedCount++;
+            }
+            case DEFER_TO_HUMAN -> {
+                runState.deferredCount++;
+                runState.humanInterventionRequired = true;
+            }
+        }
+    }
+
+    private void applyFixAndResolve(
+        CodeRabbitTriageRequest request,
+        ReviewThread thread,
+        String threadContext,
+        String formattedAdrs,
+        ReviewTriageDecision decision,
+        TriageRunState runState
+    ) {
+        CodeWorkspaceTools.runInRemoteRemediationScope(() ->
+            remediationAiService.applyReviewFix(threadContext, request.rulesContext(), formattedAdrs)
+        );
+        VerifiedBranchPublisher.VerificationOutcome commitOutcome = branchPublisher.verifyCommitAndPush(
+            request.worktreePath(),
+            request.targetDir(),
+            runState.currentSha,
+            formattedAdrs,
+            buildReviewCommitMessage(thread),
+            request.branch()
+        );
+        if (commitOutcome == VerifiedBranchPublisher.VerificationOutcome.COMMITTED_AND_PUSHED) {
+            runState.currentSha = branchPublisher.resolveCurrentCommit(request.worktreePath());
+            runState.pushedCommit = true;
+            String reply = appendAutomatedMarker(buildReply(decision, "Applied code fix and verified locally."));
+            gateway.replyAndResolveThread(request.coordinate(), request.token(), thread.threadId(), reply);
+            runState.resolvedCount++;
+            return;
+        }
+        runState.deferredCount++;
+        runState.humanInterventionRequired = true;
     }
 
     private void waitForCodeRabbitCompletion(
@@ -275,9 +302,9 @@ public class CodeRabbitTriageService {
         Duration timeout,
         Duration pollInterval
     ) {
-        Instant deadline = clock.instant().plus(timeout);
+        Instant deadline = pollingBackoff.now().plus(timeout);
         int undetectedPolls = 0;
-        while (clock.instant().isBefore(deadline)) {
+        while (pollingBackoff.now().isBefore(deadline)) {
             CodeRabbitGraphQlGateway.CodeRabbitPresenceState state = gateway.inspectPresence(coord, token, prNumber, headSha);
             if (state == CodeRabbitGraphQlGateway.CodeRabbitPresenceState.COMPLETED) {
                 return;
@@ -288,7 +315,7 @@ public class CodeRabbitTriageService {
                 }
                 undetectedPolls++;
             }
-            sleeper.accept(pollInterval);
+            pollingBackoff.sleep(pollInterval);
         }
     }
 

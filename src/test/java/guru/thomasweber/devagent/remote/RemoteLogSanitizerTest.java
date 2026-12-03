@@ -52,10 +52,11 @@ class RemoteLogSanitizerTest {
 
         String promptSummary = sanitizer.formatForPrompt(headerNoise + tailFailure);
 
-        assertThat(promptSummary).startsWith("... [truncated]\n");
-        assertThat(promptSummary.length()).isLessThanOrEqualTo(RemoteLogSanitizer.MAX_PROMPT_CHARS + 32);
-        assertThat(promptSummary).contains("FATAL_TAIL_ERROR");
-        assertThat(promptSummary).doesNotContain("ghp_1234567890", "HEAD_ONLY_MARKER");
+        assertThat(promptSummary)
+            .startsWith("... [truncated]\n")
+            .hasSizeLessThanOrEqualTo(RemoteLogSanitizer.MAX_PROMPT_CHARS + 32)
+            .contains("FATAL_TAIL_ERROR")
+            .doesNotContain("ghp_1234567890", "HEAD_ONLY_MARKER");
     }
 
     @Test

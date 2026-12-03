@@ -57,6 +57,10 @@ class RemoteEndpointValidatorTest {
         assertThatThrownBy(() -> validator.validateRedirectUri("https://100.64.0.1/cgnat"))
             .isInstanceOf(RemoteException.class);
 
+        assertThat(RemoteEndpointValidator.isUnsafeRedirectAddress(InetAddress.getByName("100.64.0.1"))).isTrue();
+        assertThat(RemoteEndpointValidator.isUnsafeRedirectAddress(InetAddress.getByName("100.127.255.254"))).isTrue();
+        assertThat(RemoteEndpointValidator.isUnsafeRedirectAddress(InetAddress.getByName("100.63.0.1"))).isFalse();
+        assertThat(RemoteEndpointValidator.isUnsafeRedirectAddress(InetAddress.getByName("100.128.0.1"))).isFalse();
         assertThat(RemoteEndpointValidator.isUnsafeRedirectAddress(InetAddress.getByName("192.168.1.5"))).isTrue();
         assertThat(RemoteEndpointValidator.isUnsafeRedirectAddress(InetAddress.getByName("172.16.0.1"))).isTrue();
         assertThat(RemoteEndpointValidator.isUnsafeRedirectAddress(InetAddress.getByName("0.0.0.1"))).isTrue();
@@ -66,6 +70,8 @@ class RemoteEndpointValidatorTest {
         assertThat(RemoteEndpointValidator.isUnsafeRedirectAddress(InetAddress.getByName("2001:4860:4860::8888"))).isFalse();
         assertThat(RemoteEndpointValidator.isUnsafeRedirectAddress(InetAddress.getByName("8.8.8.8"))).isFalse();
         assertThat(RemoteEndpointValidator.isLoopbackHost(null)).isFalse();
+        assertThat(RemoteEndpointValidator.isLoopbackHost("::1")).isTrue();
+        assertThat(RemoteEndpointValidator.isLoopbackHost("example.com")).isFalse();
         assertThatThrownBy(() -> validator.validateRedirectUri("https://nonexistent.invalid.example/path"))
             .isInstanceOf(RemoteException.class)
             .hasMessageContaining("Failed to resolve redirect host");

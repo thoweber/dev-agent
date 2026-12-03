@@ -38,7 +38,9 @@ class RemotePhaseTrackerTest {
         tracker.emitPhase(tempDir, state, "CI_POLLING", "Polling token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234");
 
         verify(socketService).writeHeartbeat(eq(tempDir), argThat(updated ->
-            updated.status() == TaskStatus.CI_POLLING && "CI_POLLING".equals(updated.phase())
+            updated.status() == TaskStatus.CI_POLLING
+                && "CI_POLLING".equals(updated.phase())
+                && !updated.lastMessage().contains("ghp_1234567890")
         ));
         verify(persistenceService).recordStateChange(
             argThat(evt -> "CI_POLLING".equals(evt.phaseName()) && !evt.stepSummary().contains("ghp_1234567890")),

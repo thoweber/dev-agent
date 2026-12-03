@@ -184,7 +184,7 @@ public class CodeWorkspaceTools {
     }
 
     private static void validateRemediationWriteScope(RepoPath repoPath) {
-        if (!REMOTE_REMEDIATION_ACTIVE.orElse(false)) {
+        if (!Boolean.TRUE.equals(REMOTE_REMEDIATION_ACTIVE.orElse(Boolean.FALSE))) {
             return;
         }
         String normalized = repoPath.relativize().toString().replace('\\', '/').toLowerCase(Locale.ROOT);

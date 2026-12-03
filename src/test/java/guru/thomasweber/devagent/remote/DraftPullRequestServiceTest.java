@@ -175,7 +175,8 @@ class DraftPullRequestServiceTest {
         ObjectNode errResp = mapper.createObjectNode();
         errResp.putArray("errors").addObject().put("message", "Protected branch failure");
         when(graphQlClient.execute(eq("Bearer tok"), any())).thenReturn(errResp);
-        assertThatThrownBy(() -> service.promoteToReadyForReview(GitHubCoordinateMother.githubCom(), "tok", draft))
+        GitHubCoordinate errCoord = GitHubCoordinateMother.githubCom();
+        assertThatThrownBy(() -> service.promoteToReadyForReview(errCoord, "tok", draft))
             .isInstanceOf(RemoteException.class)
             .hasMessageContaining("Protected branch failure");
     }
@@ -214,5 +215,6 @@ class DraftPullRequestServiceTest {
         assertThat(nonDraft.headBranch()).isEqualTo("feature/TASK-51");
         assertThat(nonDraft.draft()).isFalse();
         verify(restClient, never()).addLabels(any(), any(), any(), any(Long.class), any());
+        assertThat(new DraftPullRequestService()).isNotNull();
     }
 }

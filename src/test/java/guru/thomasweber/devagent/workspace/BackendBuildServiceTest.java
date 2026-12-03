@@ -319,7 +319,7 @@ class BackendBuildServiceTest {
 
     @Test
     @DisplayName("Given BackendBuildService SPI delegation - when resolveSonarProjectKey and sanitizeBuildLog called - then delegates or falls back cleanly")
-    void givenSpiDelegation_whenResolvingSonarKeyOrSanitizingLog_thenDelegatesCleanly() throws Exception {
+    void givenSpiDelegation_whenResolvingSonarKeyOrSanitizingLog_thenDelegatesCleanly() {
         WorkspaceContextResolver resolver = mock(WorkspaceContextResolver.class);
         BackendBuildSystem customBuild = mock(BackendBuildSystem.class);
         when(resolver.hasRegisteredBackendBuildSystems()).thenReturn(true);

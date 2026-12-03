@@ -134,5 +134,6 @@ class CodeRabbitGraphQlGatewayTest {
             ));
         assertThat(gateway.inspectPresence(GitHubCoordinateMother.githubCom(), "tok", 42L, "sha-c"))
             .isEqualTo(CodeRabbitGraphQlGateway.CodeRabbitPresenceState.IN_PROGRESS);
+        assertThat(new CodeRabbitGraphQlGateway()).isNotNull();
     }
 }

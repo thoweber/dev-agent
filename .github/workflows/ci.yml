@@ -7,6 +7,9 @@ on:
     types: [ opened, synchronize, reopened ]
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Build, Test & SonarCloud Analysis (Java 25)

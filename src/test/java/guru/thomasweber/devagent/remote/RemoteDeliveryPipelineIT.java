@@ -76,6 +76,9 @@ class RemoteDeliveryPipelineIT {
     @Inject
     CodeWorkspaceTools codeWorkspaceTools;
 
+    @Inject
+    RemoteClientFactory remoteClientFactory;
+
     @InjectMock
     GitHubRemoteResolver remoteResolver;
 
@@ -214,6 +217,11 @@ class RemoteDeliveryPipelineIT {
             .isInstanceOf(RemoteException.class)
             .hasMessageNotContaining("ghp_1234567890")
             .hasMessageContaining("promote PR #42");
+
+        assertThat(remoteClientFactory.createGitHubRestClient("https://api.github.com")).isNotNull();
+        assertThat(remoteClientFactory.createNoRedirectGitHubRestClient("https://api.github.com")).isNotNull();
+        assertThat(remoteClientFactory.createGitHubGraphQlClient("https://api.github.com/graphql")).isNotNull();
+        assertThat(remoteClientFactory.createSonarCloudRestClient("https://sonarcloud.io")).isNotNull();
     }
 
     private record RepoFixture(Path repoRoot, WorktreeAllocation allocation, String initialSha) {}

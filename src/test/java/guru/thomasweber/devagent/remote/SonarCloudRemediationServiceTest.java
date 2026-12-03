@@ -155,10 +155,12 @@ class SonarCloudRemediationServiceTest {
             aiService,
             adrRetriever,
             new VerifiedBranchPublisher(verifier, worktreeService),
-            ciService,
-            breaker,
-            new SecretRedactionFilter(),
-            d -> {}
+            SonarCloudRemediationService.RemediationGuards.builder()
+                .ciHealingService(ciService)
+                .circuitBreaker(breaker)
+                .secretFilter(new SecretRedactionFilter())
+                .sleeper(d -> {})
+                .build()
         );
 
         SonarCloudRemediationService.SonarRemediationResult result = service.remediateIfNeeded(
@@ -230,7 +232,7 @@ class SonarCloudRemediationServiceTest {
             .thenReturn(true);
 
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
-        when(worktreeService.commitChanges(eq(tempDir), eq("fix(sonar): resolve java:S1, java:S2, java:S3")))
+        when(worktreeService.commitChanges(tempDir, "fix(sonar): resolve java:S1, java:S2, java:S3"))
             .thenReturn(false);
 
         SonarCloudRemediationService service = new SonarCloudRemediationService(
@@ -278,7 +280,7 @@ class SonarCloudRemediationServiceTest {
         when(verifier.verifyChanges(eq(tempDir), eq("target-agent"), eq("sha-1"), anyString()))
             .thenReturn(true);
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
-        when(worktreeService.commitChanges(eq(tempDir), eq("fix(sonar): resolve quality gate issues"))).thenReturn(true);
+        when(worktreeService.commitChanges(tempDir, "fix(sonar): resolve quality gate issues")).thenReturn(true);
         when(worktreeService.resolveCurrentCommit(tempDir)).thenReturn("sha-4");
 
         LoopCircuitBreaker breaker = mock(LoopCircuitBreaker.class);
@@ -292,10 +294,11 @@ class SonarCloudRemediationServiceTest {
             mock(RemoteRemediationAiService.class),
             adrRetriever,
             new VerifiedBranchPublisher(verifier, worktreeService),
-            null,
-            breaker,
-            new SecretRedactionFilter(),
-            d -> {}
+            SonarCloudRemediationService.RemediationGuards.builder()
+                .circuitBreaker(breaker)
+                .secretFilter(new SecretRedactionFilter())
+                .sleeper(d -> {})
+                .build()
         );
 
         SonarCloudRemediationService.SonarRemediationResult tripped = breakerService.remediateIfNeeded(
@@ -348,10 +351,11 @@ class SonarCloudRemediationServiceTest {
             mock(RemoteRemediationAiService.class),
             adrRetriever,
             new VerifiedBranchPublisher(verifier, worktreeService),
-            ciService,
-            null,
-            new SecretRedactionFilter(),
-            d -> {}
+            SonarCloudRemediationService.RemediationGuards.builder()
+                .ciHealingService(ciService)
+                .secretFilter(new SecretRedactionFilter())
+                .sleeper(d -> {})
+                .build()
         );
 
         DevAgentConfig ciEnabled = configLoader.loadFromYaml("""
@@ -420,7 +424,7 @@ class SonarCloudRemediationServiceTest {
         when(verifier.verifyChanges(eq(tempDir), eq("target-agent"), eq("sha-1"), anyString()))
             .thenReturn(true);
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
-        when(worktreeService.commitChanges(eq(tempDir), eq("fix(sonar): resolve quality gate issues"))).thenReturn(true);
+        when(worktreeService.commitChanges(tempDir, "fix(sonar): resolve quality gate issues")).thenReturn(true);
         when(worktreeService.resolveCurrentCommit(tempDir)).thenReturn("sha-8");
 
         SonarCloudRemediationService sleeperService = new SonarCloudRemediationService(
@@ -432,6 +436,12 @@ class SonarCloudRemediationServiceTest {
         );
         assertThat(sleeperPass.passed()).isTrue();
         assertThat(sleeperPass.headSha()).isEqualTo("sha-8");
+
+        assertThat(new SonarCloudRemediationService(
+            new SonarCloudGateway(), null, mock(RemoteRemediationAiService.class),
+            new AdrContextRetriever(), null, mock(RemoteCiHealingService.class),
+            mock(LoopCircuitBreaker.class), new SecretRedactionFilter()
+        )).isNotNull();
     }
 
     private DevAgentConfig sonarConfigWithRetries(int retries) {

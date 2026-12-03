@@ -70,20 +70,20 @@ public class SonarCloudGateway {
     ) {
         List<SonarIssue> all = new ArrayList<>();
         int page = 1;
-        while (all.size() < MAX_SONARCLOUD_RESULTS && (page * PAGE_SIZE) <= MAX_SONARCLOUD_RESULTS) {
+        boolean hasMorePages = true;
+        while (hasMorePages && all.size() < MAX_SONARCLOUD_RESULTS && (page * PAGE_SIZE) <= MAX_SONARCLOUD_RESULTS) {
             SonarCloudDtos.SonarIssuesSearchResponse resp = sonarClient.searchIssues(
                 authHeader, projectKey, prNumber, "false", PAGE_SIZE, page
             );
             if (isNull(resp) || resp.issues().isEmpty()) {
-                break;
+                hasMorePages = false;
+            } else {
+                for (SonarCloudDtos.SonarIssueItem item : resp.issues()) {
+                    all.add(toDomain(item));
+                }
+                hasMorePages = all.size() < resp.total() && resp.issues().size() >= PAGE_SIZE;
+                page++;
             }
-            for (SonarCloudDtos.SonarIssueItem item : resp.issues()) {
-                all.add(toDomain(item));
-            }
-            if (all.size() >= resp.total() || resp.issues().size() < PAGE_SIZE) {
-                break;
-            }
-            page++;
         }
         return List.copyOf(all);
     }

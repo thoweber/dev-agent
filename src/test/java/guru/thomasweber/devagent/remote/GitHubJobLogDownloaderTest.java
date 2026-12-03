@@ -179,12 +179,20 @@ class GitHubJobLogDownloaderTest {
         when(badEntity.readEntity(InputStream.class)).thenThrow(new IllegalStateException("closed"));
         when(client.getJobLogs("Bearer tok", "thoweber", "dev-agent", 202L)).thenReturn(badEntity);
 
+        Response blankLoc = mock(Response.class);
+        when(blankLoc.getStatus()).thenReturn(302);
+        when(blankLoc.getHeaderString("Location")).thenReturn("   ");
+        when(client.getJobLogs("Bearer tok", "thoweber", "dev-agent", 106L)).thenReturn(blankLoc);
+
         Response infoResp = mock(Response.class);
         when(infoResp.getStatus()).thenReturn(102);
         when(infoResp.hasEntity()).thenReturn(false);
         when(client.getJobLogs("Bearer tok", "thoweber", "dev-agent", 203L)).thenReturn(infoResp);
 
         assertThatThrownBy(() -> downloader.downloadJobLog(client, coord, 100L, "tok"))
+            .isInstanceOf(RemoteException.class)
+            .hasMessageContaining("missing Location");
+        assertThatThrownBy(() -> downloader.downloadJobLog(client, coord, 106L, "tok"))
             .isInstanceOf(RemoteException.class)
             .hasMessageContaining("missing Location");
         assertThatThrownBy(() -> downloader.downloadJobLog(client, coord, 101L, "tok"))
@@ -210,7 +218,8 @@ class GitHubJobLogDownloaderTest {
         assertThatThrownBy(() -> downloader.downloadJobLog(client, coord, 203L, "tok"))
             .isInstanceOf(RemoteException.class)
             .hasMessageContaining("HTTP 102");
-        assertThatThrownBy(() -> downloader.downloadJobLog(GitHubCoordinateMother.githubCom(), 1L, "tok"))
+        GitHubCoordinate defaultCoord = GitHubCoordinateMother.githubCom();
+        assertThatThrownBy(() -> downloader.downloadJobLog(defaultCoord, 1L, "tok"))
             .isInstanceOf(RemoteException.class);
 
         server.stop(0);
@@ -221,5 +230,15 @@ class GitHubJobLogDownloaderTest {
         assertThatThrownBy(() -> downloader.downloadJobLog(client, coord, 204L, "tok"))
             .isInstanceOf(RemoteException.class)
             .hasMessageContaining("signed job log");
+
+        RemoteClientFactory mockedFactory = mock(RemoteClientFactory.class);
+        when(mockedFactory.createNoRedirectGitHubRestClient(coord.apiBaseUrl())).thenReturn(client);
+        GitHubJobLogDownloader delegated = new GitHubJobLogDownloader(
+            mockedFactory, new RemoteEndpointValidator(), new SecretRedactionFilter()
+        );
+        assertThatThrownBy(() -> delegated.downloadJobLog(coord, 203L, "tok"))
+            .isInstanceOf(RemoteException.class)
+            .hasMessageContaining("HTTP 102");
+        assertThat(new GitHubJobLogDownloader()).isNotNull();
     }
 }

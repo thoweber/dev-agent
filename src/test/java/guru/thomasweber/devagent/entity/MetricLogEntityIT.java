@@ -17,7 +17,11 @@ class MetricLogEntityIT {
 
     @BeforeEach
     void cleanMetrics() {
-        QuarkusTransaction.requiringNew().run(() -> MetricLogEntity.deleteAll());
+        QuarkusTransaction.requiringNew().run(MetricLogEntityIT::deleteAllMetrics);
+    }
+
+    private static void deleteAllMetrics() {
+        MetricLogEntity.deleteAll();
     }
 
     @Test
@@ -56,12 +60,15 @@ class MetricLogEntityIT {
     @Test
     @DisplayName("Given MetricLogEntity missing non-nullable phaseName - when persisted - then database constraint fails")
     void givenMissingRequiredColumn_whenPersisted_thenRejectsWithPersistenceException() {
-        assertThatThrownBy(() -> QuarkusTransaction.requiringNew().run(() -> {
-            MetricLogEntity invalid = new MetricLogEntity();
-            invalid.taskRunId = 99L;
-            invalid.modelName = "gemini-2.5-flash";
-            invalid.createdAt = Instant.now();
-            invalid.persistAndFlush();
-        })).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> QuarkusTransaction.requiringNew().run(MetricLogEntityIT::persistInvalidMetric))
+            .isInstanceOf(RuntimeException.class);
+    }
+
+    private static void persistInvalidMetric() {
+        MetricLogEntity invalid = new MetricLogEntity();
+        invalid.taskRunId = 99L;
+        invalid.modelName = "gemini-2.5-flash";
+        invalid.createdAt = Instant.now();
+        invalid.persistAndFlush();
     }
 }

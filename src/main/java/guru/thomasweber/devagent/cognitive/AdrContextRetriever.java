@@ -64,14 +64,14 @@ public class AdrContextRetriever {
             return "No matching ADRs retrieved.";
         }
         StringBuilder sb = new StringBuilder();
-        for (ArchitecturalRecord record : records) {
-            sb.append("- [").append(record.id()).append("] ").append(record.title());
-            if (nonNull(record.status()) && !record.status().isBlank()) {
-                sb.append(" (Status: ").append(record.status()).append(")");
+        for (ArchitecturalRecord adr : records) {
+            sb.append("- [").append(adr.id()).append("] ").append(adr.title());
+            if (nonNull(adr.status()) && !adr.status().isBlank()) {
+                sb.append(" (Status: ").append(adr.status()).append(")");
             }
             sb.append('\n');
-            if (nonNull(record.summary()) && !record.summary().isBlank()) {
-                sb.append("  Summary: ").append(record.summary().strip()).append('\n');
+            if (nonNull(adr.summary()) && !adr.summary().isBlank()) {
+                sb.append("  Summary: ").append(adr.summary().strip()).append('\n');
             }
         }
         return sb.toString().stripTrailing();

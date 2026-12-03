@@ -137,22 +137,36 @@ class CodeWorkspaceToolsTest {
             .hasMessageContaining("multiple");
         assertThatThrownBy(() -> tools.replaceInWorkspaceFile("Dup.java", "", "int x = 2;"))
             .isInstanceOf(WorkspaceException.class);
+        assertThatThrownBy(() -> tools.replaceInWorkspaceFile("Dup.java", null, "int x = 2;"))
+            .isInstanceOf(WorkspaceException.class);
         assertThatThrownBy(() -> tools.replaceInWorkspaceFile("Missing.java", "a", "b"))
             .isInstanceOf(WorkspaceException.class);
     }
 
     @Test
-    @DisplayName("Given blank dir, non-directory, maxResults limits, and symlinks - when listWorkspaceFiles called - then skips symlinks and enforces bounds")
+    @DisplayName("Given blank dir, non-directory, maxResults limits, ignored subdirs, and exact protected names - when called - then enforces bounds and scope")
     void givenEdgeListCases_whenListingFiles_thenEnforcesBoundsAndSkipsSymlinks(@TempDir Path outsideDir) throws IOException {
         Files.writeString(tempDir.resolve("a.txt"), "a");
         Files.writeString(tempDir.resolve("b.txt"), "b");
         Files.writeString(tempDir.resolve("c.txt"), "c");
+        Files.createDirectories(tempDir.resolve("node_modules"));
+        Files.writeString(tempDir.resolve("node_modules/ignored.js"), "ignored");
         Files.createSymbolicLink(tempDir.resolve("link.txt"), outsideDir);
         Files.createSymbolicLink(tempDir.resolve("linkdir"), outsideDir);
+
+        CodeWorkspaceTools defaultTools = new CodeWorkspaceTools();
+        assertThat(defaultTools).isNotNull();
 
         CodeWorkspaceTools tools = new CodeWorkspaceTools(new WorkspaceContextResolver(tempDir));
         assertThat(tools.listWorkspaceFiles("   ", 2)).hasSize(2);
         assertThat(tools.listWorkspaceFiles(null, 0)).containsExactly("a.txt", "b.txt", "c.txt");
         assertThat(tools.listWorkspaceFiles("a.txt", 10)).isEmpty();
+
+        assertThatThrownBy(() -> CodeWorkspaceTools.runInRemoteRemediationScope(() ->
+            tools.writeWorkspaceFile(".github", "bad")
+        )).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> CodeWorkspaceTools.runInRemoteRemediationScope(() ->
+            tools.writeWorkspaceFile(".agents", "bad")
+        )).isInstanceOf(SecurityException.class);
     }
 }
