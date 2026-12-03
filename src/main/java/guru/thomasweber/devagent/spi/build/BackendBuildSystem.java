@@ -32,6 +32,10 @@ public interface BackendBuildSystem {
         return sanitizeOutput(rawStdout, rawStderr);
     }
 
+    default Optional<String> resolveSonarProjectKey(Path projectRoot) {
+        return Optional.empty();
+    }
+
     static Optional<String> normalizeModulePath(Path projectRoot, String modulePath) {
         if (isNull(modulePath) || modulePath.isBlank()) {
             return Optional.empty();

@@ -17,3 +17,5 @@ This directory records the key architectural decisions for **dev-agent**.
 | [ADR-011](ADR-011-hierarchical-memory-invariants.md) | 3-Tier Hierarchical Memory Turn Invariants & Atomic Tool Eviction | Accepted | 2026-10-26 |
 | [ADR-012](ADR-012-entity-encapsulation-and-domain-mapping.md) | Panache Entity Encapsulation & Domain Model Decoupling | Accepted | 2026-10-26 |
 | [ADR-013](ADR-013-global-project-id-host-isolation.md) | Global Project ID Host Isolation and Deterministic UUIDv3 Derivation | Accepted | 2026-10-27 |
+| [ADR-014](ADR-014-boundary-transfer-vs-domain-models.md) | Strict Separation of Boundary/Transfer Objects from Domain Models | Accepted | 2026-12-03 |
+| [ADR-015](ADR-015-separation-of-concerns-and-cohesive-design.md) | Separation of Concerns as Primary Design Priority (Pragmatic SOLID & CUPID) | Accepted | 2026-12-03 |

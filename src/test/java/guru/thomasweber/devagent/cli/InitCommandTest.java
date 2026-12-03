@@ -6,6 +6,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import guru.thomasweber.devagent.DevAgentCommand;
+import guru.thomasweber.devagent.config.DevAgentConfig;
+import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import picocli.CommandLine;
 
 import java.io.IOException;
@@ -271,7 +273,23 @@ class InitCommandTest {
         int exitCode = cmd.execute("--dir=" + tempDir);
 
         assertThat(exitCode).isZero();
-        assertThat(Files.readString(tempDir.resolve(".agents/dev-agent.yaml")))
-            .contains("notifications:", "desktop-enabled: true", "on-success: true", "on-failure: true", "max-concurrent-workers: 2");
+        String yaml = Files.readString(tempDir.resolve(".agents/dev-agent.yaml"));
+        assertThat(yaml).contains(
+            "workspace:",
+            "build:",
+            "contract:",
+            "knowledge:",
+            "isolation:",
+            "delivery:",
+            "budget:",
+            "notifications:",
+            "desktop-enabled: true",
+            "on-success: true",
+            "on-failure: true",
+            "max-concurrent-workers: 2"
+        );
+        DevAgentConfig loaded = new DevAgentConfigLoader().loadForWorkspace(tempDir);
+        assertThat(loaded.maxConcurrentWorkers()).isEqualTo(2);
+        assertThat(loaded.delivery().coderabbit().pollTimeout()).isEqualTo("10m");
     }
 }

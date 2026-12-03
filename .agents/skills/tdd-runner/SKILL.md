@@ -20,9 +20,11 @@ This skill coordinates the fast local inner execution feedback loop during auton
 * **Surefire Memory Bounding:**  
   `-DargLine="-Xmx512m -XX:+TieredCompilation -XX:TieredStopAtLevel=1"`
 * **Coverage Verification & Quality Gates:**  
-  `./scripts/parse_jacoco.py --fail-under-gates` (Line $\ge 95\%$, Branch $\ge 90\%$)
+  `./scripts/parse_jacoco.py --fail-under-gates` (Global Line $\ge 95\%$, Branch $\ge 90\%$; Per-Class Line $\ge 85\%$ for $\ge 25$ lines, Branch $\ge 80\%$ for $\ge 5$ branches)
+* **Changed Branch Classes & Uncovered Lines:**  
+  `./scripts/parse_jacoco.py --changed --uncovered-lines`
 * **Target Class Coverage Inspection:**  
-  `./scripts/parse_jacoco.py --class <ClassName>`
+  `./scripts/parse_jacoco.py --class <ClassName> --uncovered-lines`
 * **Classes Below Quality Gate Threshold:**  
   `./scripts/parse_jacoco.py --threshold 95.0`
 * **Python Script Unit Tests:**  

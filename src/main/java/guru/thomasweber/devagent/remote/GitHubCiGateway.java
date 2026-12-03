@@ -1,0 +1,108 @@
+package guru.thomasweber.devagent.remote;
+
+import guru.thomasweber.devagent.model.CiCheckRun;
+import guru.thomasweber.devagent.model.GitHubCoordinate;
+import io.quarkus.runtime.annotations.RegisterForReflection;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+import static java.util.Objects.isNull;
+
+/**
+ * Boundary gateway mapping GitHub Actions REST check-run DTOs and job logs into
+ * immutable {@link CiCheckRun} domain models (ADR-014, ADR-015).
+ */
+@ApplicationScoped
+@RegisterForReflection
+public class GitHubCiGateway {
+
+    private static final int PAGE_SIZE = 100;
+    private static final int MAX_PAGES = 20;
+
+    private final RemoteClientFactory clientFactory;
+    private final GitHubJobLogDownloader logDownloader;
+    private final RemoteLogSanitizer logSanitizer;
+
+    @Inject
+    public GitHubCiGateway(
+        RemoteClientFactory clientFactory,
+        GitHubJobLogDownloader logDownloader,
+        RemoteLogSanitizer logSanitizer
+    ) {
+        this.clientFactory = Objects.requireNonNullElseGet(clientFactory, RemoteClientFactory::new);
+        this.logDownloader = Objects.requireNonNullElseGet(
+            logDownloader,
+            () -> new GitHubJobLogDownloader(this.clientFactory, new RemoteEndpointValidator(), null)
+        );
+        this.logSanitizer = Objects.requireNonNullElseGet(logSanitizer, RemoteLogSanitizer::new);
+    }
+
+    public GitHubCiGateway() {
+        this(new RemoteClientFactory(), new GitHubJobLogDownloader(), new RemoteLogSanitizer());
+    }
+
+    public List<CiCheckRun> fetchCheckRuns(GitHubCoordinate coord, String token, String headSha) {
+        GitHubRestClient restClient = clientFactory.createGitHubRestClient(coord.apiBaseUrl());
+        String authHeader = RemoteAuthHeaders.formatBearerAuth(token);
+        List<CiCheckRun> runs = new ArrayList<>();
+        int page = 1;
+        while (page <= MAX_PAGES) {
+            GitHubDtos.CheckRunsResponse response = restClient.listCheckRuns(
+                authHeader, coord.owner(), coord.repo(), headSha, PAGE_SIZE, page
+            );
+            if (isNull(response) || response.checkRuns().isEmpty()) {
+                break;
+            }
+            for (GitHubDtos.CheckRunItem item : response.checkRuns()) {
+                runs.add(toDomain(item, null));
+            }
+            if (runs.size() >= response.totalCount() || response.checkRuns().size() < PAGE_SIZE) {
+                break;
+            }
+            page++;
+        }
+        return List.copyOf(runs);
+    }
+
+    public CiCheckRun fetchFailingCheckRunWithLog(
+        GitHubCoordinate coord,
+        String token,
+        CiCheckRun run,
+        Path projectRoot
+    ) {
+        if (isNull(run)) {
+            return null;
+        }
+        String excerpt;
+        try {
+            String raw = logDownloader.downloadJobLog(coord, run.id(), token);
+            excerpt = logSanitizer.formatForPrompt(projectRoot, raw);
+        } catch (RemoteException e) {
+            excerpt = "Job log unavailable: " + redactMessage(e.getMessage());
+        }
+        return run.toBuilder().logExcerpt(excerpt).build();
+    }
+
+    private String redactMessage(String message) {
+        if (isNull(message) || message.isBlank()) {
+            return "";
+        }
+        return logSanitizer.formatForPrompt(null, message);
+    }
+
+    private static CiCheckRun toDomain(GitHubDtos.CheckRunItem item, String excerpt) {
+        return CiCheckRun.builder()
+            .id(item.id())
+            .name(Objects.toString(item.name(), ""))
+            .status(item.status())
+            .conclusion(item.conclusion())
+            .detailsUrl(item.detailsUrl())
+            .logExcerpt(excerpt)
+            .build();
+    }
+}

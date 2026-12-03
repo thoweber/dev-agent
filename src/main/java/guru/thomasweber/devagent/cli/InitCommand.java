@@ -130,6 +130,24 @@ public class InitCommand extends BaseAgentCommand implements Callable<Integer> {
               isolation:
                 use-worktrees: true
                 branch-template: "feature/{task-id}-{story-slug}"
+              delivery:
+                github:
+                  target-branch: "main"
+                  draft: true
+                  labels: ["dev-agent"]
+                  api-base-url: "https://api.github.com"
+                ci:
+                  enabled: true
+                  timeout: "20m"
+                  poll-interval: "20s"
+                sonar:
+                  enabled: false
+                  host-url: "https://sonarcloud.io"
+                coderabbit:
+                  enabled: true
+                  max-bot-turns: 2
+                  poll-timeout: "10m"
+                  poll-interval: "20s"
               budget:
                 max-task-cost-usd: 2.00
                 max-task-tokens: 250000

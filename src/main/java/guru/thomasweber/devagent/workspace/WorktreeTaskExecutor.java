@@ -1,10 +1,12 @@
 package guru.thomasweber.devagent.workspace;
 
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
+import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
 import guru.thomasweber.devagent.model.WorktreeState;
+import guru.thomasweber.devagent.remote.RemoteDeliveryOrchestrator;
 import guru.thomasweber.devagent.spi.build.SanitizedLog;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -33,6 +35,7 @@ public class WorktreeTaskExecutor {
     private final DesktopAlertService alertService;
     private final TaskPersistenceService persistenceService;
     private final GitWorktreeService worktreeService;
+    private final RemoteDeliveryOrchestrator remoteDeliveryOrchestrator;
     private final SecretRedactionFilter secretFilter = new SecretRedactionFilter();
 
     @Inject
@@ -42,7 +45,8 @@ public class WorktreeTaskExecutor {
         BackendBuildService buildService,
         DesktopAlertService alertService,
         TaskPersistenceService persistenceService,
-        GitWorktreeService worktreeService
+        GitWorktreeService worktreeService,
+        RemoteDeliveryOrchestrator remoteDeliveryOrchestrator
     ) {
         this.socketService = socketService;
         this.stateSyncService = stateSyncService;
@@ -50,6 +54,26 @@ public class WorktreeTaskExecutor {
         this.alertService = alertService;
         this.persistenceService = persistenceService;
         this.worktreeService = worktreeService;
+        this.remoteDeliveryOrchestrator = remoteDeliveryOrchestrator;
+    }
+
+    public WorktreeTaskExecutor(
+        StateSocketService socketService,
+        StateSyncService stateSyncService,
+        BackendBuildService buildService,
+        DesktopAlertService alertService,
+        TaskPersistenceService persistenceService,
+        GitWorktreeService worktreeService
+    ) {
+        this(
+            socketService,
+            stateSyncService,
+            buildService,
+            alertService,
+            persistenceService,
+            worktreeService,
+            null
+        );
     }
 
     public WorktreeTaskExecutor() {
@@ -59,7 +83,8 @@ public class WorktreeTaskExecutor {
             new BackendBuildService(new WorkspaceContextResolver(), new SubprocessExecutor()),
             new DesktopAlertService(),
             new TaskPersistenceService(),
-            new GitWorktreeService()
+            new GitWorktreeService(),
+            null
         );
     }
 
@@ -73,6 +98,8 @@ public class WorktreeTaskExecutor {
         String instruction,
         TargetDir targetDir,
         boolean autoPruneOnComplete,
+        boolean offline,
+        PrintWriter out,
         PrintWriter err
     ) {
     }
@@ -90,7 +117,7 @@ public class WorktreeTaskExecutor {
         try {
             terminalState = WorktreeExecutionContext.runInWorktree(
                 executionRoot,
-                () -> verifyWorkspaceBuild(repoRoot, executionRoot, initialState, effectiveTarget)
+                () -> executeAndDeliver(request, repoRoot, executionRoot, initialState, effectiveTarget)
             );
         } catch (Exception e) {
             String redactedError = secretFilter.sanitize(Objects.toString(e.getMessage(), e.getClass().getSimpleName())).value();
@@ -164,6 +191,54 @@ public class WorktreeTaskExecutor {
             .phase(TaskStatus.COMPLETED.name())
             .updatedAt(Instant.now())
             .lastMessage("Completed in isolated worktree")
+            .build();
+    }
+
+    private WorktreeState executeAndDeliver(
+        ExecutionRequest request,
+        Path repoRoot,
+        Path executionRoot,
+        WorktreeState initialState,
+        TargetDir targetDir
+    ) {
+        WorktreeState buildOutcome = verifyWorkspaceBuild(repoRoot, executionRoot, initialState, targetDir);
+        if (buildOutcome.status() != TaskStatus.COMPLETED || isNull(remoteDeliveryOrchestrator) || request.offline()) {
+            return buildOutcome;
+        }
+        String baseCommit = null;
+        if (nonNull(request.allocation())) {
+            baseCommit = request.allocation().baseCommit();
+        }
+        RemoteDeliveryOutcome deliveryOutcome = remoteDeliveryOrchestrator.deliver(
+            RemoteDeliveryOrchestrator.DeliveryRequest.builder()
+                .repoRoot(repoRoot)
+                .worktreePath(executionRoot)
+                .state(buildOutcome)
+                .instruction(request.instruction())
+                .baseCommit(baseCommit)
+                .targetDir(targetDir.value())
+                .offline(request.offline())
+                .build()
+        );
+        if (isNull(deliveryOutcome) || deliveryOutcome.skipped()) {
+            return buildOutcome;
+        }
+        if (nonNull(request.out()) && nonNull(deliveryOutcome.summaryMessage())) {
+            request.out().println("[dev-agent] " + deliveryOutcome.summaryMessage());
+        }
+        if (deliveryOutcome.executed() && !deliveryOutcome.deliverySucceeded()) {
+            return buildOutcome.toBuilder()
+                .status(TaskStatus.FAILED)
+                .phase(TaskStatus.FAILED.name())
+                .updatedAt(Instant.now())
+                .lastMessage(deliveryOutcome.summaryMessage())
+                .build();
+        }
+        return buildOutcome.toBuilder()
+            .status(TaskStatus.COMPLETED)
+            .phase(TaskStatus.COMPLETED.name())
+            .updatedAt(Instant.now())
+            .lastMessage(Objects.requireNonNullElse(deliveryOutcome.summaryMessage(), buildOutcome.lastMessage()))
             .build();
     }
 

@@ -72,9 +72,10 @@ dev-agent init
 # Analyze requirements and generate a phased implementation DAG
 dev-agent plan "Add OpenTelemetry metrics endpoint"
 
-# Execute full-stack TDD implementation in an isolated worktree (or detached worker)
+# Execute full-stack TDD implementation in an isolated worktree (automatically pushes & opens Draft PR when GitHub remote + token are configured)
 dev-agent feature "Implement user profile API"
 dev-agent feature --detach "Implement background reporting API"
+dev-agent feature --offline "Implement local-only change"
 
 # View active task status via non-locking state.json sockets
 dev-agent status

@@ -167,9 +167,7 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
     ) {
         taskExecutor.persistTaskRun(initialState, allocation, instruction);
         int verbosityCount = getVerbosityCount();
-        long childPid = verbosityCount > 0
-            ? workerLauncher.launchWorker(repoRoot, allocation.taskId(), instruction, verbosityCount)
-            : workerLauncher.launchWorker(repoRoot, allocation.taskId(), instruction);
+        long childPid = workerLauncher.launchWorker(repoRoot, allocation.taskId(), instruction, verbosityCount, offline);
         Optional<WorktreeState> currentSocket = socketService.readState(repoRoot, allocation.taskId());
         boolean stillInitialPlanning = currentSocket
             .map(state -> state.status() == TaskStatus.PLANNING && Objects.equals(state.pid(), initialState.pid()))
@@ -213,6 +211,8 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
                 .instruction(instruction)
                 .targetDir(TargetDir.of(targetDir))
                 .autoPruneOnComplete(autoPruneOnComplete)
+                .offline(offline)
+                .out(out)
                 .build()
         );
         out.println("[dev-agent] Task " + allocation.taskId() + " finished with status: " + terminalState.status());

@@ -215,6 +215,10 @@ public interface DevAgentConfig {
 
             @WithName("labels")
             Optional<List<String>> labels();
+
+            @WithDefault("https://api.github.com")
+            @WithName("api-base-url")
+            String apiBaseUrl();
         }
 
         interface CiConfig {
@@ -241,6 +245,10 @@ public interface DevAgentConfig {
 
             @WithName("project-key")
             Optional<String> projectKey();
+
+            @WithDefault("https://sonarcloud.io")
+            @WithName("host-url")
+            String hostUrl();
         }
 
         interface CoderabbitConfig {
@@ -251,6 +259,14 @@ public interface DevAgentConfig {
             @WithDefault("2")
             @WithName("max-bot-turns")
             int maxBotTurns();
+
+            @WithDefault("10m")
+            @WithName("poll-timeout")
+            String pollTimeout();
+
+            @WithDefault("20s")
+            @WithName("poll-interval")
+            String pollInterval();
         }
     }
 

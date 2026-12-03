@@ -69,12 +69,8 @@ public class MarkdownParserService {
         document.accept(frontMatterVisitor);
         Map<String, List<String>> rawMetadata = frontMatterVisitor.getData();
         Map<String, List<String>> metadata = new LinkedHashMap<>();
-        if (nonNull(rawMetadata)) {
-            for (Map.Entry<String, List<String>> entry : rawMetadata.entrySet()) {
-                if (nonNull(entry.getKey()) && nonNull(entry.getValue())) {
-                    metadata.put(entry.getKey(), List.copyOf(entry.getValue()));
-                }
-            }
+        for (Map.Entry<String, List<String>> entry : rawMetadata.entrySet()) {
+            metadata.put(entry.getKey(), List.copyOf(entry.getValue()));
         }
 
         // 2. Extract structural chunks based on AST Headings

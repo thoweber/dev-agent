@@ -22,6 +22,7 @@ This skill governs the high-level architecture, Hexagonal boundaries, Two-Axis S
 4. **Zero-JNI Native Safety:** Semantic discovery relies on pure-Java lexical BM25 indexing. Avoid C++ native library JNI bindings that break GraalVM native binary portability.
 5. **Non-Locking State Sockets & Single-Invocation Concurrency:** Background tasks emit atomic `state.json` heartbeats (`StateSocketService`) in their worktree to prevent H2 file lock deadlocks; `StatusCommand`/`LogsCommand` never touch JPA/JDBC, and `LocalWorkerLimiter` bounds worker concurrency per CLI invocation (`agent.max-concurrent-workers`, default `2`).
 6. **3-Tier Testing Pyramid Governance:** L1 fast unit tests ($<10\text{ s}$), L2 programmatic integration & ArchUnit ($<15\text{ s}$), L3 Mandrel native binary verification ($<50\text{ ms}$ cold start).
+7. **Hexagonal Ring Alignment & Separation of Concerns (`ADR-014`, `ADR-015`):** Separation of Concerns is the #1 class-design priority. Every component belongs strictly in its hexagonal ring (`model/` domain core; `cognitive/` application core; `cli/`, `gui/`, `tool/` driving adapters; `spi/`, `workspace/`, `entity/`, `remote/` driven ports & outbound adapters). Reject `*Helper`/`*Support`/`*Utils` catch-alls, flag constructors exceeding ~7 collaborators for stage decomposition, and quarantine wire DTOs/REST clients/entities at boundaries. Apply remaining SOLID/CUPID principles pragmatically without speculative single-impl interfaces.
 
 ---
 
@@ -34,3 +35,6 @@ Every architectural modification must satisfy the following ArchUnit rules:
 4. **Entity Encapsulation:** Panache entities (`@Entity`) must strictly reside in `guru.thomasweber.devagent.entity` and never be accessed outside.
 5. **Programmatic Test Transaction Scope:** Test and lifecycle methods (`@Test`, `@BeforeEach`, `@AfterEach`) must not be annotated with `@Transactional`. Integration tests use `QuarkusTransaction.requiringNew()`.
 6. **Non-Locking Read Separation:** `StatusCommand` and `LogsCommand` must not depend on `..entity..`, `jakarta.persistence..`, or `javax.sql..` (`statusAndLogsCommandsMustNotAccessPersistenceOrJpa`).
+7. **Domain Model & Cognitive Core Purity:** `domainModelsMustNotDependOnBoundaryAdapters` (`ADR-014`) and `cognitiveCoreMustNotDependOnAdapters` (`ADR-015`).
+8. **Boundary Transport Quarantine:** `remoteTransferDtosAndClientsMustStayQuarantined` and `remoteHttpTransportsMustBeContainedInApprovedAdapters` (`RemoteClientFactory`, `GitHubJobLogDownloader`).
+9. **Anti-Catch-All & Lean Constructor Invariants:** `productionClassesMustNotUseCatchAllHelperNames` (`*Helper`/`*Support`/`*Utils`), `inboundCliAdaptersMustNotDependOnRemoteAdapters`, and `applicationBeanConstructorsMustStayLean` (`<= 10` parameters).

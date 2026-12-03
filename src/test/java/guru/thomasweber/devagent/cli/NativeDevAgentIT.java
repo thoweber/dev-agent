@@ -59,4 +59,13 @@ class NativeDevAgentIT extends DevAgentIT {
                 .isLessThanOrEqualTo(NATIVE_COLD_BOOT_SLA_MS);
         }
     }
+
+    @Test
+    @DisplayName("Given compiled CLI binary - when requesting worker --help - then exposes --offline flag cleanly")
+    void testNativeWorkerHelpExposesOfflineFlag(QuarkusMainLauncher launcher) {
+        LaunchResult result = launcher.launch("worker", "--help");
+
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.getOutput()).contains("--offline");
+    }
 }

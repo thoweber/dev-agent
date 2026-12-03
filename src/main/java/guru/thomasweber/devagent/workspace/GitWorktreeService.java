@@ -28,15 +28,18 @@ public class GitWorktreeService {
 
     private static final Logger LOG = Logger.getLogger(GitWorktreeService.class);
     private static final Duration GIT_TIMEOUT = Duration.ofSeconds(30);
+    private static final Duration GIT_PUSH_TIMEOUT = Duration.ofSeconds(60);
     private static final String SUBCOMMAND_WORKTREE = "worktree";
 
     private final SubprocessExecutor subprocessExecutor;
     private final GitExcludeManager gitExcludeManager;
+    private final SecretRedactionFilter secretFilter;
 
     @Inject
     public GitWorktreeService(SubprocessExecutor subprocessExecutor, GitExcludeManager gitExcludeManager) {
         this.subprocessExecutor = subprocessExecutor;
         this.gitExcludeManager = gitExcludeManager;
+        this.secretFilter = new SecretRedactionFilter();
     }
 
     public GitWorktreeService() {
@@ -201,6 +204,101 @@ public class GitWorktreeService {
         } catch (IOException e) {
             throw new WorkspaceException("Failed to list worktrees under " + worktreesRoot, e);
         }
+    }
+
+    public boolean hasRemote(Path repoRoot, String remoteName) {
+        if (isNull(remoteName) || remoteName.isBlank() || remoteName.trim().startsWith("-")) {
+            throw new SecurityException("Invalid or unsafe git remote name: " + remoteName);
+        }
+        if (isNull(repoRoot) || !Files.isDirectory(repoRoot)) {
+            return false;
+        }
+        ProcessResult result = subprocessExecutor.execute(
+            List.of("git", "remote", "get-url", remoteName.trim()),
+            repoRoot,
+            Duration.ofSeconds(5)
+        );
+        return result.isSuccess() && nonNull(result.stdOut()) && !result.stdOut().isBlank();
+    }
+
+    public void pushBranch(Path worktreePath, String branchName) {
+        String safeBranch = BranchName.of(branchName).value();
+        ProcessResult result = subprocessExecutor.execute(
+            List.of("git", "push", "-u", "origin", safeBranch),
+            worktreePath,
+            GIT_PUSH_TIMEOUT
+        );
+        if (!result.isSuccess()) {
+            String scrubbedErr = secretFilter.sanitize(result.stdErr()).value();
+            throw new WorkspaceException("Failed to push branch " + safeBranch + ": " + scrubbedErr);
+        }
+    }
+
+    public String resolveCurrentCommit(Path worktreePath) {
+        return resolveHeadCommit(worktreePath);
+    }
+
+    public String computeDiffAgainstBase(Path worktreePath, String baseRef) {
+        if (isNull(baseRef) || baseRef.isBlank() || baseRef.trim().startsWith("-")) {
+            throw new SecurityException("Invalid or unsafe git diff base ref: " + baseRef);
+        }
+        ProcessResult result = subprocessExecutor.execute(
+            List.of("git", "diff", baseRef.trim()),
+            worktreePath,
+            GIT_TIMEOUT
+        );
+        StringBuilder diff = new StringBuilder();
+        if (result.isSuccess() && nonNull(result.stdOut()) && !result.stdOut().isBlank()) {
+            diff.append(result.stdOut());
+        }
+        appendUntrackedDiffs(worktreePath, diff);
+        return diff.toString();
+    }
+
+    private void appendUntrackedDiffs(Path worktreePath, StringBuilder diff) {
+        ProcessResult untracked = subprocessExecutor.execute(
+            List.of("git", "ls-files", "--others", "--exclude-standard"),
+            worktreePath,
+            GIT_TIMEOUT
+        );
+        if (isNull(untracked) || !untracked.isSuccess() || isNull(untracked.stdOut()) || untracked.stdOut().isBlank()) {
+            return;
+        }
+        List<String> files = untracked.stdOut().lines()
+            .map(String::trim)
+            .filter(line -> !line.isEmpty())
+            .filter(GitWorktreeService::isDiffableUntrackedPath)
+            .limit(20)
+            .toList();
+        for (String relative : files) {
+            Path resolved = worktreePath.resolve(relative).normalize();
+            if (!resolved.startsWith(worktreePath.normalize()) || Files.isSymbolicLink(resolved)) {
+                continue;
+            }
+            ProcessResult noIndex = subprocessExecutor.execute(
+                List.of("git", "diff", "--no-index", "--", "/dev/null", relative),
+                worktreePath,
+                GIT_TIMEOUT
+            );
+            if (nonNull(noIndex.stdOut()) && !noIndex.stdOut().isBlank()) {
+                if (!diff.isEmpty() && diff.charAt(diff.length() - 1) != '\n') {
+                    diff.append('\n');
+                }
+                diff.append(noIndex.stdOut());
+            }
+        }
+    }
+
+    private static boolean isDiffableUntrackedPath(String relative) {
+        if (relative.startsWith("-") || relative.contains("..")) {
+            return false;
+        }
+        return !relative.equals("state.json")
+            && !relative.equals("worker.log")
+            && !relative.startsWith(".cache-agent/")
+            && !relative.equals(".cache-agent")
+            && !relative.startsWith("target-agent/")
+            && !relative.equals("target-agent");
     }
 
     private String resolveHeadCommit(Path repoRoot) {

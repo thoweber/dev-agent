@@ -271,4 +271,30 @@ class WorkerCommandTest {
         assertThat(err.toString()).contains("Worktree directory does not exist");
         assertThat(socketService.readState(tempDir, "TASK-MISSING")).isEmpty();
     }
+
+    @Test
+    @DisplayName("Given --offline flag on WorkerCommand - when executed - then forwards offline=true to WorktreeTaskExecutor")
+    void givenOfflineFlag_whenWorkerExecuted_thenForwardsOffline() throws IOException {
+        Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-OFF"));
+        StateSocketService socketService = new StateSocketService();
+        WorktreeTaskExecutor executor = mock(WorktreeTaskExecutor.class);
+        when(executor.executeInWorktree(any())).thenReturn(WorktreeStateMother.completed("TASK-OFF"));
+
+        WorkerCommand command = new WorkerCommand(
+            socketService,
+            new ProjectIdResolver(new WorkspaceContextResolver(tempDir)),
+            new DevAgentConfigLoader(),
+            executor
+        );
+        CommandLine cmd = new CommandLine(command);
+        cmd.setOut(new PrintWriter(new StringWriter()));
+
+        int exitCode = cmd.execute("--dir=" + tempDir, "--task-id=TASK-OFF", "--offline");
+
+        assertThat(exitCode).isZero();
+        ArgumentCaptor<WorktreeTaskExecutor.ExecutionRequest> reqCaptor =
+            ArgumentCaptor.forClass(WorktreeTaskExecutor.ExecutionRequest.class);
+        verify(executor).executeInWorktree(reqCaptor.capture());
+        assertThat(reqCaptor.getValue().offline()).isTrue();
+    }
 }

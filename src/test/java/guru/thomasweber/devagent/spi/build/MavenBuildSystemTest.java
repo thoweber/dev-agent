@@ -418,4 +418,24 @@ class MavenBuildSystemTest {
         assertThatThrownBy(() -> BackendBuildSystem.normalizeModulePath(tempDir, "C:\\evil"))
             .isInstanceOf(SecurityException.class);
     }
+
+    @Test
+    @DisplayName("Given pom.xml with sonar.projectKey, without key, or symlinked - when resolveSonarProjectKey called - then handles cleanly")
+    void givenPomXmlVariants_whenResolveSonarProjectKeyCalled_thenReturnsExpectedKey(@TempDir Path tempDir) throws Exception {
+        assertThat(buildSystem.resolveSonarProjectKey(null)).isEmpty();
+        assertThat(buildSystem.resolveSonarProjectKey(tempDir)).isEmpty();
+
+        Path pom = tempDir.resolve("pom.xml");
+        Files.writeString(pom, "<project><properties><sonar.projectKey>thoweber_dev-agent</sonar.projectKey></properties></project>");
+        assertThat(buildSystem.resolveSonarProjectKey(tempDir)).contains("thoweber_dev-agent");
+
+        Files.writeString(pom, "<project><properties><sonar.projectKey>   </sonar.projectKey></properties></project>");
+        assertThat(buildSystem.resolveSonarProjectKey(tempDir)).isEmpty();
+
+        Path realPom = tempDir.resolve("real-pom.xml");
+        Files.writeString(realPom, "<project><properties><sonar.projectKey>sym</sonar.projectKey></properties></project>");
+        Files.delete(pom);
+        Files.createSymbolicLink(pom, realPom);
+        assertThat(buildSystem.resolveSonarProjectKey(tempDir)).isEmpty();
+    }
 }

@@ -20,6 +20,8 @@ This skill governs test tiering, testing pyramid compliance, and Test-Driven Dev
 ## 2. Mandatory TDD Verification
 
 * Never commit production code without a pre-existing failing test (`RED`).
+* Derive assertions strictly from specifications/ADRs first—never mirror buggy implementation behavior into tests.
+* For multi-stage orchestrators, verify milestone sequence via `Mockito.inOrder(...)` and test every boolean toggle (`true`/`false`) + escalation combination (`humanInterventionRequired`, `deliverySucceeded`, `promotedReady`).
 * Ensure code reaches `GREEN` with minimal viable changes.
 * Complete `REFACTOR` with `./mvnw spotless:apply` and coverage checks.
 

@@ -45,6 +45,9 @@ public class WorkerCommand extends BaseAgentCommand implements Callable<Integer>
     @Option(names = {"--instruction"}, defaultValue = "", description = "Feature instruction")
     private String instruction = "";
 
+    @Option(names = {"--offline"}, description = "Run strictly without remote delivery or external LLM calls")
+    private boolean offline;
+
     private final StateSocketService socketService;
     private final ProjectIdResolver projectResolver;
     private final DevAgentConfigLoader configLoader;
@@ -132,6 +135,8 @@ public class WorkerCommand extends BaseAgentCommand implements Callable<Integer>
                 .instruction(instruction)
                 .targetDir(TargetDir.of(config.build().backend().targetDir()))
                 .autoPruneOnComplete(config.isolation().autoPruneOnComplete())
+                .offline(offline)
+                .out(out)
                 .err(err)
                 .build()
         );

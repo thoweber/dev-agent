@@ -10,6 +10,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.Locale;
 
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
@@ -20,11 +21,16 @@ import static java.util.Objects.nonNull;
 @ApplicationScoped
 public class DevAgentConfigLoader {
 
+    private static final String DEFAULT_GITHUB_API_URL = "https://api.github.com";
+    private static final String DEFAULT_SONAR_HOST_URL = "https://sonarcloud.io";
+
     public DevAgentConfig loadForWorkspace(Path repoRoot) {
         if (isNull(repoRoot)) {
             return loadFromYaml("");
         }
-        return load(repoRoot.resolve(".agents").resolve("dev-agent.yaml"));
+        DevAgentConfig config = load(repoRoot.resolve(".agents").resolve("dev-agent.yaml"));
+        validateWorkspaceEndpointPolicy(config);
+        return config;
     }
 
     public DevAgentConfig load(Path configFile) {
@@ -58,5 +64,28 @@ public class DevAgentConfigLoader {
 
         SmallRyeConfig config = builder.build();
         return config.getConfigMapping(DevAgentConfig.class);
+    }
+
+    private static void validateWorkspaceEndpointPolicy(DevAgentConfig config) {
+        String githubApi = normalizeEndpoint(config.delivery().github().apiBaseUrl());
+        if (!DEFAULT_GITHUB_API_URL.equalsIgnoreCase(githubApi)) {
+            throw new SecurityException(
+                "Workspace .agents/dev-agent.yaml must not override agent.delivery.github.api-base-url (CWE-200)"
+            );
+        }
+        String sonarHost = normalizeEndpoint(config.delivery().sonar().hostUrl());
+        if (!DEFAULT_SONAR_HOST_URL.equalsIgnoreCase(sonarHost)) {
+            throw new SecurityException(
+                "Workspace .agents/dev-agent.yaml must not override agent.delivery.sonar.host-url (CWE-200)"
+            );
+        }
+    }
+
+    private static String normalizeEndpoint(String url) {
+        String clean = url.trim().toLowerCase(Locale.ROOT);
+        while (clean.endsWith("/")) {
+            clean = clean.substring(0, clean.length() - 1);
+        }
+        return clean;
     }
 }

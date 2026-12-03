@@ -32,9 +32,10 @@ Use GFM alert callouts to emphasize critical operational context:
 * **Valid Syntax:** Use inline fenced ````mermaid```` code blocks (`graph TD`, `flowchart LR`, `sequenceDiagram`).
 * **Quote Node Labels:** Quote labels containing special characters, parentheses, or brackets (`node["Label (Extra)"]`) to prevent rendering parse failures.
 
-## 6. Grounded Evidence & Zero Placeholder Policy
-* **Authoritative Inspection:** Never guess file paths, variable names, or schemas. Inspect authoritative files before writing technical descriptions.
+## 6. Grounded Evidence, Signature Inspection & Timeless Source Docs
+* **Authoritative Inspection:** Never guess file paths, helper method names (`Mother` builders, Maven XML tags), or schemas. Inspect exact signatures before writing call sites, and audit `git diff` whenever modifying numbered directives (`AGENTS.md`, rules) so existing rules are never dropped.
 * **No Dummy Placeholders:** Never use placeholder text (`TODO`, `TBD`, `foo/bar`). Write complete, production-ready documentation.
+* **Timeless Javadoc & Code Comments:** Javadocs, inline comments, and test `@DisplayName` strings must describe timeless behavior and architectural purpose (`ADR-XXX`) rather than transient project milestones, sprints, or phase labels (never write `"Cycle 5"`, `"Cycle 4"`, etc. inside source code).
 
 ## 7. Emoji Usage Restriction
 * **No Emojis in Text:** Do NOT use emojis in agent responses, technical documentation (`/docs`), commit messages, PR descriptions, or rule files.
