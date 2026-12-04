@@ -1,6 +1,7 @@
-# Cycle 5 Implementation Plan: Remote Quality Gates & Automated Review
+# Cycle 5A Implementation Plan: Remote Quality Gates & Automated Review
 
-> **Status:** **DONE** (Implemented via strict TDD on `feature/TASK-011-cycle5-remote-quality-gates`)
+> **Status:** **DONE (Phase 5A — Remote Quality Gates)** on `feature/TASK-011-cycle5-remote-quality-gates` (merged in PR `#12`).  
+> Remaining Cycle 5 deliverables (cognitive loop wiring, Error Prone & OSV.dev quick wins, typed UI events, and `conductPostMortem` learning loop) continue in [Cycle 5B Implementation Plan](cycle-5b-cognitive-and-learning-plan.md).
 
 ## Goal Description
 

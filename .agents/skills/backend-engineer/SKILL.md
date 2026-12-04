@@ -23,14 +23,15 @@ This skill governs the implementation of core CDI beans, Picocli CLI commands, w
 * **Workspace Detection & Context Propagation:** `WorkspaceContextResolver.resolveRepoRoot()` skips worktree `.git` pointer files to return the primary repository root; `resolveExecutionRoot()` honors `WorktreeExecutionContext` (`ScopedValue<Path>`) when active inside an isolated worktree.
 * **Canonical Path Jail:** `WorkspaceJailValidator` validates every path against `activeWorkingRoot.toRealPath()`. Reject any path traversing outside or attempting to modify `.git/**` or `~/.config/dev-agent/**`.
 * **Git Worktrees & Exclude Slicing:** Detached and isolated execution runs inside `.git/dev-agent-worktrees/<task-id>/`. Hydrate uncommitted changes via `git stash create` + `apply`, exclude configured build target directories (`target-agent/`) in `.git/info/exclude` via `GitExcludeManager`, and preserve `feature/{task-id}-...` branches on `abort` unless `--delete-branch` is specified.
-* **Detached Workers, Concurrency & Alerts:** Enforce per-CLI-invocation concurrency via `LocalWorkerLimiter` (`agent.max-concurrent-workers`, default `2`), spawn background workers via `DetachedWorkerLauncher` (closing stdin immediately and redirecting output to `worker.log`), emit redacted atomic sockets via `StateSocketService`, and send OS notifications via `DesktopAlertService`.
+* **Detached Workers, Concurrency & Alerts:** Enforce per-CLI-invocation concurrency via `LocalWorkerLimiter` (`agent.max-concurrent-workers`, default `2`), spawn background workers via `DetachedWorkerLauncher` (closing stdin immediately and redirecting output to `worker.log`), emit redacted atomic sockets via `StateSocketService`, and send OS notifications across Tier-1 targets (`Linux`, `macOS`, `WSL2` toast bridge via `WSL_DISTRO_NAME`) via `DesktopAlertService`.
+* **H2 ACID Storage & Retrospective Entities:** Keep all JPA `@Entity` classes (`TaskRunEntity`, `StepAuditEntity`, `MetricLogEntity`, and Cycle 5B+ `LessonRetrospectiveEntity` / `StepAuditPayloadEntity`) quarantined inside `entity/`, consume immutable domain records via `TaskPersistenceService`, and preserve MVStore compaction hygiene (`RETENTION_TIME=0`, compressed LOBs).
 
 ---
 
 ## 3. Two-Axis SPI Implementations
 
-* Axis 1 execution centers on `BackendBuildSystem` (Maven) for Cycles 1–5, with `FrontendBuildSystem` deferred to post-Cycle 5. When implementing build systems, ensure `sanitizeOutput()` strips task execution noise and isolates error lines.
-* When implementing `BackendFrameworkConvention` or `FrontendFrameworkConvention`, keep framework-specific flags and baseline invariants declarative.
+* Axis 1 execution centers on `BackendBuildSystem` (Maven) across Cycles 1–9, with `FrontendBuildSystem` (`NpmBuildSystem`) deferred to the **Future Backlog**. When implementing build systems, ensure `sanitizeOutput()` strips task execution noise and isolates error lines.
+* When implementing `BackendFrameworkConvention` (`QuarkusConvention` in Cycle 5B+) or `FrontendFrameworkConvention`, keep framework-specific flags (`-Dquarkus.devservices.enabled=false`, Error Prone flags) and baseline invariants declarative.
 
 ---
 
