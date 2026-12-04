@@ -26,26 +26,27 @@ To enforce strict boundary isolation and native GraalVM compatibility, the codeb
 dev-agent/
 └── src/main/java/guru/thomasweber/devagent/
     ├── DevAgentCommand.java           # TopCommand Picocli Entrypoint
-    ├── cli/                           # Picocli Subcommands (Init, Plan, Feature, Status, Logs, Resume, Abort, Metrics, hidden Worker)
-    ├── entity/                        # Panache Persistence Entities & TaskPersistenceService (Encapsulated)
+    ├── cli/                           # Picocli Subcommands (Init, Plan, Feature, Status, Logs, Resume, Abort, Metrics, hidden Worker; Cycle 6: Doctor; Cycle 7: Eval, TUI; Cycle 9: McpServe)
+    ├── entity/                        # Panache Persistence Entities (TaskRunEntity, StepAuditEntity, MetricLogEntity, H2NativeReflectionConfig; Cycle 5B: LessonRetrospectiveEntity; Cycle 6: StepAuditPayloadEntity) & TaskPersistenceService (Encapsulated)
     ├── spi/
-    │   ├── build/                     # Axis 1: BackendBuildSystem, FrontendBuildSystem, SanitizedLog
-    │   └── framework/                 # Axis 2: BackendFrameworkConvention, FrontendFrameworkConvention
-    ├── workspace/                     # WorkspaceContextResolver, WorkspaceJailValidator, GitWorktreeService, GitExcludeManager, StateSocketService, LocalWorkerLimiter, DetachedWorkerLauncher, DesktopAlertService, WorktreeExecutionContext, SubprocessExecutor
+    │   ├── build/                     # Axis 1: BackendBuildSystem, MavenBuildSystem, MavenOutputParser, SanitizedLog (Future Backlog: FrontendBuildSystem / NpmBuildSystem)
+    │   └── framework/                 # Axis 2: BackendFrameworkConvention, FrontendFrameworkConvention (Cycle 5B: QuarkusConvention; Future Backlog: AngularConvention)
+    ├── workspace/                     # WorkspaceContextResolver, WorkspaceJailValidator, WorkspaceRulesLoader, GitWorktreeService, GitExcludeManager, PathGuard, StateSocketService, LocalWorkerLimiter, DetachedWorkerLauncher, DesktopAlertService, WorktreeExecutionContext, SubprocessExecutor, WorktreeTaskExecutor
     ├── logging/                       # Opt-In Per-Session Logging (SessionLoggingService, SessionLoggingLifecycle, SecretRedactingFormatter)
-    ├── cognitive/                     # AiServices (Gatekeeper, RemoteRemediation, CodeRabbitTriage), HierarchicalMemoryStore, BM25 Inverted Index RAG, Caffeine Decision Cache
-    ├── tool/                          # @ApplicationScoped @Tool Adapters (BackendBuildTool, CodeWorkspaceTools)
-    ├── model/                         # Reflection-Registered Immutable Records (ProjectId, TaskRun, StepAudit, GateVerdict, WorktreeState, WorktreeAllocation, StatusPayload, LogVerbosity, SessionLoggingRequest, SessionLoggingHandle, GitHubCoordinate, PullRequestRef, CiCheckRun, CiCheckStatus, SonarIssue, SonarQualityGateResult, ReviewComment, ReviewThread, ReviewTriageAction, ReviewTriageDecision, RemoteDeliveryOutcome, DeliveryDuration)
-    ├── remote/                        # Declarative GitHub/SonarCloud REST & GraphQL Clients, RemoteClientFactory, GitHubRemoteResolver, RemoteLogSanitizer, RemoteAdrContextHelper, DraftPullRequestService, RemoteCiHealingService, SonarCloudRemediationService, CodeRabbitTriageService, RemoteDeliveryOrchestrator
-    └── gui/                           # Embedded Vert.x HTTP Review Server (:9999)
+    ├── cognitive/                     # AiServices (UniversalArchitectGatekeeper, RemoteRemediation, CodeRabbitTriage; Cycle 5B: FullStackPlanner, FullStackCodeSynthesizer, SecurityEngineer Cycle 9), AdrContextRetriever, HierarchicalMemoryStore, BM25 Inverted Index RAG, Caffeine Decision Cache
+    ├── tool/                          # @ApplicationScoped @Tool Adapters (BackendBuildTool, CodeWorkspaceTools; Cycle 8: JavaParser AST tools)
+    ├── model/                         # Reflection-Registered Immutable Records (ProjectId, TaskRun, StepAudit, GateVerdict, WorktreeState, WorktreeAllocation, StatusPayload, LogVerbosity, RemoteDeliveryOutcome, GitHubCoordinate, PullRequestRef, CiCheckRun, SonarIssue, ReviewThread, Typed UI Events in Cycle 5B)
+    └── remote/                        # Declarative GitHub/SonarCloud REST & GraphQL Clients (Cycle 5B: OSV.dev gateway), RemoteClientFactory, RemoteEndpointValidator, GitHubRemoteResolver, RemoteCredentialsResolver, DraftPullRequestService, RemoteCiHealingService, SonarCloudRemediationService, CodeRabbitTriageService, VerifiedBranchPublisher, PrePushChangeVerifier, RemotePhaseTracker, PollingBackoff, RemoteDeliveryOrchestrator
 ```
+
+*(Note: Embedded Vert.x Web UI `gui/` and `--offline` Ollama routing remain deferred to the Future Backlog per [ARCHITECTURE.md](ARCHITECTURE.md).)*
 
 ### Critical Boundary Constraints (ArchUnit Enforced):
 
 1. **Engine vs. Knowledge Separation:** The engine contains zero hardcoded target domain rules. Target project guidelines reside in `./.agents/rules/` and `docs/adr/`.
 2. **Two-Axis Open-Closed Principle:**
-   * **Axis 1 (Build):** `BackendBuildSystem` and `FrontendBuildSystem` SPIs decouple build tools (Maven, npm, Gradle, pnpm). For Cycles 1–5, execution centers strictly on the `MavenBuildSystem` vertical slice, with `FrontendBuildSystem` / `NpmBuildSystem` deferred to post-Cycle 5.
-   * **Axis 2 (Framework):** `BackendFrameworkConvention` and `FrontendFrameworkConvention` SPIs decouple framework idioms (Quarkus, Angular, Spring Boot, React). Active vertical focus is `QuarkusConvention`.
+   * **Axis 1 (Build):** `BackendBuildSystem` and `FrontendBuildSystem` SPIs decouple build tools (Maven, npm, Gradle, pnpm). Across Cycles 1–9, execution centers strictly on the `MavenBuildSystem` vertical slice, with `FrontendBuildSystem` / `NpmBuildSystem` deferred to the Future Backlog.
+   * **Axis 2 (Framework):** `BackendFrameworkConvention` and `FrontendFrameworkConvention` SPIs decouple framework idioms (Quarkus, Angular, Spring Boot, React). Active JVM engine focus is `QuarkusConvention` (Cycle 5B+), with `FrontendFrameworkConvention` / `AngularConvention` deferred to the Future Backlog.
 3. **Canonical Path Sandboxing & Strongly-Typed `RepoPath`:** `WorkspaceJailValidator` validates every path against `activeWorkingRoot.toRealPath()`. Symbolic links targeting or originating within repository paths, traversal escapes, or `.git/**` / `~/.config/dev-agent/**` writes immediately throw `SecurityException`. File write sinks strictly consume `RepoPath`.
 4. **Context-Aware Secret Redaction Quarantine & `SanitizedOutput`:** Secret scrubbing is quarantined: never applied to raw Java/TypeScript source code or test files, but strictly applied to tool outputs before writing to audit entities and remote APIs. Persistence sinks strictly consume `SanitizedOutput`.
 5. **Panache Entity Encapsulation (ADR-012):** Panache entities (`@Entity`) are strictly quarantined to `guru.thomasweber.devagent.entity` and must never be accessed by classes outside their package. Services outside `entity` consume immutable domain models (`TaskRun`, `StepAudit`) mapped through `TaskPersistenceService`.
@@ -64,7 +65,7 @@ dev-agent/
 
 ### Axis 1: Build Tooling Execution SPI (`guru.thomasweber.devagent.spi.build`)
 * `BackendBuildSystem`: `priority()`, `isApplicable(Path root)`, `resolveExecutable(Path root)`, `buildCompileCommand(...)`, `buildTestCommand(...)`, `sanitizeOutput(...)`.
-* `FrontendBuildSystem`: Axis 1 SPI interface (`priority()`, `isApplicable(Path root)`, etc., implementation deferred to post-Cycle 5 expansion).
+* `FrontendBuildSystem`: Axis 1 SPI interface (`priority()`, `isApplicable(Path root)`, etc.; implementation deferred to the Future Backlog).
 
 ### Axis 2: Framework Conventions & Idioms SPI (`guru.thomasweber.devagent.spi.framework`)
 * `BackendFrameworkConvention`: `priority()`, `isApplicable(Path root)`, `getFrameworkName()`, `getPersonaInstructions()`, `getBaselineInvariants()`, `getTestExecutionFlags()`, `getOpenApiExportFlags(...)`.
@@ -74,7 +75,7 @@ dev-agent/
 
 ## 4. Master Architectural Decision Record (ADR) Index
 
-When making architectural or implementation decisions, ensure full compliance with all 13 ADRs:
+When making architectural or implementation decisions, ensure full compliance with all 18 ADRs ([docs/adr/index.md](docs/adr/index.md)):
 
 | ADR ID | Title | Summary & Implementation Guardrails |
 | :--- | :--- | :--- |
@@ -84,13 +85,18 @@ When making architectural or implementation decisions, ensure full compliance wi
 | **ADR-004** | Git Worktree Isolation | Dedicated worktrees under `.git/dev-agent-worktrees/<task-id>/` for non-blocking concurrency. |
 | **ADR-005** | Pure-Java BM25 Retrieval | Zero-JNI lexical inverted index eliminating native C++ ONNX library failures. |
 | **ADR-006** | Non-Locking State Sockets | Ephemeral `state.json` heartbeats avoiding H2 file lock deadlocks during telemetry reads. |
-| **ADR-007** | Contract-Driven Sync | Automated SmallRye OpenAPI spec extraction and TypeScript client code generation. |
+| **ADR-007** | Contract-Driven Sync *(Deferred — Future Backlog)* | Automated SmallRye OpenAPI spec extraction and TypeScript client code generation. |
 | **ADR-008** | Context-Aware Secret Redaction | Strict redaction quarantine excluding raw source and test code. |
 | **ADR-009** | Cache & Circuit Breaker | Caffeine gatekeeper memoization and normalized error loop circuit breaker. |
-| **ADR-010** | Embedded Vert.x Review GUI | Embedded Vert.x HTTP review server on `:9999` with Storybook iframe integration. |
+| **ADR-010** | Embedded Vert.x Review GUI *(Deferred — Future Backlog)* | Embedded Vert.x HTTP review server on `:9999` with Storybook iframe integration. |
 | **ADR-011** | Hierarchical Memory Invariants | 3-tier memory store: Tier 1 immutable pinned system invariants, Tier 2 ephemeral task turns with atomic tool request/execution eviction, Tier 3 long-term knowledge. |
 | **ADR-012** | Panache Entity Encapsulation | Panache entities quarantined to `entity` package; external services consume immutable `TaskRun`/`StepAudit` domain models via `TaskPersistenceService`. |
 | **ADR-013** | Global Project ID Host Isolation | Multi-tenant isolation using RFC 4122 UUIDv3 coordinates derived from remote URLs or local paths with host isolation and credential scrubbing. |
+| **ADR-014** | Boundary Transfer vs. Domain Models | Strictly isolates REST/GraphQL DTOs, HTTP clients, JPA entities, and process handles from immutable `model` records via boundary gateways. |
+| **ADR-015** | Separation of Concerns (Pragmatic SOLID & CUPID) | Prioritizes Separation of Concerns and cohesive hexagonal beans over catch-all `*Helper`/`*Support`/`*Utils` classes. |
+| **ADR-016** | Typed UI Events & Lazy TUI | Emits immutable UI events (`TokenDeltaEvent`, `ToolStartedEvent`, `DiffApprovalEvent`, `DiagnosticEvent`, `CostUpdatedEvent`) while lazy-initializing JLine 3 only in interactive sessions. |
+| **ADR-017** | Unified Retrospective Learning Loop | Tracks internal + external deltas from `first_candidate_sha`, skips clean runs at `$0.00`, writes `.agents/lessons/` + `status: proposed` `.agents/rules/learned/`, and persists `lesson_retrospectives`. |
+| **ADR-018** | Zero-Binary Pre-Commit & OSV Gate | In-process regex/entropy secret scanner + `OSV.dev` (`/v1/querybatch`) vulnerability lookup on `pom.xml` changes without external scanner binaries. |
 
 ---
 

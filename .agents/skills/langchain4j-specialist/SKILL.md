@@ -12,10 +12,13 @@ This skill governs the cognitive orchestration layer, model routing, system prom
 ## 1. Universal Personas & AiServices
 
 Declare AiServices using Quarkus-LangChain4j annotations:
-* **`FullStackPlannerAiService`:** Model `planner` (Gemini Pro / Claude 3.5). System prompt analyzes stories and outputs implementation DAGs.
-* **`UniversalArchitectGatekeeperAiService`:** Model `architect-gate` (Flash / Claude / Gemini at `temperature = 0.0`). Returns JSON matching `GateVerdict`. (Ollama deferred as optional future feature).
+* **`FullStackPlannerAiService`:** Model `planner` (Gemini Pro / Claude). System prompt analyzes stories and outputs implementation DAGs (Cycle 5B).
+* **`FullStackCodeSynthesizerAiService`:** Model `coder`. Executes Red-Green-Refactor inner TDD steps in isolated worktrees emitting typed UI events (`ADR-016`, Cycle 5B).
+* **`UniversalArchitectGatekeeperAiService`:** Model `architect-gate` (`temperature = 0.0`). Returns JSON matching `GateVerdict` (`evaluateDiff`) and performs post-mortem rule distillation (`conductPostMortem`, `ADR-017`, Cycle 5B).
+* **`SecurityEngineerAiService`:** Context-triggered pre-push security gate (`auditDiff`, 2-turn cap + HTTP 401/403/404 negative test enforcement, Cycle 9).
 * **`RemoteRemediationAiService`:** Uses `RemediationChatModelSupplier` with `tools = { CodeWorkspaceTools.class, BackendBuildTool.class }` for CI, SonarCloud, and CodeRabbit review fixes.
 * **`CodeRabbitTriageAiService`:** Uses `TriageChatModelSupplier` to classify bot review threads into `ReviewTriageDecision` (`ACCEPT_AND_FIX`, `REBUT_WITH_ADR`, `DISMISS`, `DEFER_TO_HUMAN`).
+* *(Note: Offline Ollama `ModelRoutingService` fallback (`--offline`) is deferred to the Future Backlog.)*
 
 ---
 

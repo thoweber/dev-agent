@@ -4,9 +4,9 @@
 
 ## 1. Executive Summary & Foundational Paradigm
 
-The **Generalized Dev-Agent** (`dev-agent`) is an autonomous software engineering CLI, pair programmer, and quality orchestrator built on **Quarkus 3.x**, **Picocli**, and **Quarkus-LangChain4j**. 
+The **Generalized Dev-Agent** (`dev-agent`) is an autonomous software engineering CLI, pair programmer, and quality orchestrator built on **Quarkus 3.40.x**, **Picocli**, and **Quarkus-LangChain4j**.
 
-The system operates as an **independent developer infrastructure tool** hosted in its own repository, compiled via GraalVM/Mandrel into a globally installed native executable (`~/.local/bin/dev-agent`) with sub-50ms cold boot times. It is completely decoupled from any single product or repository domain. Any target repository—whether OmniDepot ("Customer Zero") or an independent microservice—serves purely as an execution workspace governed by declarative configuration and architectural knowledge located in `./.agents/`.
+The system operates as an **independent developer infrastructure tool** hosted in its own repository, compiled via GraalVM/Mandrel into a globally installed native executable (`~/.local/bin/dev-agent`) targeting **<50 ms** cold boot across **Tier-1 platforms (`Linux`, `macOS`, and `WSL2` with PowerShell toast bridge via `WSL_DISTRO_NAME`)**; native Win32 packaging is deferred to the Future Backlog. Target repositories serve strictly as execution workspaces governed by declarative configuration and architectural knowledge in `./.agents/` and `docs/adr/`.
 
 ```
                      ┌────────────────────────────────────────────────────────┐
@@ -19,8 +19,8 @@ The system operates as an **independent developer infrastructure tool** hosted i
 │ HOST RUNTIME & AUTO-DETECTION LAYER (quarkus-picocli & GraalVM Native)                                  │
 │                                                                                                         │
 │  Picocli CLI Engine ──► Dynamic Workspace Auto-Detector ──► Configuration Cascade Service               │
-│  (init, plan, feature,  (Repo Root, Build System, Frontend) (CLI > ENV > ~/.config > .agents > App)    │
-│   resume, status, logs)                                                                                 │
+│  (init, plan, feature,  (Repo Root, Build SPI, Rules)       (CLI > ENV > ~/.config > .agents > App)     │
+│   resume, status, logs, abort, metrics; planned: doctor, eval, chat, mcp-serve)                         │
 └────────────────────────────────────────┬────────────────────────────────────────────────────────────────┘
                                          │ CDI Injection
                                          ▼
@@ -28,8 +28,8 @@ The system operates as an **independent developer infrastructure tool** hosted i
 │ TWO-AXIS EXTENSIBILITY & EXECUTION LAYER                                                                │
 │                                                                                                         │
 │  Axis 1: BackendBuildSystem & FrontendBuildSystem SPIs   Axis 2: BackendFrameworkConvention SPI        │
-│  • MavenBuildSystem (Active) / Gradle (Extension)        • QuarkusConvention (Active) / Spring Boot     │
-│  • NpmBuildSystem (Post-Cycle 5) / Pnpm, Yarn            • AngularConvention (Post-Cycle 5) / React     │
+│  • MavenBuildSystem (Active) / Gradle (Extension)        • QuarkusConvention (Cycle 5B+) / Spring Boot  │
+│  • NpmBuildSystem (Future Backlog)                       • AngularConvention (Future Backlog)           │
 └────────────────────────────────────────┬────────────────────────────────────────────────────────────────┘
                                          │ Tool Dispatches
                                          ▼
@@ -37,13 +37,13 @@ The system operates as an **independent developer infrastructure tool** hosted i
 │ COGNITIVE ORCHESTRATION & SEMANTIC LAYER (quarkus-langchain4j)                                          │
 │                                                                                                         │
 │  ┌────────────────────────┐      ┌─────────────────────────┐      ┌──────────────────────────────────┐  │
-│  │ Universal Planner      │      │ Universal Coder         │      │ Invariant Gatekeeper             │  │
-│  │ (lead-dev / Pro Model) │ ───► │ (coder / Claude 3.5)    │ ◄──► │ (architect / Flash / Gemini)     │  │
-│  │ High-Context Breakdown │      │ Java TDD Inner Loop     │      │ Deterministic JSON Audit (Temp 0)│  │
+│  │ Universal Planner      │      │ Universal Coder         │      │ Invariant & Security Gates       │  │
+│  │ (lead-dev / Pro Model) │ ───► │ (coder / Sonnet)        │ ◄──► │ ArchitectGate (Temp 0) +         │  │
+│  │ High-Context Breakdown │      │ Java TDD + Error Prone  │      │ SecurityEngineer (Cycle 9)       │  │
 │  └────────────────────────┘      └────────────┬────────────┘      └──────────────────────────────────┘  │
 │                                               │                                      ▲                  │
-│  Deterministic Caching (quarkus-cache)        │                  Pure-Java Lexical Retrieval (BM25)     │
-│  (Memoizes Gate verdicts by AST & rule hash)  │                  (Zero-JNI, Native GraalVM Safe RAG)    │
+│  Typed UI Events (ADR-016) & Pre-Commit OSV   │                  Pure-Java Lexical Retrieval (BM25)     │
+│  & Secret/Entropy Gate (ADR-018)              │                  (Zero-JNI RAG + Caffeine Gate Cache)   │
 └────────────────────────────────────────┬──────┴──────────────────────────────────────┬──────────────────┘
                                          │
                                          ▼
@@ -58,12 +58,12 @@ The system operates as an **independent developer infrastructure tool** hosted i
                                          │
                                          ▼
 ┌─────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ REMOTE AUTOMATION, QUALITY GATES & PR LIFECYCLE                                                         │
+│ REMOTE AUTOMATION, QUALITY GATES & UNIFIED LEARNING LOOP                                                │
 │                                                                                                         │
-│  • Declarative Reactive GitHub & SonarCloud API Clients (Draft PRs, CI Remediations, Promotion)        │
-│  • CodeRabbit 3-Way Triage (Fix, ADR Rebuttal, Dismissal) via GraphQL Node ID thread resolution        │
-│  • Terminal CLI Native Experience (TerminalUi, ANSI Streaming, Markdown Projections)                   │
-│  • Optional Future Backlog: Embedded Vert.x Web Diff (:9999) & OpenAPI TypeScript Contract Sync        │
+│  • Declarative GitHub/SonarCloud/OSV REST & GraphQL Gateways (Draft PRs, CI/Sonar Healing, Promotion)   │
+│  • CodeRabbit 3-Way Triage (Fix, ADR Rebuttal, Dismissal) via GraphQL Node ID thread resolution         │
+│  • Unified Pre-Push + Post-Push conductPostMortem (.agents/lessons/ + .agents/rules/learned/) [ADR-017] │
+│  • Lazy JLine 3 TUI (Cycle 7) | Future Backlog: Vert.x Web Diff (:9999) & OpenAPI -> TS Sync           │
 └─────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -72,15 +72,16 @@ The system operates as an **independent developer infrastructure tool** hosted i
 1. **Engine vs. Knowledge Separation**: The CLI engine contains **zero hardcoded project domain rules, framework keywords, or fixed documentation paths**. The binary is a zero-knowledge execution engine; target projects provide their declarative guidelines in `.agents/rules/` and architecture decision records in `docs/adr/`.
 2. **Two-Axis Open-Closed Principle (OCP)**: Build tooling (Maven, npm) and framework idioms (Quarkus, Angular) are decoupled into independent Service Provider Interfaces (SPIs). Adding Gradle, pnpm, Spring Boot, or React requires implementing isolated SPI beans with zero modifications to orchestrator, database, worktree, or CLI commands.
 3. **Workspace Concurrency & Physical Isolation**: Background execution runs strictly inside dedicated Git worktrees (`.git/dev-agent-worktrees/<task-id>/`) with build output slicing (`target-agent/`). The developer's primary working tree (`user.dir`) remains unlocked, untouched, and unpolluted.
-4. **Zero-JNI Native Safety**: Local semantic rule discovery relies on a pure-Java lexical BM25 inverted index, eliminating C++ native library JNI bindings that cause native image compilation and execution failures across operating systems.
-5. **Contract-Driven Full-Stack Synchronization**: Backend data contracts and client models never drift. The agent exports OpenAPI schemas directly from build artifacts and regenerates typed TypeScript clients before frontend implementations begin.
-6. **Multi-Tenancy & Ephemeral State Sockets**: Global relational state resides in an embedded H2 database (`~/.config/dev-agent/data/agent.mv.db`) namespaced by project. To prevent database lock deadlocks between background workers and foreground CLI status queries, active tasks emit atomic `state.json` heartbeats within their worktrees.
+4. **Zero-JNI Native Safety**: Local semantic rule discovery (pure-Java lexical BM25 inverted index), secret/entropy scanning, and `OSV.dev` dependency vulnerability lookups run strictly in-process without Python, Go, or ONNX JNI dependencies, preserving cross-OS native compilation across Linux, macOS, and WSL2.
+5. **Unified Pre-Push + Post-Push Learning Loop (`ADR-017`)**: Post-mortem rule distillation captures deltas across *both* internal AI review gates (`UniversalArchitectGatekeeperAiService` and Cycle 9's `SecurityEngineerAiService`) and remote PR gates (CI, SonarCloud, CodeRabbit, human overrides), writing human-reviewed rules (`status: proposed` -> `ACTIVE`) to `.agents/rules/learned/` and skipping clean runs at `$0.00`.
+6. **Multi-Tenancy & Ephemeral State Sockets**: Global relational state resides in a strict ACID embedded H2 database (`~/.config/dev-agent/data/agent.mv.db`, Cycle 6 tuned with `RETENTION_TIME=0` and compressed `StepAuditPayloadEntity` BLOBs) namespaced by `ProjectId`. Foreground CLI read commands inspect atomic `state.json` heartbeats inside worktrees without contending on MVStore locks.
+7. **Typed UI Event Decoupling & Zero-Binary Security (`ADR-016`, `ADR-018`)**: Cognitive loops emit immutable typed UI events (`TokenDeltaEvent`, `ToolStartedEvent`, `DiffApprovalEvent`, `DiagnosticEvent`, `CostUpdatedEvent`) so headless CLI runs preserve $<50\text{ ms}$ cold boot while Cycle 7's lazy JLine 3 TUI attaches seamlessly; deterministic pre-commit secret/entropy and `OSV.dev` checks run in-process before AI review or commit.
 
 ---
 
 ## 2. Two-Axis Extensibility Architecture (Build & Framework SPIs)
 
-To guarantee that the agent begins with a hardened **Quarkus/Maven** vertical slice while remaining open for **Gradle**, **pnpm**, **yarn**, **bun**, **Spring Boot**, **Angular**, or **React** (frontend extensions deferred to post-Cycle 5 backlog), capabilities are split into two orthogonal CDI extension axes.
+To guarantee that the agent begins with a hardened **Quarkus/Maven** engine across Cycles 1–9 while remaining open for **Gradle**, **pnpm**, **yarn**, **bun**, **Spring Boot**, **Angular**, or **React** (frontend extensions deferred to the Future Backlog), capabilities are split into two orthogonal CDI extension axes.
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
@@ -102,11 +103,11 @@ To guarantee that the agent begins with a hardened **Quarkus/Maven** vertical sl
       ┌──────────────┴──────────────┐               ┌──────────────┴──────────────┐
       ▼                             ▼               ▼                             ▼
 ┌──────────────┐             ┌──────────────┐ ┌──────────────┐             ┌──────────────┐
-│ MavenBuild-  │ (Active)    │ GradleBuild- │ │ Quarkus-     │ (Active)    │ SpringBoot-  │
+│ MavenBuild-  │ (Active)    │ GradleBuild- │ │ Quarkus-     │ (Cycle 5B+) │ SpringBoot-  │
 │ System       │             │ System       │ │ Convention   │             │ Convention   │
 └──────────────┘             └──────────────┘ └──────────────┘             └──────────────┘
 ┌──────────────┐             ┌──────────────┐ ┌──────────────┐             ┌──────────────┐
-│ NpmBuild-    │ (Post-C5)   │ PnpmBuild-   │ │ Angular-     │ (Post-C5)   │ React-       │
+│ NpmBuild-    │ (Future)    │ PnpmBuild-   │ │ Angular-     │ (Future)    │ React-       │
 │ System       │             │ System       │ │ Convention   │             │ Convention   │
 └──────────────┘             └──────────────┘ └──────────────┘             └──────────────┘
 ```
@@ -143,10 +144,10 @@ public interface FrontendBuildSystem {
    * Injects Surefire memory limits: `-DargLine="-Xmx512m -XX:+TieredCompilation -XX:TieredStopAtLevel=1"`.
    * Sanitizes output by dropping download progress and task execution headers, isolating `[ERROR]` compilation lines and Surefire assertion failures.
 
-#### Post-Cycle 5 Extensions (Future Full-Stack Backlog)
+#### Future Backlog Extensions
 
-2. **`NpmBuildSystem`** (Post-Cycle 5 Extension):
-   * Postponed until after Cycle 5 to establish a verified, production-grade Maven vertical slice first.
+2. **`NpmBuildSystem`** *(Future Backlog Extension)*:
+   * Deferred to the Future Backlog while the Cycles 5–9 Quarkus/Java CLI engine matures.
    * Resolves executable via an embedded fallback chain: checks `frontend/node/npm` (downloaded by `frontend-maven-plugin`) before searching system `PATH`.
    * Enforces headless, non-interactive execution flags: `npm test -- --watch=false --browsers=ChromeHeadless` (or `--watch=false --runInBand --ci` for Jest/Vitest), avoiding terminal hangs.
    * Executes type checks via `npx tsc --noEmit`.
@@ -177,15 +178,16 @@ public interface FrontendFrameworkConvention {
 }
 ```
 
-#### Active Implementations
+#### Planned Engine & Future Implementations
 
-1. **`QuarkusConvention`**:
+1. **`QuarkusConvention`** *(Cycle 5B — Locked)*:
    * Injects CDI scoping invariants (`@ApplicationScoped` vs `@RequestScoped`) and Vert.x reactive non-blocking loop rules.
    * Directs TDD tests to use `@QuarkusTest` and `@InjectMock`.
    * **Dev Services Container Suppressor**: Injects `-Dquarkus.devservices.enabled=false -Dquarkus.datasource.jdbc.url=jdbc:h2:mem:tdd_test;DB_CLOSE_DELAY=-1 -Dquarkus.datasource.db-kind=h2` during inner micro-TDD loops to prevent unexpected Docker container pulls and startup crashes.
-   * Exports OpenAPI schemas by passing `-Dquarkus.smallrye-openapi.store-schema-file=true -Dquarkus.smallrye-openapi.store-schema-directory=target-agent/openapi` during compilation.
+   * **Error Prone Flags**: Injects Google Error Prone compiler flags transparently during `target-agent/` `test-compile` runs.
+   * Exports OpenAPI schemas when contract sync runs (`Future Backlog`) by passing `-Dquarkus.smallrye-openapi.store-schema-file=true -Dquarkus.smallrye-openapi.store-schema-directory=target-agent/openapi`.
 
-2. **`AngularConvention` (Deferred / Optional Post-Cycle 5 Feature)**:
+2. **`AngularConvention`** *(Deferred — Future Backlog)*:
    * *(Deferred)* Planned SPI provider parsing `angular.json` to resolve the true `sourceRoot` (e.g., `projects/<app>/src`) rather than assuming flat directories.
    * Enforces Standalone Components, Material Design 3 design tokens, and Angular Signals reactivity.
    * **Reactivity Bridge Invariant**: Enforces that generated OpenAPI client RxJS Observables are bridged using `toSignal(service.call(), { initialValue: null })` from `@angular/core/rxjs-interop`, forbidding raw `.subscribe()` calls in component controllers.
@@ -313,7 +315,7 @@ Detects oscillatory self-healing loops ($A \rightarrow B \rightarrow A \rightarr
 
 ### Master Architectural Decision Record (ADR) Index
 
-The system's cognitive evaluation and invariant gatekeeping enforce strict adherence to all 15 core ADRs:
+The system's cognitive evaluation and invariant gatekeeping enforce strict adherence to all 18 core ADRs ([docs/adr/index.md](docs/adr/index.md)):
 
 | ADR ID | Title | Summary & Implementation Guardrails |
 | :--- | :--- | :--- |
@@ -323,21 +325,24 @@ The system's cognitive evaluation and invariant gatekeeping enforce strict adher
 | **ADR-004** | Git Worktree Isolation | Dedicated worktrees under `.git/dev-agent-worktrees/<task-id>/` for non-blocking concurrency. |
 | **ADR-005** | Pure-Java BM25 Retrieval | Zero-JNI lexical inverted index eliminating native C++ ONNX library failures. |
 | **ADR-006** | Non-Locking State Sockets | Ephemeral `state.json` heartbeats avoiding H2 file lock deadlocks during telemetry reads. |
-| **ADR-007** | Contract-Driven Sync | Automated SmallRye OpenAPI spec extraction and TypeScript client code generation. |
+| **ADR-007** | Contract-Driven Sync *(Deferred — Future Backlog)* | Automated SmallRye OpenAPI spec extraction and TypeScript client code generation. |
 | **ADR-008** | Context-Aware Secret Redaction | Strict redaction quarantine excluding raw source and test code, enforcing `SanitizedOutput`. |
 | **ADR-009** | Cache & Circuit Breaker | Caffeine gatekeeper memoization and normalized error loop circuit breaker. |
-| **ADR-010** | Embedded Vert.x Review GUI | Embedded Vert.x HTTP review server on `:9999` with Storybook iframe integration. |
+| **ADR-010** | Embedded Vert.x Review GUI *(Deferred — Future Backlog)* | Embedded Vert.x HTTP review server on `:9999` with Storybook iframe integration. |
 | **ADR-011** | Hierarchical Memory Invariants | 3-tier memory store: Tier 1 immutable pinned system invariants, Tier 2 ephemeral task turns with atomic tool request/execution eviction, Tier 3 long-term knowledge. |
 | **ADR-012** | Panache Entity Encapsulation | Panache entities quarantined to `entity` package; external services consume immutable `TaskRun`/`StepAudit` domain models via `TaskPersistenceService`. |
 | **ADR-013** | Global Project ID Host Isolation | Multi-tenant isolation using RFC 4122 UUIDv3 coordinates derived from remote URLs or local paths with host isolation and credential scrubbing. |
 | **ADR-014** | Boundary Transfer vs. Domain Models | Strictly separates external boundary/transfer representations (REST/GraphQL DTOs, JPA entities, filesystem/process/CLI payloads) from immutable `model` records via boundary gateways and ArchUnit rules. |
 | **ADR-015** | Separation of Concerns (Pragmatic SOLID & CUPID) | Elevates Separation of Concerns and cohesive single-purpose design to top priority, prohibiting catch-all `*Helper`/`*Support` classes while applying other SOLID/CUPID rules pragmatically. |
+| **ADR-016** | Typed UI Events & Lazy TUI | Emits immutable UI events (`TokenDeltaEvent`, `ToolStartedEvent`, `DiffApprovalEvent`, `DiagnosticEvent`, `CostUpdatedEvent`) while lazy-initializing JLine 3 only for interactive sessions. |
+| **ADR-017** | Unified Retrospective Learning Loop | Tracks internal + external remediation deltas from `first_candidate_sha`, skips clean runs at `$0.00`, writes `.agents/lessons/` + `status: proposed` `.agents/rules/learned/`, and persists `lesson_retrospectives`. |
+| **ADR-018** | Zero-Binary Pre-Commit & OSV Gate | In-process secret/entropy scanner + `OSV.dev` (`/v1/querybatch`) dependency check on `pom.xml` changes without external CLI scanners. |
 
 ---
 
-## 5. Contract-Driven Full-Stack Synchronization
+## 5. Contract-Driven Full-Stack Synchronization *(Deferred — Future Backlog)*
 
-The contract synchronization engine bridges backend API models with frontend web clients, eliminating contract drift.
+The contract synchronization engine (`ADR-007`) is deferred to the Future Backlog until the Quarkus/Java CLI engine (Cycles 5–9) matures; when enabled for multi-stack projects, it bridges backend API models with frontend web clients:
 
 ```yaml
 agent:
@@ -442,11 +447,13 @@ When resuming interrupted background sessions:
   3. The task's dedicated Git worktree directory (`.git/dev-agent-worktrees/<taskId>`) physically exists on disk.
 * Stale tasks with missing physical directories or alive PIDs are safely quarantined from resurrection.
 
-### Panache Entity Encapsulation & Domain Decoupling (`TaskPersistenceService`)
+### Panache Entity Encapsulation, Retrospective Learning Schema & H2 Tuning
 To protect architectural boundaries and ensure thread-safe multi-tenant persistence:
-* Panache entities (`TaskRunEntity`, `StepAuditEntity`, `MetricLogEntity`) are strictly quarantined inside `guru.thomasweber.devagent.entity` (ADR-012).
-* External services in `cli`, `workspace`, or `cognitive` consume decoupled immutable domain models (`TaskRun`, `StepAudit`) mapped through `TaskPersistenceService`.
-* `TaskPersistenceService` manages transactional boundaries (`@Transactional`) and provides defensive fallbacks for unit test environments where Panache runtimes are uninitialized.
+* Panache entities (`TaskRunEntity`, `StepAuditEntity`, `MetricLogEntity`, and Cycle 5B's `LessonRetrospectiveEntity` / Cycle 6's `StepAuditPayloadEntity`) are strictly quarantined inside `guru.thomasweber.devagent.entity` (`ADR-012`).
+* External services in `cli`, `workspace`, `cognitive`, or `remote` consume decoupled immutable domain models (`TaskRun`, `StepAudit`, `MetricLog`, `LessonRetrospective`) mapped through `TaskPersistenceService`.
+* `MetricLogEntity` tags cognitive spend by `cognitive_phase` (`PLANNING`, `GATEKEEPER`, `CODER`, `REMEDIATION`, `RETROSPECTIVE`, `SECURITY`) cleanly isolating retrospective learning and review spend.
+* **Cycle 6 H2 MVStore Tuning:** Central H2 storage inside `~/.config/dev-agent/data/agent.mv.db` sets `RETENTION_TIME=0`, `MAX_LENGTH_INPLACE_LOB=4096`, `MAX_COMPACT_TIME=50`, compresses large audit payloads via `StepAuditPayloadEntity` (LZ4/GZIP), and runs compaction above `100 MB` alongside `dev-agent doctor [--fix]` (`> 7`-day tombstoning + `SHUTDOWN COMPACT`).
+* **Tier-1 Desktop Alerts (`DesktopAlertService`):** Sends non-blocking secret-scrubbed completion alerts across `Linux` (`notify-send`), `macOS` (`osascript`), and `WSL2` (`WSL_DISTRO_NAME` bridged Windows PowerShell Toast); native Win32 packaging is deferred to the Future Backlog.
 
 ### Context-Aware Secret Redaction & `SanitizedOutput` Quarantine
 To prevent corrupting binary base64 fixtures, Content-Addressable Storage (CAS) digests, or test assertions (e.g., `assertEquals("Basic dXNlcjpwYXNz", header)`), secret scrubbing is strictly quarantined:
@@ -506,9 +513,9 @@ agent:
       # custom-test-command: "npm test -- --watch=false <specPath>"
       # custom-type-check-command: "npx tsc --noEmit"
 
-  # 3. Contract Synchronization (OpenAPI -> TypeScript)
+  # 3. Contract Synchronization (OpenAPI -> TypeScript — Future Backlog)
   contract:
-    enabled: true
+    enabled: false # Deferred to Future Backlog alongside Frontend SPIs (ADR-007)
     spec:
       strategy: quarkus # 'quarkus', 'plugin', 'live-url', 'custom'
       output-file: "target-agent/openapi/openapi.yaml"
@@ -537,7 +544,7 @@ agent:
       provider: "anthropic"
       model-name: "claude-3-5-sonnet"
       temperature: 0.1
-    fallback:
+    fallback: # Deferred to Future Backlog (--offline Ollama failover)
       provider: "ollama"
       endpoint: "http://localhost:11434"
       model-name: "qwen2.5-coder:7b"
@@ -586,7 +593,7 @@ agent:
     max-self-healing-retries: 3
     on-limit-exceeded: "rollback"
 
-  # 9. Local Web Review GUI (--gui)
+  # 9. Local Web Review GUI (--gui — Future Backlog, ADR-010)
   gui:
     port: 9999
     bind-address: "127.0.0.1"
@@ -595,7 +602,7 @@ agent:
       enabled: true
       url: "http://localhost:6006"
 
-  # 10. Desktop Notifications
+  # 10. Desktop Notifications (Linux, macOS, WSL2 Toast Bridge)
   notifications:
     desktop-enabled: true
     on-success: true
@@ -609,6 +616,22 @@ agent:
     console-enabled: false            # Optional stderr mirroring (stdout stays strictly clean)
     dir: "~/.config/dev-agent/logs"   # Per-session log directory
     max-files: 50                     # Bounded session log retention
+
+  # 12. Zero-Binary Pre-Commit Security & Retrospective Learning (Cycle 5B, ADR-017/ADR-018)
+  pre-commit:
+    secret-scan:
+      enabled: true                   # In-process regex + Shannon entropy check
+    osv:
+      enabled: true                   # In-process OSV.dev (/v1/querybatch) audit on pom.xml diffs
+  learning:
+    enabled: true                     # Captures deltas between first_candidate_sha and final_commit_sha
+    lessons-dir: ".agents/lessons"
+    learned-rules-dir: ".agents/rules/learned"
+    clean-run-fast-skip: true         # Skip conductPostMortem at $0.00 when zero review/remote turns occurred
+
+  # 13. Hermetic Rule & Template Evals (Cycle 7)
+  evals:
+    scenarios-dir: ".agents/evals"
 ```
 
 ---
@@ -654,9 +677,9 @@ Promote PR to Ready for Review   ──► Ingest & Triage CodeRabbit Bot Commen
 
 ---
 
-## 9. Local Web Review GUI (`--gui`) & Storybook Preview
+## 9. Local Web Review GUI (`--gui`) & Storybook Preview *(Deferred — Future Backlog)*
 
-To simplify reviewing complex full-stack features, running with `--gui` starts an embedded Vert.x HTTP server on `http://localhost:9999` in under 20 ms.
+Deferred to the Future Backlog (`ADR-010`) so Cycles 5–9 focus on a lean CLI binary and Cycle 7's lazy `JLine 3` TUI (`ADR-016`); when implemented, running `--gui` starts an embedded Vert.x HTTP server on `http://localhost:9999` in under `20 ms`.
 
 ```
 CLI Execution: $ dev-agent feature "Add Auth Health Check" --gui
@@ -775,15 +798,17 @@ Following systematic reviews across Cycle 1 and Cycle 2, all 10 high-priority ar
 
 ### Evolutionary Walking Skeleton Roadmap
 
-| Cycle | Primary Milestone | Strategic Deliverables | Validation SLA |
+| Cycle | Primary Milestone | Strategic Deliverables | Validation SLA / Status |
 | :--- | :--- | :--- | :--- |
 | **Cycle 1** | **Standalone Maven Walking Skeleton** | Standalone repo, Maven build SPI (`MavenBuildSystem`, `MavenOutputParser`, `BackendBuildTool`), workspace auto-detection, canonical path jail, secret scrubber, transactional Git rollback. | **DONE** |
 | **Cycle 2** | **Multi-Tenant State & Memory Hardening** | Central H2 database (`~/.config/dev-agent/`), deterministic `ProjectId` isolation, Markdown projection sync, 3-tier memory store, context-aware secret scrubbing. | **DONE** |
 | **Cycle 3** | **Pure-Java Lexical RAG & Caching** | Dynamic ADR discovery, pure-Java BM25 search, Caffeine gatekeeper cache (`@CacheResult`), normalized error loop circuit breaker. | **DONE** |
-| **Cycle 4** | **Async Isolation & Detached Workers** | Dedicated Git worktrees, Maven build target slicing (`target-agent/`), non-locking `state.json` heartbeats, single-invocation worker concurrency gate (default 2), detached `worker`, `abort`/`status`/`logs`, desktop alerts (`FeatureCommand`/`WorkerCommand` cognitive loop wiring deferred cleanly). | **DONE** |
-| **Cycle 4.5** | **Opt-In Per-Session Logging & Redacted Diagnostics** | Silent-by-default logging (`min-level=ALL`, runtime `OFF`), 4-tier inheritable `-v`..`-vvvv` verbosity scoping (`dev-agent` vs 3rd-party levels), opt-in `agent.logging` YAML schema, per-session default log files under `~/.config/dev-agent/logs/`, `SecretRedactionFilter` formatter quarantine, and detached worker verbosity propagation ([Cycle 4.5 Plan](docs/plans/cycle-4.5-logging-plan.md)). | **DONE** |
-| **Cycle 5** | **Remote Quality Gates & Automated Review** | Automatic Draft PR lifecycle (`DraftPullRequestService`), declarative `@RegisterRestClient` GitHub/SonarCloud clients (`RemoteClientFactory`), jailed `CodeWorkspaceTools` (`RepoPath`), remote Maven CI self-healing (`RemoteCiHealingService`), SonarCloud auto-patcher (`SonarCloudRemediationService`), CodeRabbit 3-way triage state machine with human override & bot ping-pong breaker (`CodeRabbitTriageService`), and `RemoteDeliveryOrchestrator` ([Cycle 5 Plan](docs/plans/cycle-5-implementation-plan.md)). | **DONE** |
-| **Cycle 6** | **Native Hardening, CLI Packaging & v1.0 Release** | Sub-50ms GraalVM Mandrel Ahead-of-Time native binary, financial budget stops ($2.00 limit), global CLI installation (`~/.local/bin/dev-agent`). | Week 6 |
-| *Future* | *Frontend Subsystem (Optional)* | `NpmBuildSystem`, `FrontendBuildTool`, `AngularConvention`, OpenAPI $\rightarrow$ TypeScript generator, headless testing (`ChromeHeadless`), Storybook review. | Backlog |
-| *Future* | *Local Offline Models (Optional)* | Offline Ollama model execution & local failover (`--offline`). | Backlog |
-| *Future* | *Web Review UI (Optional)* | Embedded Vert.x Web Diff & Storybook review server on `:9999` (`--gui`). | Backlog |
+| **Cycle 4** | **Async Isolation & Detached Workers** | Dedicated Git worktrees, Maven build target slicing (`target-agent/`), non-locking `state.json` heartbeats, single-invocation worker concurrency gate (default 2), detached `worker`, `abort`/`status`/`logs`, desktop alerts (`FeatureCommand`/`WorkerCommand` cognitive loop wiring deferred cleanly). | **DONE** ([Cycle 4 Plan](docs/plans/cycle-4-implementation-plan.md)) |
+| **Cycle 4.5** | **Opt-In Per-Session Logging & Redacted Diagnostics** | Silent-by-default logging (`min-level=ALL`, runtime `OFF`), 4-tier inheritable `-v`..`-vvvv` verbosity scoping (`dev-agent` vs 3rd-party levels), opt-in `agent.logging` YAML schema, per-session default log files under `~/.config/dev-agent/logs/`, `SecretRedactionFilter` formatter quarantine, and detached worker verbosity propagation. | **DONE** ([Cycle 4.5 Plan](docs/plans/cycle-4.5-logging-plan.md)) |
+| **Cycle 5A** | **Remote Quality Gates & Automated Review** | Automatic Draft PR lifecycle (`DraftPullRequestService`), declarative `@RegisterRestClient` GitHub/SonarCloud clients (`RemoteClientFactory`), jailed `CodeWorkspaceTools` (`RepoPath`), remote Maven CI self-healing (`RemoteCiHealingService`), SonarCloud auto-patcher (`SonarCloudRemediationService`), CodeRabbit 3-way triage (`CodeRabbitTriageService`), `VerifiedBranchPublisher`, and `RemoteDeliveryOrchestrator`. | **DONE** ([Cycle 5A Plan](docs/plans/cycle-5-implementation-plan.md)) |
+| **Cycle 5B** | **Cognitive Loop Wiring, Quick Wins & Learning Loop** | Cognitive loop wiring (`FeatureCommand`/`WorkerCommand`/`PlanCommand`), `QuarkusConvention` (`-Dquarkus.devservices.enabled=false` + Error Prone flags), zero-binary secret/entropy + `OSV.dev` pre-commit gate, typed UI events (`TokenDeltaEvent`, `ToolStartedEvent`, `DiffApprovalEvent`, `DiagnosticEvent`, `CostUpdatedEvent`), and unified `conductPostMortem` learning loop (`first_candidate_sha`, `$0.00` clean-run skip, `.agents/lessons/`, `status: proposed` `.agents/rules/learned/`, `lesson_retrospectives` H2 schema, `RETROSPECTIVE` cost phase). | **Next (Locked)** ([Cycle 5B Plan](docs/plans/cycle-5b-cognitive-and-learning-plan.md)) |
+| **Cycle 6** | **Native Hardening, Operational Hygiene & Quarkus v1.0** | Sub-50 ms GraalVM/Mandrel AOT native binary (`~/.local/bin/dev-agent`) bundling `harness-templates/**`, `$2.00` / `250k` hard spend stops, H2 MVStore tuning (`RETENTION_TIME=0`, `MAX_LENGTH_INPLACE_LOB=4096`, `MAX_COMPACT_TIME=50`, `StepAuditPayloadEntity` compression), and `dev-agent doctor [--fix]`. | **v1.0 Release (Locked)** ([Cycle 6 Plan](docs/plans/cycle-6-native-v1-plan.md)) |
+| **Cycle 7** | **Interactive JLine 3 TUI, Learning Telemetry & Rule Eval** | `dev-agent metrics [--learning]` (first-pass green rate, Rule Rot, Failure Hotspot Matrix), `dev-agent eval [--compare]` (`.agents/evals/`), and lazy-initialized JLine 3 TUI (`Shift+Tab`, `[y/a/n/e]` inline diffs, `/undo`, `/` + `@` autocomplete, sticky footer). | **Planned** ([Cycles 7–9 Plan](docs/plans/cycles-7-to-9-roadmap-plan.md)) |
+| **Cycle 8** | **Deterministic Quarkus Invariants & AST Java Editing** | Bundled Quarkus/CDI ArchUnit rule pack (`<2 s` bytecode gate on `target-agent/classes`) and pure-Java `JavaParser` structural editing tools (`addImport`, `addMethod`, `replaceMethod`, `organizeImports`). | **Planned** ([Cycles 7–9 Plan](docs/plans/cycles-7-to-9-roadmap-plan.md)) |
+| **Cycle 9** | **Security Gate, PITest Mutation & MCP Server Facade** | Context-triggered `SecurityEngineerAiService.auditDiff(...)` (2-turn cap + HTTP 401/403/404 negative tests), scoped PITest mutation gate (`-DtargetClasses`/`-DtargetTests`), and `dev-agent mcp-serve` stdio MCP server facade. | **Planned** ([Cycles 7–9 Plan](docs/plans/cycles-7-to-9-roadmap-plan.md)) |
+| *Future* | *Multi-Stack, Offline & GUI Extensions* | Frontend Subsystem (`NpmBuildSystem`, `AngularFrameworkConvention`, `OpenAPI -> TypeScript` codegen, `ChromeHeadless`, Storybook), offline Ollama failover (`--offline`), embedded Vert.x Web Review UI (`:9999`, `--gui`), and Windows native Mandrel CI graduation (`@Tag("os-matrix")`). | *Backlog* ([Cycles 7–9 Plan](docs/plans/cycles-7-to-9-roadmap-plan.md)) |
