@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
@@ -121,6 +122,48 @@ public class BackendBuildService {
             return contextResolver.resolveBackendBuildSystem(projectRoot).isPresent();
         }
         return hasBackendBuildMarker(projectRoot);
+    }
+
+    public Optional<String> resolveSonarProjectKey(Path projectRoot) {
+        if (isNull(projectRoot)) {
+            return Optional.empty();
+        }
+        if (contextResolver.hasRegisteredBackendBuildSystems()) {
+            return contextResolver.resolveBackendBuildSystem(projectRoot)
+                .flatMap(buildSystem -> buildSystem.resolveSonarProjectKey(projectRoot));
+        }
+        if (hasApplicableBuildSystem(projectRoot)) {
+            return resolveBuildSystemOptional(projectRoot)
+                .flatMap(buildSystem -> buildSystem.resolveSonarProjectKey(projectRoot));
+        }
+        return Optional.empty();
+    }
+
+    public SanitizedLog sanitizeBuildLog(Path projectRoot, int exitCode, String rawStdout, String rawStderr) {
+        String safeStdout = Objects.requireNonNullElse(rawStdout, "");
+        String safeStderr = Objects.requireNonNullElse(rawStderr, "");
+        Optional<BackendBuildSystem> buildSystem = resolveBuildSystemOptional(projectRoot);
+        if (buildSystem.isPresent()) {
+            return buildSystem.get().sanitizeOutput(exitCode, safeStdout, safeStderr);
+        }
+        List<String> lines = new ArrayList<>();
+        if (!safeStdout.isBlank()) {
+            lines.addAll(safeStdout.lines().map(String::trim).filter(line -> !line.isEmpty()).toList());
+        }
+        return SanitizedLog.builder()
+            .exitCode(exitCode)
+            .cleanStdout(safeStdout)
+            .cleanStderr(safeStderr)
+            .errorCount(lines.size())
+            .errorLines(Collections.unmodifiableList(lines))
+            .build();
+    }
+
+    private Optional<BackendBuildSystem> resolveBuildSystemOptional(Path projectRoot) {
+        if (isNull(projectRoot) || !contextResolver.hasRegisteredBackendBuildSystems()) {
+            return Optional.empty();
+        }
+        return contextResolver.resolveBackendBuildSystem(projectRoot);
     }
 
     public static boolean hasBackendBuildMarker(Path projectRoot) {

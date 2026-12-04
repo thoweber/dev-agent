@@ -1,10 +1,12 @@
 package guru.thomasweber.devagent.spi.build;
 
+import guru.thomasweber.devagent.workspace.PathGuard;
 import guru.thomasweber.devagent.workspace.TargetDir;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -14,6 +16,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static java.util.Objects.isNull;
 
@@ -33,6 +37,7 @@ public class MavenBuildSystem implements BackendBuildSystem {
     private static final String MVNW_WIN = "mvnw.cmd";
     private static final String MVNW_BAT = "mvnw.bat";
     private static final String MVN_FALLBACK = "mvn";
+    private static final Pattern POM_SONAR_KEY = Pattern.compile("<sonar\\.projectKey>([^<]+)</sonar\\.projectKey>");
 
     private final MavenOutputParser outputParser;
 
@@ -153,5 +158,29 @@ public class MavenBuildSystem implements BackendBuildSystem {
     @Override
     public SanitizedLog sanitizeOutput(int exitCode, String rawStdout, String rawStderr) {
         return outputParser.parse(exitCode, rawStdout, rawStderr);
+    }
+
+    @Override
+    public Optional<String> resolveSonarProjectKey(Path projectRoot) {
+        if (isNull(projectRoot)) {
+            return Optional.empty();
+        }
+        Path pom = projectRoot.resolve(POM_XML);
+        if (!Files.isRegularFile(pom, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(pom)) {
+            return Optional.empty();
+        }
+        try {
+            String xml = PathGuard.readRegularFileBounded(pom, PathGuard.DEFAULT_MAX_TEXT_FILE_BYTES);
+            Matcher matcher = POM_SONAR_KEY.matcher(xml);
+            if (matcher.find()) {
+                String extracted = matcher.group(1).trim();
+                if (!extracted.isBlank()) {
+                    return Optional.of(extracted);
+                }
+            }
+        } catch (IOException _) {
+            // Unreadable pom.xml falls back to unconfigured Sonar project key
+        }
+        return Optional.empty();
     }
 }

@@ -14,13 +14,14 @@ This skill governs the cognitive orchestration layer, model routing, system prom
 Declare AiServices using Quarkus-LangChain4j annotations:
 * **`FullStackPlannerAiService`:** Model `planner` (Gemini Pro / Claude 3.5). System prompt analyzes stories and outputs implementation DAGs.
 * **`UniversalArchitectGatekeeperAiService`:** Model `architect-gate` (Flash / Claude / Gemini at `temperature = 0.0`). Returns JSON matching `GateVerdict`. (Ollama deferred as optional future feature).
-* **`FullStackCodeSynthesizerAiService`:** Model `coder` (Claude 3.5 Sonnet / Gemini Pro). Configured with `tools = { CodeWorkspaceTools.class, BackendBuildTool.class }`.
+* **`RemoteRemediationAiService`:** Uses `RemediationChatModelSupplier` with `tools = { CodeWorkspaceTools.class, BackendBuildTool.class }` for CI, SonarCloud, and CodeRabbit review fixes.
+* **`CodeRabbitTriageAiService`:** Uses `TriageChatModelSupplier` to classify bot review threads into `ReviewTriageDecision` (`ACCEPT_AND_FIX`, `REBUT_WITH_ADR`, `DISMISS`, `DEFER_TO_HUMAN`).
 
 ---
 
 ## 2. Zero-Knowledge Dynamic Prompt Ingestion
 
-* System prompts MUST contain zero hardcoded project names, framework keywords, or fixed file paths.
+* System prompts MUST contain zero hardcoded project names, framework keywords, build-tool names (`Maven`, `Gradle`, `pom.xml`), or fixed file paths (`ADR-001`, `ADR-002`).
 * Ingest domain guidelines and architectural rules dynamically via template parameters (`{rulesContext}`, `{retrievedAdrs}`).
 
 ---
@@ -47,3 +48,4 @@ Declare AiServices using Quarkus-LangChain4j annotations:
 * **Black-Box Turn Verification:** Memory tests (`HierarchicalMemoryStoreTest`) must strictly exercise public APIs (`add()`, `messages()`, `clear()`).
 * **No Reflection:** Using `field.setAccessible(true)` to manipulate the internal `slidingScratchpad` is forbidden.
 * **Atomic Eviction Assertions:** Verify that tool execution results are never orphaned when requests are trimmed, and verify that turn structure invariants hold without invasive state injection.
+* **Real L2 AiService Proxy Verification:** Every `@RegisterAiService` interface MUST have at least one `@QuarkusTest` `*IT` injecting the real CDI proxy without `@InjectMock` (`aiServicesMustHaveRealQuarkusProxyIntegrationTest`), verifying template parameter binding, `@Tool` wiring, and structured output deserialization.

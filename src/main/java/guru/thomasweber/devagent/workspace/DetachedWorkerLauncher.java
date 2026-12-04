@@ -41,6 +41,10 @@ public class DetachedWorkerLauncher {
     }
 
     public long launchWorker(Path repoRoot, String taskId, String instruction, int verbosityCount) {
+        return launchWorker(repoRoot, taskId, instruction, verbosityCount, false);
+    }
+
+    public long launchWorker(Path repoRoot, String taskId, String instruction, int verbosityCount, boolean offline) {
         if (isNull(repoRoot)) {
             throw new IllegalArgumentException("repoRoot must not be null");
         }
@@ -50,17 +54,25 @@ public class DetachedWorkerLauncher {
         if (nonNull(worktreeDir) && Files.isDirectory(worktreeDir)) {
             workingDir = worktreeDir;
         }
-        List<String> command = verbosityCount > 0
-            ? buildWorkerCommand(repoRoot, taskId, instruction, verbosityCount)
-            : buildWorkerCommand(repoRoot, taskId, instruction);
+        List<String> command = buildWorkerCommand(repoRoot, taskId, instruction, verbosityCount, offline);
         return launchCommand(command, workingDir, logFile);
     }
 
     public List<String> buildWorkerCommand(Path repoRoot, String taskId, String instruction) {
-        return buildWorkerCommand(repoRoot, taskId, instruction, 0);
+        return buildWorkerCommand(repoRoot, taskId, instruction, 0, false);
     }
 
     public List<String> buildWorkerCommand(Path repoRoot, String taskId, String instruction, int verbosityCount) {
+        return buildWorkerCommand(repoRoot, taskId, instruction, verbosityCount, false);
+    }
+
+    public List<String> buildWorkerCommand(
+        Path repoRoot,
+        String taskId,
+        String instruction,
+        int verbosityCount,
+        boolean offline
+    ) {
         String safeTaskId = TaskId.of(taskId).value();
         String effectiveInstruction = Objects.requireNonNullElse(instruction, "");
         List<String> command = new ArrayList<>();
@@ -91,6 +103,9 @@ public class DetachedWorkerLauncher {
         command.add("--task-id");
         command.add(safeTaskId);
         command.add("--instruction=" + effectiveInstruction);
+        if (offline) {
+            command.add("--offline");
+        }
         return List.copyOf(command);
     }
 

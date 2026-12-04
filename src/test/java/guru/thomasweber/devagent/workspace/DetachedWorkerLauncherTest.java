@@ -123,7 +123,13 @@ class DetachedWorkerLauncherTest {
         Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-CWD"));
         DetachedWorkerLauncher spyLauncher = new DetachedWorkerLauncher() {
             @Override
-            public List<String> buildWorkerCommand(Path repoRoot, String taskId, String instruction) {
+            public List<String> buildWorkerCommand(
+                Path repoRoot,
+                String taskId,
+                String instruction,
+                int verbosityCount,
+                boolean offline
+            ) {
                 return List.of("sh", "-c", "pwd");
             }
         };
@@ -148,6 +154,9 @@ class DetachedWorkerLauncherTest {
         List<String> warnCmd = launcher.buildWorkerCommand(tempDir, "TASK-V1", "story", 1);
         assertThat(warnCmd).containsSequence("-v", "worker");
 
+        List<String> offlineCmd = launcher.buildWorkerCommand(tempDir, "TASK-OFF", "story", 2, true);
+        assertThat(offlineCmd).contains("-vv", "worker", "--offline");
+
         List<String> debugCmd = launcher.buildWorkerCommand(tempDir, "TASK-V3", "story", 3);
         assertThat(debugCmd).containsSequence("-vvv", "worker");
 
@@ -156,7 +165,13 @@ class DetachedWorkerLauncherTest {
 
         DetachedWorkerLauncher verboseSpy = new DetachedWorkerLauncher() {
             @Override
-            public List<String> buildWorkerCommand(Path repoRoot, String taskId, String instruction, int verbosityCount) {
+            public List<String> buildWorkerCommand(
+                Path repoRoot,
+                String taskId,
+                String instruction,
+                int verbosityCount,
+                boolean offline
+            ) {
                 return List.of("sh", "-c", "echo v=" + verbosityCount);
             }
         };

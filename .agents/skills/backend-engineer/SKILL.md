@@ -38,5 +38,14 @@ This skill governs the implementation of core CDI beans, Picocli CLI commands, w
 
 * **1-to-1 Test Mapping:** Author dedicated `<TargetClassName>Test.java` for every service, validator, and command.
 * **Zero-Reflection Policy:** Verify observable behaviors through public APIs; never use reflection (`field.setAccessible(true)`) to manipulate private state in tests.
-* **Canonical Fixtures:** Use `TaskRunMother`, `StepAuditMother`, `WorktreeStateMother`, and `WorktreeTestFixture` instead of repeating inline builder code. All CLI unit tests (`*CommandTest`) must pass `--dir=<tempDir>` so test execution never mutates the live repository.
+* **Canonical Fixtures:** Use `TaskRunMother`, `StepAuditMother`, `WorktreeStateMother`, `WorktreeTestFixture`, `PullRequestRefMother`, `ReviewThreadMother`, and `SonarIssueMother` instead of repeating inline builder code. All CLI unit tests (`*CommandTest`) must pass `--dir=<tempDir>` so test execution never mutates the live repository.
 * **Programmatic Transactions:** Never annotate test methods with `@Transactional`; use `QuarkusTransaction.requiringNew()` for integration tests.
+
+---
+
+## 5. Remote Endpoint & Untrusted Payload Invariants
+
+* **Endpoint Trust Boundary:** Never permit repo-local `.agents/dev-agent.yaml` to redirect `github.api-base-url` or `sonar.host-url`; `DevAgentConfigLoader.loadForWorkspace` enforces this with `SecurityException` (CWE-200).
+* **Transport Validation & Containment:** Route all outbound REST/GraphQL/log clients through `RemoteClientFactory` and `GitHubJobLogDownloader` backed by `RemoteEndpointValidator` (non-loopback HTTPS + SSRF redirect checks, exact `github.com` host match).
+* **Remote Remediation Sandbox:** Wrap AI calls ingesting external logs or review comments in `CodeWorkspaceTools.runInRemoteRemediationScope(...)` to protect `.github/**`, `.agents/**`, and build wrappers.
+* **Pagination, Tail Logs & Polling State:** Paginate all remote list/GraphQL gateways with bounded cursors, keep tail excerpts when truncating logs for prompts, treat `NONE`/`NOT_DETECTED` startup windows as transient, and await post-push CI before re-checking SonarCloud.

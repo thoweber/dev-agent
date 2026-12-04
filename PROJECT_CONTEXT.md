@@ -33,9 +33,10 @@ dev-agent/
     │   └── framework/                 # Axis 2: BackendFrameworkConvention, FrontendFrameworkConvention
     ├── workspace/                     # WorkspaceContextResolver, WorkspaceJailValidator, GitWorktreeService, GitExcludeManager, StateSocketService, LocalWorkerLimiter, DetachedWorkerLauncher, DesktopAlertService, WorktreeExecutionContext, SubprocessExecutor
     ├── logging/                       # Opt-In Per-Session Logging (SessionLoggingService, SessionLoggingLifecycle, SecretRedactingFormatter)
-    ├── cognitive/                     # AiServices, HierarchicalMemoryStore, BM25 Inverted Index RAG, Caffeine Decision Cache
-    ├── model/                         # Reflection-Registered Immutable Records (ProjectId, TaskRun, StepAudit, GateVerdict, WorktreeState, WorktreeAllocation, StatusPayload, LogVerbosity, SessionLoggingRequest, SessionLoggingHandle)
-    ├── remote/                        # Declarative GitHub, SonarCloud, and CodeRabbit API Clients
+    ├── cognitive/                     # AiServices (Gatekeeper, RemoteRemediation, CodeRabbitTriage), HierarchicalMemoryStore, BM25 Inverted Index RAG, Caffeine Decision Cache
+    ├── tool/                          # @ApplicationScoped @Tool Adapters (BackendBuildTool, CodeWorkspaceTools)
+    ├── model/                         # Reflection-Registered Immutable Records (ProjectId, TaskRun, StepAudit, GateVerdict, WorktreeState, WorktreeAllocation, StatusPayload, LogVerbosity, SessionLoggingRequest, SessionLoggingHandle, GitHubCoordinate, PullRequestRef, CiCheckRun, CiCheckStatus, SonarIssue, SonarQualityGateResult, ReviewComment, ReviewThread, ReviewTriageAction, ReviewTriageDecision, RemoteDeliveryOutcome, DeliveryDuration)
+    ├── remote/                        # Declarative GitHub/SonarCloud REST & GraphQL Clients, RemoteClientFactory, GitHubRemoteResolver, RemoteLogSanitizer, RemoteAdrContextHelper, DraftPullRequestService, RemoteCiHealingService, SonarCloudRemediationService, CodeRabbitTriageService, RemoteDeliveryOrchestrator
     └── gui/                           # Embedded Vert.x HTTP Review Server (:9999)
 ```
 
@@ -55,7 +56,7 @@ dev-agent/
 10. **Tool Annotation Scoping:** All `@Tool`-annotated methods MUST be declared inside `@ApplicationScoped` classes.
 11. **Native Reflection Registration:** All classes and records residing in `..model..`, `..entity..`, `..remote..`, or `..gui..` MUST be annotated with `@RegisterForReflection`.
 12. **Standard Tool Chaining & Script Governance (Directive 21):** For operational tasks, agents MUST prefer standard tool chaining (e.g. `gh` with `jq`, `curl | jq`, `git`) over ad-hoc inline Python scripts (`python3 -c`). Permanent automation scripts must reside in `scripts/`, have unit tests in `tests/scripts/`, and be documented in `AGENTS.md` and skills.
-13. **Non-Locking Socket Read Path & Single-Invocation Concurrency:** `StatusCommand` and `LogsCommand` must NEVER depend on `..entity..`, `jakarta.persistence..`, or `javax.sql..` (ArchUnit-enforced). `LocalWorkerLimiter` bounds concurrency per CLI invocation via an in-memory `Semaphore` (`agent.max-concurrent-workers`, default 2), and `WorktreeExecutionContext` propagates the active worktree root via Java 25 `ScopedValue`.
+13. **Non-Locking Socket Read Path & Single-Invocation Concurrency:** `StatusCommand`, `LogsCommand`, and `MetricsCommand` must NEVER depend on `..entity..`, `..remote..`, `jakarta.persistence..`, or `javax.sql..` (ArchUnit-enforced). `LocalWorkerLimiter` bounds concurrency per CLI invocation via an in-memory `Semaphore` (`agent.max-concurrent-workers`, default 2), and `WorktreeExecutionContext` propagates the active worktree root via Java 25 `ScopedValue`.
 
 ---
 

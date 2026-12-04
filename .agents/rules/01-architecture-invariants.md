@@ -10,6 +10,7 @@
 ## 2. Two-Axis Extensibility (OCP) (ADR-002)
 * **Build Systems (Axis 1):** Backend and frontend build tooling are decoupled via SPI providers (`BackendBuildSystem`, `FrontendBuildSystem`). For Cycles 1–5, execution centers on the `MavenBuildSystem` vertical slice, with `FrontendBuildSystem` / npm deferred to post-Cycle 5. New build tools (Gradle, pnpm, bun) are added as isolated SPI beans without modifying the orchestrator or CLI commands.
 * **Framework Conventions (Axis 2):** Quarkus and Angular are decoupled into isolated SPI providers (`BackendFrameworkConvention`, `FrontendFrameworkConvention`). New frameworks (Spring Boot, React, Vue) implement isolated SPI beans.
+* **Concrete SPI & Descriptor Quarantine:** Classes outside `spi/` must NEVER depend directly on concrete SPI classes (`MavenBuildSystem`, `MavenOutputParser`, etc.) or hardcode build-descriptor parsing (`pom.xml`, `build.gradle`, `package.json`); route all build introspection and log parsing through the active SPI (`concreteSpiImplementationsMustNotBeAccessedDirectly`).
 
 ## 3. Workspace Sandboxing & Path Jail (ADR-003)
 * Every agent/LLM file access tool must pass through `WorkspaceJailValidator.validateAndResolve(untrustedPath)` and consume `RepoPath` for writes.
@@ -71,3 +72,14 @@
 * Production services (`TaskPersistenceService`) maintain discrete transaction boundaries.
 * Integration tests requiring custom transactional data seeding or entity manipulation must use programmatic transactions via `QuarkusTransaction.requiringNew().run(...)` or `.call(...)`.
 * ArchUnit enforces that methods annotated with `@Test`, `@BeforeEach`, or `@AfterEach` are not annotated with `@Transactional`.
+
+## 13. Remote Endpoint Trust Boundary & Untrusted Payload Quarantine
+* **No Repo-Local Credentialed Endpoint Overrides:** Repository-local `.agents/dev-agent.yaml` loaded via `DevAgentConfigLoader.loadForWorkspace(Path)` is untrusted workspace input and MUST NOT override credentialed remote endpoints (`agent.delivery.github.api-base-url`, `agent.delivery.sonar.host-url`). Custom overrides throw `SecurityException` (CWE-200).
+* **Exact Host & HTTPS / SSRF Enforcement:** GitHub Enterprise / self-hosted overrides supplied via trusted global or programmatic configuration must pass `RemoteEndpointValidator` (strict `https://` for non-loopback hosts, private/link-local/CGNAT/ULA/multicast IP blocking on redirects). Host resolution must match `github.com` exactly and never rely on `.contains(...)` substring matching.
+* **Outbound HTTP Transport Containment:** HTTP/REST clients (`QuarkusRestClientBuilder`, `java.net.http.HttpClient`) may only be constructed inside `RemoteClientFactory` or `GitHubJobLogDownloader` (enforced via ArchUnit `remoteHttpTransportsMustBeContainedInApprovedAdapters`).
+* **Scoped AI Write Quarantine:** Whenever an AI service processes untrusted external content (CI job logs, SonarCloud issues, PR review threads), execution MUST run inside `CodeWorkspaceTools.runInRemoteRemediationScope(...)`, blocking writes to `.github/**`, `.agents/**`, and build wrappers (`mvnw*`, `gradlew*`).
+
+## 14. Self-Healing Loop Transaction & Diff Audit Invariant
+* **Atomic Verify-Commit-or-Rollback Boundary:** Remote remediation loops must NEVER invoke `GitWorktreeService.commitChanges` or `pushBranch` directly; all remediation commits route through `VerifiedBranchPublisher` (`remoteRemediationLoopsMustPublishViaVerifiedBranchPublisher`), which validates local build + `ArchitectGatekeeper` and immediately resets rejected edits back to `currentSha`.
+* **Circuit Breaker Integration:** Every multi-turn self-healing loop MUST report failures and verified successes through `LoopCircuitBreaker` (`ADR-009`).
+* **Untracked-Inclusive Diff Auditing:** `GitWorktreeService.computeDiffAgainstBase` MUST include untracked non-excluded workspace files so `ArchitectGatekeeper` inspects newly created files alongside modified files.

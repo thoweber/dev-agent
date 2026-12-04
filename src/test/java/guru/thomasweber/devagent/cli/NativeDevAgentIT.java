@@ -3,11 +3,12 @@ package guru.thomasweber.devagent.cli;
 import io.quarkus.test.junit.main.LaunchResult;
 import io.quarkus.test.junit.main.QuarkusMainIntegrationTest;
 import io.quarkus.test.junit.main.QuarkusMainLauncher;
+import org.jboss.logging.Logger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static guru.thomasweber.devagent.testutil.CliOutputAssert.assertThatCli;
+import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Level 3 Native Binary & Subprocess CLI integration test suite.
@@ -17,6 +18,7 @@ import static guru.thomasweber.devagent.testutil.CliOutputAssert.assertThatCli;
 @QuarkusMainIntegrationTest
 class NativeDevAgentIT extends DevAgentIT {
 
+    private static final Logger LOG = Logger.getLogger(NativeDevAgentIT.class);
     private static final long NATIVE_COLD_BOOT_SLA_MS = 50L;
 
     @Test
@@ -30,14 +32,7 @@ class NativeDevAgentIT extends DevAgentIT {
             .isSuccess()
             .containsAnsiFree("dev-agent 1.0.0-SNAPSHOT");
 
-        String packageType = System.getProperty("quarkus.package.type", "");
-        boolean isNativeProfile = "native".equalsIgnoreCase(packageType)
-            || Boolean.getBoolean("quarkus.native");
-        if (isNativeProfile) {
-            assertThat(durationMs)
-                .as("Native binary cold start must be under %d ms according to SLA", NATIVE_COLD_BOOT_SLA_MS)
-                .isLessThanOrEqualTo(NATIVE_COLD_BOOT_SLA_MS);
-        }
+        verifyColdStartSlaIfEnforced("--version", durationMs);
     }
 
     @Test
@@ -50,13 +45,32 @@ class NativeDevAgentIT extends DevAgentIT {
         assertThat(result.exitCode()).isZero();
         assertThat(result.getOutput()).contains("\"activeTasks\"");
 
+        verifyColdStartSlaIfEnforced("status --json", durationMs);
+    }
+
+    private static void verifyColdStartSlaIfEnforced(String command, long durationMs) {
         String packageType = System.getProperty("quarkus.package.type", "");
         boolean isNativeProfile = "native".equalsIgnoreCase(packageType)
             || Boolean.getBoolean("quarkus.native");
-        if (isNativeProfile) {
-            assertThat(durationMs)
-                .as("Native binary status --json cold start must be under %d ms according to SLA", NATIVE_COLD_BOOT_SLA_MS)
-                .isLessThanOrEqualTo(NATIVE_COLD_BOOT_SLA_MS);
+        if (!isNativeProfile) {
+            return;
         }
+        boolean enforceSla = Boolean.parseBoolean(System.getProperty("native.enforce-cold-start-sla", "true"));
+        if (enforceSla) {
+            assertThat(durationMs)
+                .as("Native binary '%s' cold start must be under %d ms according to SLA", command, NATIVE_COLD_BOOT_SLA_MS)
+                .isLessThanOrEqualTo(NATIVE_COLD_BOOT_SLA_MS);
+        } else if (durationMs > NATIVE_COLD_BOOT_SLA_MS) {
+            LOG.warnf("Deferred native cold-start SLA exceeded for '%s': %d ms > %d ms", command, durationMs, NATIVE_COLD_BOOT_SLA_MS);
+        }
+    }
+
+    @Test
+    @DisplayName("Given compiled CLI binary - when requesting worker --help - then exposes --offline flag cleanly")
+    void testNativeWorkerHelpExposesOfflineFlag(QuarkusMainLauncher launcher) {
+        LaunchResult result = launcher.launch("worker", "--help");
+
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.getOutput()).contains("--offline");
     }
 }

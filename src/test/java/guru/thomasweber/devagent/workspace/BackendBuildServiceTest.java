@@ -316,4 +316,29 @@ class BackendBuildServiceTest {
         Files.writeString(otherDir.resolve("pom.xml"), "<project/>");
         assertThat(fallbackService.hasApplicableBuildSystem(otherDir)).isTrue();
     }
+
+    @Test
+    @DisplayName("Given BackendBuildService SPI delegation - when resolveSonarProjectKey and sanitizeBuildLog called - then delegates or falls back cleanly")
+    void givenSpiDelegation_whenResolvingSonarKeyOrSanitizingLog_thenDelegatesCleanly() {
+        WorkspaceContextResolver resolver = mock(WorkspaceContextResolver.class);
+        BackendBuildSystem customBuild = mock(BackendBuildSystem.class);
+        when(resolver.hasRegisteredBackendBuildSystems()).thenReturn(true);
+        when(resolver.resolveBackendBuildSystem(repoRoot)).thenReturn(Optional.of(customBuild));
+        when(customBuild.resolveSonarProjectKey(repoRoot)).thenReturn(Optional.of("custom_sonar_key"));
+        SanitizedLog spiLog = SanitizedLog.builder().exitCode(1).errorCount(1).errorLines(List.of("SPI error")).build();
+        when(customBuild.sanitizeOutput(1, "raw out", "raw err")).thenReturn(spiLog);
+
+        BackendBuildService service = new BackendBuildService(
+            resolver, mock(SubprocessExecutor.class), new DevAgentConfigLoader(), new GitExcludeManager()
+        );
+
+        assertThat(service.resolveSonarProjectKey(null)).isEmpty();
+        assertThat(service.resolveSonarProjectKey(repoRoot)).contains("custom_sonar_key");
+        assertThat(service.sanitizeBuildLog(repoRoot, 1, "raw out", "raw err")).isEqualTo(spiLog);
+
+        when(resolver.hasRegisteredBackendBuildSystems()).thenReturn(false);
+        assertThat(service.resolveSonarProjectKey(repoRoot)).isEmpty();
+        SanitizedLog plainLog = service.sanitizeBuildLog(null, 1, "line 1\n\nline 2", "err");
+        assertThat(plainLog.errorLines()).containsExactly("line 1", "line 2");
+    }
 }

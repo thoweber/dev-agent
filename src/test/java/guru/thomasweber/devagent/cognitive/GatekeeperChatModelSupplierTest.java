@@ -34,18 +34,18 @@ class GatekeeperChatModelSupplierTest {
     }
 
     @Test
-    @DisplayName("Given fallback model in test mode - when calling doChat - then returns offline approval stub")
-    void givenFallbackModelInTestMode_whenCallingDoChat_thenReturnsApprovalStub() {
-        ChatModel testFallback = GatekeeperChatModelSupplier.createFallbackChatModel(LaunchMode.TEST);
+    @DisplayName("Given fallback launch mode TEST or DEVELOPMENT - when calling get and doChat - then returns deterministic verdict")
+    void givenFallbackLaunchMode_whenCallingDoChat_thenReturnsExpectedVerdict() {
         ChatRequest request = ChatRequest.builder()
             .messages(UserMessage.from("Check diff"))
             .build();
 
+        ChatModel testFallback = new GatekeeperChatModelSupplier(null, LaunchMode.TEST).get();
         ChatResponse response = testFallback.doChat(request);
         assertThat(response).isNotNull();
         assertThat(response.aiMessage().text()).contains("\"approved\":true");
 
-        ChatModel devFallback = GatekeeperChatModelSupplier.createFallbackChatModel(LaunchMode.DEVELOPMENT);
+        ChatModel devFallback = new GatekeeperChatModelSupplier(null, LaunchMode.DEVELOPMENT).get();
         assertThat(devFallback.doChat(request).aiMessage().text()).contains("\"approved\":false");
     }
 
@@ -65,7 +65,7 @@ class GatekeeperChatModelSupplierTest {
     }
 
     @Test
-    @DisplayName("Given GatekeeperChatModelSupplier with unresolvable bean - when calling get - then falls back to fallback model")
+    @DisplayName("Given GatekeeperChatModelSupplier with unresolvable bean - when calling get - then falls back cleanly")
     @SuppressWarnings("unchecked")
     void givenSupplierWithUnresolvableBean_whenGetting_thenFallsBack() {
         Instance<ChatModel> mockInstance = mock(Instance.class);

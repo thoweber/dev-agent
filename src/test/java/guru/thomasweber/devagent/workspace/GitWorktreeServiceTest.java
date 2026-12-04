@@ -376,6 +376,126 @@ class GitWorktreeServiceTest {
             .isInstanceOf(WorkspaceException.class);
     }
 
+    @Test
+    @DisplayName("Given remote git operations - when hasRemote, pushBranch, and resolveCurrentCommit called - then enforce safety and redact errors")
+    void givenRemoteGitOperations_whenCalled_thenEnforceSafetyAndRedactErrors() {
+        SubprocessExecutor mocked = mock(SubprocessExecutor.class);
+        GitWorktreeService service = new GitWorktreeService(mocked, new GitExcludeManager());
+
+        when(mocked.execute(eq(List.of("git", "remote", "get-url", "origin")), eq(tempDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("https://github.com/thoweber/dev-agent.git\n"))
+            .thenReturn(ProcessResultMother.failure(2, "", "No such remote"));
+        assertThat(service.hasRemote(tempDir, "origin")).isTrue();
+        assertThat(service.hasRemote(tempDir, "origin")).isFalse();
+        assertThat(service.hasRemote(null, "origin")).isFalse();
+        assertThatThrownBy(() -> service.hasRemote(tempDir, "-evil"))
+            .isInstanceOf(SecurityException.class);
+
+        when(mocked.execute(eq(List.of("git", "push", "-u", "origin", "feature/TASK-1-ci")), eq(tempDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success(""))
+            .thenReturn(ProcessResultMother.failure(1, "", "fatal: https://user:ghp_1234567890abcdefghijklmnopqrstuvwxyz1234@github.com rejected"));
+        service.pushBranch(tempDir, "feature/TASK-1-ci");
+        assertThatThrownBy(() -> service.pushBranch(tempDir, "feature/TASK-1-ci"))
+            .isInstanceOf(WorkspaceException.class)
+            .hasMessageNotContaining("ghp_1234567890");
+
+        when(mocked.execute(eq(List.of("git", "rev-parse", "HEAD")), eq(tempDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("abc987\n"));
+        assertThat(service.resolveCurrentCommit(tempDir)).isEqualTo("abc987");
+    }
+
+    @Test
+    @DisplayName("Given tracked and untracked files in git repo - when computeDiffAgainstBase called - then includes both without mutating index")
+    void givenTrackedAndUntrackedFiles_whenComputeDiffAgainstBase_thenIncludesBoth() throws Exception {
+        SubprocessExecutor real = new SubprocessExecutor();
+        Path repo = Files.createDirectories(tempDir.resolve("diff-repo"));
+        initGitRepo(real, repo);
+        Files.createDirectories(repo.resolve("src"));
+        Files.writeString(repo.resolve("src/Existing.java"), "class Existing { int a = 1; }\n");
+        runGit(real, repo, "add", ".");
+        runGit(real, repo, "commit", "-m", "initial");
+        String baseSha = new GitWorktreeService(real, new GitExcludeManager()).resolveCurrentCommit(repo);
+
+        Files.writeString(repo.resolve("src/Existing.java"), "class Existing { int a = 2; }\n");
+        Files.writeString(repo.resolve("src/BrandNew.java"), "class BrandNew {}\n");
+        Files.writeString(repo.resolve("state.json"), "{\"ignored\":true}\n");
+        Files.writeString(repo.resolve("worker.log"), "ignored log\n");
+        Files.createDirectories(repo.resolve(".cache-agent"));
+        Files.writeString(repo.resolve(".cache-agent/cache.bin"), "ignored cache");
+        Files.createDirectories(repo.resolve("target-agent"));
+        Files.writeString(repo.resolve("target-agent/out.class"), "ignored target");
+        Files.createSymbolicLink(repo.resolve("src/SymNew.java"), repo.resolve("src/Existing.java"));
+
+        GitWorktreeService service = new GitWorktreeService(real, new GitExcludeManager());
+        String diff = service.computeDiffAgainstBase(repo, baseSha);
+
+        assertThat(diff)
+            .contains("Existing.java", "BrandNew.java")
+            .doesNotContain("state.json", "worker.log", "cache.bin", "out.class", "SymNew.java");
+        assertThatThrownBy(() -> service.computeDiffAgainstBase(repo, "--bad"))
+            .isInstanceOf(SecurityException.class);
+
+        // Verify unsafe untracked path entries returned by mocked git ls-files are filtered cleanly
+        SubprocessExecutor mocked = mock(SubprocessExecutor.class);
+        GitWorktreeService mockedDiffService = new GitWorktreeService(mocked, new GitExcludeManager());
+        when(mocked.execute(eq(List.of("git", "diff", "base-sha")), eq(repo), any(Duration.class)))
+            .thenReturn(ProcessResultMother.failure(1, "", "diff err"))
+            .thenReturn(ProcessResultMother.success("diff line without newline"));
+        when(mocked.execute(eq(List.of("git", "ls-files", "--others", "--exclude-standard")), eq(repo), any(Duration.class)))
+            .thenReturn(ProcessResultMother.failure(1, "", "ls err"))
+            .thenReturn(ProcessResultMother.success("-bad\n../escape\n.cache-agent\ntarget-agent\nsafe.txt\n"));
+        when(mocked.execute(eq(List.of("git", "diff", "--no-index", "--", "/dev/null", "safe.txt")), eq(repo), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("+safe"));
+
+        assertThat(mockedDiffService.computeDiffAgainstBase(repo, "base-sha")).isEmpty();
+        assertThat(mockedDiffService.computeDiffAgainstBase(repo, "base-sha"))
+            .contains("diff line without newline", "+safe")
+            .doesNotContain("-bad", "../escape");
+    }
+
+    @Test
+    @DisplayName("Given hasRemote and computeDiffAgainstBase edge inputs - when invoked - then handles nulls, flags, and blank git outputs cleanly")
+    void givenRemoteAndDiffEdgeCases_whenInvoked_thenHandlesSafely(@TempDir Path edgeRepo) {
+        SubprocessExecutor mocked = mock(SubprocessExecutor.class);
+        GitWorktreeService service = new GitWorktreeService(mocked, new GitExcludeManager());
+
+        assertThatThrownBy(() -> service.hasRemote(edgeRepo, null)).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> service.hasRemote(edgeRepo, "  ")).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> service.hasRemote(edgeRepo, "-origin")).isInstanceOf(SecurityException.class);
+        assertThat(service.hasRemote(null, "origin")).isFalse();
+        Path missingDir = edgeRepo.resolve("missing");
+        assertThat(service.hasRemote(missingDir, "origin")).isFalse();
+
+        when(mocked.execute(eq(List.of("git", "remote", "get-url", "origin")), eq(edgeRepo), any(Duration.class)))
+            .thenReturn(ProcessResultMother.failure(1, "", "err"))
+            .thenReturn(ProcessResultMother.success("   "))
+            .thenReturn(ProcessResultMother.success("https://github.com/thoweber/dev-agent.git"));
+
+        assertThat(service.hasRemote(edgeRepo, "origin")).isFalse();
+        assertThat(service.hasRemote(edgeRepo, "origin")).isFalse();
+        assertThat(service.hasRemote(edgeRepo, "origin")).isTrue();
+
+        assertThatThrownBy(() -> service.computeDiffAgainstBase(edgeRepo, null)).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> service.computeDiffAgainstBase(edgeRepo, "   ")).isInstanceOf(SecurityException.class);
+
+        when(mocked.execute(eq(List.of("git", "diff", "main")), eq(edgeRepo), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("  "))
+            .thenReturn(ProcessResultMother.success("tracked diff\n"));
+        when(mocked.execute(eq(List.of("git", "ls-files", "--others", "--exclude-standard")), eq(edgeRepo), any(Duration.class)))
+            .thenReturn(null)
+            .thenReturn(ProcessResultMother.success("   "));
+        assertThat(service.computeDiffAgainstBase(edgeRepo, "main")).isEmpty();
+        assertThat(service.computeDiffAgainstBase(edgeRepo, "main")).isEqualTo("tracked diff\n");
+
+        when(mocked.execute(eq(List.of("git", "diff", "head-1")), eq(edgeRepo), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success(""));
+        when(mocked.execute(eq(List.of("git", "ls-files", "--others", "--exclude-standard")), eq(edgeRepo), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("empty.txt"));
+        when(mocked.execute(eq(List.of("git", "diff", "--no-index", "--", "/dev/null", "empty.txt")), eq(edgeRepo), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success(""));
+        assertThat(service.computeDiffAgainstBase(edgeRepo, "head-1")).isEmpty();
+    }
+
     private static void initGitRepo(SubprocessExecutor executor, Path dir) {
         runGit(executor, dir, "init");
         runGit(executor, dir, "config", "user.email", "test@dev-agent.local");

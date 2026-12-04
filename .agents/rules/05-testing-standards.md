@@ -24,7 +24,7 @@ flowchart TD
 * **1-to-1 Mapping:** Every production class in `src/main/java` MUST have a dedicated test class in `src/test/java` matching the exact package structure and named `<TargetClassName>Test.java`.
 
 ### Level 2: Component Integration & Architecture Governance ($< 15\text{ s}$)
-* **Scope:** Architecture invariant checks ([`AgentArchitectureTest`](../../src/test/java/guru/thomasweber/devagent/AgentArchitectureTest.java) including `statusAndLogsCommandsMustNotAccessPersistenceOrJpa`), filesystem sandbox boundary checks ([`WorkspaceJailValidatorTest`](../../src/test/java/guru/thomasweber/devagent/workspace/WorkspaceJailValidatorTest.java)), real Git worktree isolation checks ([`GitWorktreeIntegrationIT`](../../src/test/java/guru/thomasweber/devagent/workspace/GitWorktreeIntegrationIT.java)), CLI subprocess telemetry checks ([`DetachedWorkerIT`](../../src/test/java/guru/thomasweber/devagent/cli/DetachedWorkerIT.java)), and in-memory H2 database persistence ([`StatePersistenceIT`](../../src/test/java/guru/thomasweber/devagent/entity/StatePersistenceIT.java)).
+* **Scope:** Architecture invariant checks ([`AgentArchitectureTest`](../../src/test/java/guru/thomasweber/devagent/AgentArchitectureTest.java) including `statusAndLogsCommandsMustNotAccessPersistenceOrJpa`), filesystem sandbox boundary checks ([`WorkspaceJailValidatorTest`](../../src/test/java/guru/thomasweber/devagent/workspace/WorkspaceJailValidatorTest.java)), real Git worktree isolation checks ([`GitWorktreeIntegrationIT`](../../src/test/java/guru/thomasweber/devagent/workspace/GitWorktreeIntegrationIT.java)), CLI subprocess telemetry checks ([`DetachedWorkerIT`](../../src/test/java/guru/thomasweber/devagent/cli/DetachedWorkerIT.java)), real Quarkus-LangChain4j AiService proxy checks ([`RemoteAiServicesIT`](../../src/test/java/guru/thomasweber/devagent/remote/RemoteAiServicesIT.java), [`GatekeeperAiServiceIT`](../../src/test/java/guru/thomasweber/devagent/cognitive/GatekeeperAiServiceIT.java)), remote PR/CI/SonarCloud/CodeRabbit delivery pipeline checks ([`RemoteDeliveryPipelineIT`](../../src/test/java/guru/thomasweber/devagent/remote/RemoteDeliveryPipelineIT.java)), and in-memory H2 database persistence ([`StatePersistenceIT`](../../src/test/java/guru/thomasweber/devagent/entity/StatePersistenceIT.java), [`MetricLogEntityIT`](../../src/test/java/guru/thomasweber/devagent/entity/MetricLogEntityIT.java)). Every JPA `@Entity` MUST have a dedicated/companion `*IT` verifying real schema persistence (`jpaEntitiesMustHaveIntegrationTests`), and every `@RegisterAiService` MUST have an L2 `@QuarkusTest` `*IT` injecting the real proxy without `@InjectMock` (`aiServicesMustHaveRealQuarkusProxyIntegrationTest`).
 * **Execution:** Executed via Surefire or Failsafe: `./mvnw test '-Dtest=*IT,!Native*IT,AgentArchitectureTest'`.
 * **Programmatic Isolation:** Integration tests requiring Hibernate or Panache operations must use programmatic transaction boundaries (`QuarkusTransaction.requiringNew()`) to prevent session pollution.
 
@@ -37,13 +37,15 @@ flowchart TD
 
 ## 2. Test Coding & Ergonomics Invariants
 
-### 1. BDD Display Names (`Given-When-Then`)
+### 1. BDD Display Names (`Given-When-Then`) & Focused Single-Scenario Tests
 All test methods MUST declare `@DisplayName` following the rigid convention:
 ```java
 @Test
 @DisplayName("Given [precondition] - when [action/trigger] - then [expected outcome]")
 void testMethodName() { ... }
 ```
+* **No Kitchen-Sink Tests:** Do NOT bundle 4+ orthogonal failure/edge scenarios onto shared mutable mocks inside one giant `@Test` method; isolate distinct failure modes cleanly or use `@ParameterizedTest`.
+* **No Empty Constructor Padding:** Never pad coverage with hollow `assertThat(new X()).isNotNull()` calls; default constructors must exercise real defaults or collaborator behavior.
 
 ### 2. AssertJ Assertion Standard
 * Use AssertJ (`assertThat(...)`, `assertThatThrownBy(...)`) exclusively.
@@ -59,7 +61,7 @@ void testMethodName() { ... }
 
 ### 4. Canonical Test Data Builders & Object Mother Pattern
 * Domain records with 4 or more fields (such as [`TaskRun`](../../src/main/java/guru/thomasweber/devagent/model/TaskRun.java) or [`StepAudit`](../../src/main/java/guru/thomasweber/devagent/model/StepAudit.java)) must not be constructed repeatedly with ad-hoc builders inside test methods.
-* Shared test factories (e.g., `TaskRunMother`, `StepAuditMother`, `WorktreeStateMother`, `WorktreeTestFixture`) in `src/test/java/guru/thomasweber/devagent/testutil/` must be used to supply valid fixtures with sensible defaults:
+* Shared test factories (e.g., `TaskRunMother`, `StepAuditMother`, `WorktreeStateMother`, `WorktreeTestFixture`, `PullRequestRefMother`, `ReviewThreadMother`, `SonarIssueMother`) in `src/test/java/guru/thomasweber/devagent/testutil/` must be used to supply valid fixtures with sensible defaults:
 ```java
 // Preferred: Clean, descriptive, self-documenting
 TaskRun crashed = TaskRunMother.crashed("TASK-001", TaskStatus.RED_TEST);
@@ -82,6 +84,11 @@ void setUp() {
     });
 }
 ```
+
+### 6. Specification-First State Ordering & Toggle Matrix
+* **Temporal Ordering Assertions:** Multi-stage orchestrators MUST assert exact milestone execution order via `Mockito.inOrder(...)` (or ordered domain/telemetry event logs), rather than checking only final state flags.
+* **Boolean Toggle & Escalation Matrix:** Every boolean configuration flag and escalation state (e.g. `draft: true/false`, `enabled: true/false`, `offline: true/false`, `humanInterventionRequired: true/false`) MUST have paired happy and negative path tests derived strictly from specifications before writing implementation code.
+* **No Bug-Mirroring Tests:** Reject tests whose assertions encode contradictory or spec-violating invariants (such as promoting a PR to Ready for Review when human intervention is required).
 
 ---
 
@@ -137,10 +144,11 @@ All engineering modifications must follow the 3-phase Test-Driven Development (T
 1. **RED Phase:** Author failing unit or integration tests reproducing the bug or defining the new SPI/feature. Run `./mvnw spotless:apply && ./mvnw test -Dtest=*Test` to confirm expected failure.
 2. **GREEN Phase:** Implement the minimal production code necessary to satisfy the test assertions.
 3. **REFACTOR Phase:** Run `./mvnw spotless:apply`, execute all test suites, and enforce quality gates:
-   * **Line Coverage Gate:** $\ge 95.0\%$
-   * **Branch/Condition Coverage Gate:** $\ge 90.0\%$
+   * **Global Coverage Gates:** Line $\ge 95.0\%$, Condition/Branch $\ge 90.0\%$
+   * **Per-Class Floors (enforced by `--fail-under-gates`):** Line $\ge 85.0\%$ (non-`*Entity` classes with $\ge 25$ lines), Condition/Branch $\ge 80.0\%$ (non-`*Entity` classes with $\ge 5$ branches)
    * **Audit Commands:**
-     - Enforce quality gates: `./scripts/parse_jacoco.py --fail-under-gates`
-     - Inspect target class: `./scripts/parse_jacoco.py --class <ClassName>`
+     - Enforce quality gates (global + per-class floors): `./scripts/parse_jacoco.py --fail-under-gates`
+     - Inspect branch changes + uncovered lines: `./scripts/parse_jacoco.py --changed --uncovered-lines`
+     - Inspect target class: `./scripts/parse_jacoco.py --class <ClassName> --uncovered-lines`
      - Deficit classes breakdown: `./scripts/parse_jacoco.py --threshold 95.0`
    * **Architecture Check:** `./mvnw test -Dtest=AgentArchitectureTest`

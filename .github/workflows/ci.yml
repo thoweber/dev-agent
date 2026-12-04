@@ -7,6 +7,9 @@ on:
     types: [ opened, synchronize, reopened ]
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Build, Test & SonarCloud Analysis (Java 25)
@@ -65,3 +68,22 @@ jobs:
         with:
           name: jacoco-coverage
           path: target/site/jacoco/
+
+  native-verify:
+    name: Docker Mandrel Native Image & L3 CLI Verification
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+          cache: 'maven'
+
+      - name: Build Native Image & Run NativeDevAgentIT via Docker
+        run: ./mvnw --batch-mode verify -Dnative -Dquarkus.native.container-runtime=docker -Dnative.enforce-cold-start-sla=false

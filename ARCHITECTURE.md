@@ -313,7 +313,7 @@ Detects oscillatory self-healing loops ($A \rightarrow B \rightarrow A \rightarr
 
 ### Master Architectural Decision Record (ADR) Index
 
-The system's cognitive evaluation and invariant gatekeeping enforce strict adherence to all 13 core ADRs:
+The system's cognitive evaluation and invariant gatekeeping enforce strict adherence to all 15 core ADRs:
 
 | ADR ID | Title | Summary & Implementation Guardrails |
 | :--- | :--- | :--- |
@@ -330,6 +330,8 @@ The system's cognitive evaluation and invariant gatekeeping enforce strict adher
 | **ADR-011** | Hierarchical Memory Invariants | 3-tier memory store: Tier 1 immutable pinned system invariants, Tier 2 ephemeral task turns with atomic tool request/execution eviction, Tier 3 long-term knowledge. |
 | **ADR-012** | Panache Entity Encapsulation | Panache entities quarantined to `entity` package; external services consume immutable `TaskRun`/`StepAudit` domain models via `TaskPersistenceService`. |
 | **ADR-013** | Global Project ID Host Isolation | Multi-tenant isolation using RFC 4122 UUIDv3 coordinates derived from remote URLs or local paths with host isolation and credential scrubbing. |
+| **ADR-014** | Boundary Transfer vs. Domain Models | Strictly separates external boundary/transfer representations (REST/GraphQL DTOs, JPA entities, filesystem/process/CLI payloads) from immutable `model` records via boundary gateways and ArchUnit rules. |
+| **ADR-015** | Separation of Concerns (Pragmatic SOLID & CUPID) | Elevates Separation of Concerns and cohesive single-purpose design to top priority, prohibiting catch-all `*Helper`/`*Support` classes while applying other SOLID/CUPID rules pragmatically. |
 
 ---
 
@@ -563,6 +565,7 @@ agent:
       target-branch: "main"
       draft: true
       labels: ["dev-agent", "automated-pr"]
+      api-base-url: "https://api.github.com"
     ci:
       enabled: true
       timeout: "20m"
@@ -571,6 +574,7 @@ agent:
     sonar:
       enabled: false
       project-key: "my-org_my-project"
+      host-url: "https://sonarcloud.io"
     coderabbit:
       enabled: true
       max-bot-turns: 2 # Prevents infinite bot-to-bot arguments
@@ -636,8 +640,8 @@ Promote PR to Ready for Review   ──► Ingest & Triage CodeRabbit Bot Commen
   ```
 
 ### 2. Autonomous CI & SonarCloud Remediation
-* **Remote CI Failure Loop**: Downloads failing GitHub Actions check-run logs, passes them through `LogSanitizerService`, synthesizes fixes, applies patches, commits, and pushes up to a maximum of 3 remediation turns.
-* **SonarCloud Auto-Patching**: If SonarCloud returns `ERROR`, queries `/api/issues/search`, extracts rule violations (e.g., `java:S1144`), applies local fixes, and pushes commits matching `fix(sonar): resolve <rule-id>`.
+* **Remote CI Failure Loop**: Downloads failing GitHub Actions check-run logs (stripping `Authorization` headers across `302` redirects in `RemoteClientFactory`), passes them through `RemoteLogSanitizer` (`SecretRedactionFilter` + `MavenOutputParser`), guards against oscillatory loops via `LoopCircuitBreaker`, synthesizes fixes via `RemoteRemediationAiService` (`CodeWorkspaceTools` + `BackendBuildTool`), verifies locally (`BackendBuildService` + `ArchitectGatekeeper`), commits, and pushes up to `budget.max-self-healing-retries` (default 3) turns.
+* **SonarCloud Auto-Patching**: If SonarCloud returns `ERROR`, queries `/api/issues/search`, extracts rule violations (e.g., `java:S1144`), applies local fixes, verifies locally, and pushes commits matching `fix(sonar): resolve <rule-id>`.
 
 ### 3. CodeRabbit Review Triage & GraphQL Thread Resolution
 * **3-Way Action Classification**:
@@ -734,7 +738,13 @@ public class AgentArchitectureTest {
         noClasses()
             .that().areAssignableTo(StatusCommand.class)
             .or().areAssignableTo(LogsCommand.class)
-            .should().dependOnClassesThat().resideInAnyPackage("..entity..", "jakarta.persistence..", "javax.sql..");
+            .or().areAssignableTo(MetricsCommand.class)
+            .should().dependOnClassesThat().resideInAnyPackage(
+                "guru.thomasweber.devagent.entity..",
+                "guru.thomasweber.devagent.remote..",
+                "jakarta.persistence..",
+                "javax.sql.."
+            );
 }
 ```
 
@@ -772,7 +782,7 @@ Following systematic reviews across Cycle 1 and Cycle 2, all 10 high-priority ar
 | **Cycle 3** | **Pure-Java Lexical RAG & Caching** | Dynamic ADR discovery, pure-Java BM25 search, Caffeine gatekeeper cache (`@CacheResult`), normalized error loop circuit breaker. | **DONE** |
 | **Cycle 4** | **Async Isolation & Detached Workers** | Dedicated Git worktrees, Maven build target slicing (`target-agent/`), non-locking `state.json` heartbeats, single-invocation worker concurrency gate (default 2), detached `worker`, `abort`/`status`/`logs`, desktop alerts (`FeatureCommand`/`WorkerCommand` cognitive loop wiring deferred cleanly). | **DONE** |
 | **Cycle 4.5** | **Opt-In Per-Session Logging & Redacted Diagnostics** | Silent-by-default logging (`min-level=ALL`, runtime `OFF`), 4-tier inheritable `-v`..`-vvvv` verbosity scoping (`dev-agent` vs 3rd-party levels), opt-in `agent.logging` YAML schema, per-session default log files under `~/.config/dev-agent/logs/`, `SecretRedactionFilter` formatter quarantine, and detached worker verbosity propagation ([Cycle 4.5 Plan](docs/plans/cycle-4.5-logging-plan.md)). | **DONE** |
-| **Cycle 5** | **Remote Quality Gates & Automated Review** | Draft PR lifecycle, remote Maven CI self-healing, SonarCloud auto-patcher, CodeRabbit triage state machine. | Week 5 |
+| **Cycle 5** | **Remote Quality Gates & Automated Review** | Automatic Draft PR lifecycle (`DraftPullRequestService`), declarative `@RegisterRestClient` GitHub/SonarCloud clients (`RemoteClientFactory`), jailed `CodeWorkspaceTools` (`RepoPath`), remote Maven CI self-healing (`RemoteCiHealingService`), SonarCloud auto-patcher (`SonarCloudRemediationService`), CodeRabbit 3-way triage state machine with human override & bot ping-pong breaker (`CodeRabbitTriageService`), and `RemoteDeliveryOrchestrator` ([Cycle 5 Plan](docs/plans/cycle-5-implementation-plan.md)). | **DONE** |
 | **Cycle 6** | **Native Hardening, CLI Packaging & v1.0 Release** | Sub-50ms GraalVM Mandrel Ahead-of-Time native binary, financial budget stops ($2.00 limit), global CLI installation (`~/.local/bin/dev-agent`). | Week 6 |
 | *Future* | *Frontend Subsystem (Optional)* | `NpmBuildSystem`, `FrontendBuildTool`, `AngularConvention`, OpenAPI $\rightarrow$ TypeScript generator, headless testing (`ChromeHeadless`), Storybook review. | Backlog |
 | *Future* | *Local Offline Models (Optional)* | Offline Ollama model execution & local failover (`--offline`). | Backlog |

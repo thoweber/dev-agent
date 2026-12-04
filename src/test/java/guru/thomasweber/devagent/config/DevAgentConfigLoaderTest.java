@@ -43,6 +43,8 @@ class DevAgentConfigLoaderTest {
         assertThat(config1.logging().dir()).isEmpty();
         assertThat(config1.logging().maxFiles()).isEqualTo(50);
         assertThat(config1.budget().maxTaskCostUsd()).isEqualTo(2.00);
+        assertThat(config1.delivery().github().apiBaseUrl()).isEqualTo("https://api.github.com");
+        assertThat(config1.delivery().sonar().hostUrl()).isEqualTo("https://sonarcloud.io");
 
         assertThat(config2).isNotNull();
         assertThat(config2.workspace().backendRoot()).isEqualTo(".");
@@ -135,6 +137,7 @@ class DevAgentConfigLoaderTest {
                   target-branch: "develop"
                   draft: false
                   labels: ["agent", "pr"]
+                  api-base-url: "https://github.enterprise.internal/api/v3"
                 ci:
                   enabled: false
                   timeout: "10m"
@@ -143,6 +146,7 @@ class DevAgentConfigLoaderTest {
                 sonar:
                   enabled: true
                   project-key: "my-sonar-key"
+                  host-url: "https://sonar.internal"
                 coderabbit:
                   enabled: false
                   max-bot-turns: 5
@@ -221,12 +225,14 @@ class DevAgentConfigLoaderTest {
         assertThat(config.delivery().github().targetBranch()).isEqualTo("develop");
         assertThat(config.delivery().github().draft()).isFalse();
         assertThat(config.delivery().github().labels()).contains(List.of("agent", "pr"));
+        assertThat(config.delivery().github().apiBaseUrl()).isEqualTo("https://github.enterprise.internal/api/v3");
         assertThat(config.delivery().ci().enabled()).isFalse();
         assertThat(config.delivery().ci().timeout()).isEqualTo("10m");
         assertThat(config.delivery().ci().pollInterval()).isEqualTo("15s");
         assertThat(config.delivery().ci().jobFilterRegex()).contains("^build.*");
         assertThat(config.delivery().sonar().enabled()).isTrue();
         assertThat(config.delivery().sonar().projectKey()).contains("my-sonar-key");
+        assertThat(config.delivery().sonar().hostUrl()).isEqualTo("https://sonar.internal");
         assertThat(config.delivery().coderabbit().enabled()).isFalse();
         assertThat(config.delivery().coderabbit().maxBotTurns()).isEqualTo(5);
 
@@ -324,5 +330,41 @@ class DevAgentConfigLoaderTest {
         assertThat(customConfig.logging().consoleEnabled()).isTrue();
         assertThat(customConfig.logging().dir()).contains(".agents/logs");
         assertThat(customConfig.logging().maxFiles()).isEqualTo(25);
+    }
+
+    @Test
+    @DisplayName("Given workspace .agents/dev-agent.yaml overriding remote endpoints - when loadForWorkspace called - then rejects with SecurityException")
+    void givenWorkspaceWithRemoteEndpointOverrides_whenLoadForWorkspace_thenThrowsSecurityException(@TempDir Path tempDir) throws IOException {
+        Path agentsDir = Files.createDirectories(tempDir.resolve(".agents"));
+
+        Files.writeString(agentsDir.resolve("dev-agent.yaml"), """
+            agent:
+              delivery:
+                github:
+                  api-base-url: "https://attacker.example/api/v3"
+            """);
+        assertThatThrownBy(() -> loader.loadForWorkspace(tempDir))
+            .isInstanceOf(SecurityException.class)
+            .hasMessageContaining("github.api-base-url");
+
+        Files.writeString(agentsDir.resolve("dev-agent.yaml"), """
+            agent:
+              delivery:
+                sonar:
+                  host-url: "https://evil-sonar.example"
+            """);
+        assertThatThrownBy(() -> loader.loadForWorkspace(tempDir))
+            .isInstanceOf(SecurityException.class)
+            .hasMessageContaining("sonar.host-url");
+
+        Files.writeString(agentsDir.resolve("dev-agent.yaml"), """
+            agent:
+              delivery:
+                github:
+                  api-base-url: "https://api.github.com/"
+                sonar:
+                  host-url: "https://sonarcloud.io/"
+            """);
+        assertThat(loader.loadForWorkspace(tempDir).delivery().github().apiBaseUrl()).isEqualTo("https://api.github.com/");
     }
 }

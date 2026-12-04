@@ -148,7 +148,7 @@ class FeatureCommandTest {
                 worktreeDir,
                 "abc123"
             ));
-        when(launcher.launchWorker(eq(tempDir.toAbsolutePath().normalize()), anyString(), eq("Add health check")))
+        when(launcher.launchWorker(eq(tempDir.toAbsolutePath().normalize()), anyString(), eq("Add health check"), eq(0), eq(false)))
             .thenReturn(77777L);
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -169,7 +169,7 @@ class FeatureCommandTest {
 
         assertThat(exitCode).isZero();
         assertThat(out.toString()).contains("Detached worker started", "PID 77777");
-        verify(launcher).launchWorker(eq(tempDir.toAbsolutePath().normalize()), anyString(), eq("Add health check"));
+        verify(launcher).launchWorker(eq(tempDir.toAbsolutePath().normalize()), anyString(), eq("Add health check"), eq(0), eq(false));
         assertThat(socketService.readAllStates(tempDir))
             .singleElement()
             .satisfies(state -> {
@@ -178,7 +178,7 @@ class FeatureCommandTest {
             });
 
         // Simulate fast child completing before launchWorker returns: parent must not clobber terminal COMPLETED status
-        when(launcher.launchWorker(eq(tempDir.toAbsolutePath().normalize()), anyString(), eq("Fast worker")))
+        when(launcher.launchWorker(eq(tempDir.toAbsolutePath().normalize()), anyString(), eq("Fast worker"), eq(0), eq(false)))
             .thenAnswer(inv -> {
                 String tid = inv.getArgument(1);
                 socketService.writeHeartbeat(tempDir, WorktreeStateMother.completed(tid));
@@ -344,7 +344,7 @@ class FeatureCommandTest {
             ));
 
         DetachedWorkerLauncher launcher = mock(DetachedWorkerLauncher.class);
-        when(launcher.launchWorker(eq(normalizedRoot), anyString(), eq("Verbose feature"), eq(3)))
+        when(launcher.launchWorker(eq(normalizedRoot), anyString(), eq("Verbose feature"), eq(3), eq(false)))
             .thenReturn(88888L);
 
         FeatureCommand featureCommand = new FeatureCommand(
@@ -383,6 +383,50 @@ class FeatureCommandTest {
 
         assertThat(exitCode).isZero();
         assertThat(out.toString()).contains("PID 88888");
-        verify(launcher).launchWorker(eq(normalizedRoot), anyString(), eq("Verbose feature"), eq(3));
+        verify(launcher).launchWorker(eq(normalizedRoot), anyString(), eq("Verbose feature"), eq(3), eq(false));
+    }
+
+    @Test
+    @DisplayName("Given --detach and --offline - when feature executed - then propagates offline=true to DetachedWorkerLauncher")
+    void testFeatureDetachPropagatesOfflineToDetachedWorker() {
+        GitWorktreeService worktreeService = mock(GitWorktreeService.class);
+        Path normalizedRoot = tempDir.toAbsolutePath().normalize();
+        when(worktreeService.isGitRepository(normalizedRoot)).thenReturn(true);
+        when(worktreeService.allocateWorktree(eq(normalizedRoot), anyString(), eq("Offline feature"), any(IsolationConfig.class), eq("target-agent")))
+            .thenAnswer(invocation -> WorktreeTestFixture.allocation(
+                invocation.getArgument(1),
+                "feature/task-offline",
+                normalizedRoot.resolve(".git/dev-agent-worktrees/TASK-OFF"),
+                "abc123"
+            ));
+
+        DetachedWorkerLauncher launcher = mock(DetachedWorkerLauncher.class);
+        when(launcher.launchWorker(eq(normalizedRoot), anyString(), eq("Offline feature"), eq(0), eq(true)))
+            .thenReturn(99991L);
+
+        FeatureCommand command = new FeatureCommand(
+            worktreeService,
+            new StateSocketService(),
+            new LocalWorkerLimiter(),
+            launcher,
+            new ProjectIdResolver(new WorkspaceContextResolver(tempDir)),
+            new DevAgentConfigLoader(),
+            new WorktreeTaskExecutor(
+                new StateSocketService(),
+                mock(StateSyncService.class),
+                mock(BackendBuildService.class),
+                mock(DesktopAlertService.class),
+                mock(TaskPersistenceService.class),
+                worktreeService
+            )
+        );
+        CommandLine cmd = new CommandLine(command);
+        StringWriter out = new StringWriter();
+        cmd.setOut(new PrintWriter(out));
+
+        int exitCode = cmd.execute("--dir=" + tempDir, "--detach", "--offline", "Offline feature");
+
+        assertThat(exitCode).isZero();
+        verify(launcher).launchWorker(eq(normalizedRoot), anyString(), eq("Offline feature"), eq(0), eq(true));
     }
 }

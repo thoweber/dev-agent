@@ -1,17 +1,12 @@
 package guru.thomasweber.devagent.cognitive;
 
-import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.model.chat.ChatModel;
-import dev.langchain4j.model.chat.request.ChatRequest;
-import dev.langchain4j.model.chat.response.ChatResponse;
 import io.quarkus.runtime.LaunchMode;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 
 import java.util.function.Supplier;
-
-import static java.util.Objects.nonNull;
 
 /**
  * Dynamic ChatModel supplier for UniversalArchitectGatekeeperAiService.
@@ -21,38 +16,30 @@ import static java.util.Objects.nonNull;
 @ApplicationScoped
 public class GatekeeperChatModelSupplier implements Supplier<ChatModel> {
 
+    private static final String TEST_RESPONSE =
+        "{\"approved\":true,\"summary\":\"Invariants verified (offline test stub)\",\"violations\":[],\"recommendations\":[]}";
+    private static final String NORMAL_RESPONSE =
+        "{\"approved\":false,\"summary\":\"Architectural evaluation failed: No ChatModel bean registered in production runtime.\",\"violations\":[\"No ChatModel bean registered\"],\"recommendations\":[\"Configure an LLM provider such as Ollama, OpenAI, or Anthropic\"]}";
+
     private final Instance<ChatModel> chatModelInstance;
+    private final LaunchMode launchModeOverride;
 
     @Inject
     public GatekeeperChatModelSupplier(Instance<ChatModel> chatModelInstance) {
+        this(chatModelInstance, null);
+    }
+
+    public GatekeeperChatModelSupplier(Instance<ChatModel> chatModelInstance, LaunchMode launchModeOverride) {
         this.chatModelInstance = chatModelInstance;
+        this.launchModeOverride = launchModeOverride;
     }
 
     public GatekeeperChatModelSupplier() {
-        this(null);
+        this(null, null);
     }
 
     @Override
     public ChatModel get() {
-        if (nonNull(chatModelInstance) && chatModelInstance.isResolvable()) {
-            return chatModelInstance.get();
-        }
-        return createFallbackChatModel(LaunchMode.current());
-    }
-
-    static ChatModel createFallbackChatModel(LaunchMode launchMode) {
-        return new ChatModel() {
-            @Override
-            public ChatResponse doChat(ChatRequest request) {
-                if (launchMode == LaunchMode.TEST) {
-                    return ChatResponse.builder()
-                        .aiMessage(AiMessage.from("{\"approved\":true,\"summary\":\"Invariants verified (offline test stub)\",\"violations\":[],\"recommendations\":[]}"))
-                        .build();
-                }
-                return ChatResponse.builder()
-                    .aiMessage(AiMessage.from("{\"approved\":false,\"summary\":\"Architectural evaluation failed: No ChatModel bean registered in production runtime.\",\"violations\":[\"No ChatModel bean registered\"],\"recommendations\":[\"Configure an LLM provider such as Ollama, OpenAI, or Anthropic\"]}"))
-                    .build();
-            }
-        };
+        return FallbackChatModelFactory.resolveOrFallback(chatModelInstance, launchModeOverride, TEST_RESPONSE, NORMAL_RESPONSE);
     }
 }
