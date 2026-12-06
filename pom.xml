@@ -28,7 +28,7 @@
         <archunit.version>1.4.2</archunit.version>
         <assertj.version>3.27.7</assertj.version>
         <jacoco.version>0.8.15</jacoco.version>
-        <lombok.version>1.18.46</lombok.version>
+        <lombok.version>1.18.48</lombok.version>
         <jspecify.version>1.0.1</jspecify.version>
         <errorprone.version>2.51.0</errorprone.version>
         <nullaway.version>0.14.1</nullaway.version>
