@@ -120,6 +120,7 @@ Fast feedback commands for autonomous agents and contributors:
 ## Documentation & ADR Register
 
 * [AGENTS.md](AGENTS.md) — Mandatory autonomous agent directives, TDD protocol, and local feedback loops.
-* [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) — Master architecture context and implementation blueprint.
-* [docs/adr/](docs/adr/) — Architecture Decision Records register (ADR-001 through ADR-013).
+* [ARCHITECTURE.md](ARCHITECTURE.md) — Master technical architecture specification and Cycles 1–9 + Future Backlog roadmap.
+* [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) — Core package layout, boundary constraints, and engineering guardrails.
+* [docs/adr/](docs/adr/) — Architecture Decision Records register (ADR-001 through ADR-018).
 * [.agents/](.agents/) — Declarative configuration, boundary rules, and specialized persona skills.
