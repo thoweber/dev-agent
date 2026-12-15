@@ -34,6 +34,7 @@ public class GitWorktreeService {
     private static final String SUBCOMMAND_WORKTREE = "worktree";
     private static final String GIT_STATUS = "status";
     private static final String GIT_PORCELAIN = "--porcelain";
+    private static final String GIT_REV_PARSE = "rev-parse";
 
     private final SubprocessExecutor subprocessExecutor;
     private final GitExcludeManager gitExcludeManager;
@@ -55,7 +56,7 @@ public class GitWorktreeService {
             return false;
         }
         ProcessResult result = subprocessExecutor.execute(
-            List.of("git", "rev-parse", "--is-inside-work-tree"),
+            List.of("git", GIT_REV_PARSE, "--is-inside-work-tree"),
             dir,
             Duration.ofSeconds(5)
         );
@@ -315,7 +316,7 @@ public class GitWorktreeService {
 
     private Path resolveSnapshotIndexPath(Path worktreePath) {
         ProcessResult gitDirResult = subprocessExecutor.execute(
-            List.of("git", "rev-parse", "--git-dir"),
+            List.of("git", GIT_REV_PARSE, "--git-dir"),
             worktreePath,
             GIT_TIMEOUT
         );
@@ -430,7 +431,7 @@ public class GitWorktreeService {
     }
 
     private String resolveHeadCommit(Path repoRoot) {
-        ProcessResult result = subprocessExecutor.execute(List.of("git", "rev-parse", "HEAD"), repoRoot, GIT_TIMEOUT);
+        ProcessResult result = subprocessExecutor.execute(List.of("git", GIT_REV_PARSE, "HEAD"), repoRoot, GIT_TIMEOUT);
         if (!result.isSuccess() || result.stdOut().isBlank()) {
             throw new WorkspaceException("Failed to resolve HEAD commit in " + repoRoot + ": " + result.stdErr());
         }

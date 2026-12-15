@@ -428,4 +428,49 @@ class RetrospectiveDistillationServiceTest {
         List<ArchitecturalRecord> records = adrDiscoveryService.discoverRecords(tempDir);
         assertThat(records).isEmpty();
     }
+
+    @Test
+    @DisplayName("Given quotes, backslashes, null scalars, blank model telemetry, and generalizable NO_RULE - when distill runs - then sanitizes safely")
+    void givenEscapingAndBlankTelemetry_whenDistillRuns_thenSanitizesAndFallsBack() throws IOException {
+        ArchitectGatekeeper gatekeeper = mock(ArchitectGatekeeper.class);
+        GitWorktreeService gitService = mock(GitWorktreeService.class);
+        when(gitService.computeDiffBetween(tempDir, "sha-1", "sha-2")).thenReturn("+ fix");
+        when(gitService.listChangedFilesBetween(tempDir, "sha-1", "sha-2")).thenReturn(List.of("App.java"));
+        when(gatekeeper.conductPostMortem(anyString(), anyString(), anyString())).thenAnswer(_ -> {
+            LlmTelemetryRecorder.capture(ChatResponse.builder()
+                .aiMessage(AiMessage.from("{}"))
+                .modelName("   ")
+                .tokenUsage(new TokenUsage(10, 5))
+                .build());
+            return PostMortemVerdict.builder()
+                .generalizable(true)
+                .ruleOutcome(RuleOutcome.NO_RULE)
+                .rootCauseCategory("PATH\\TO\"BUG\"\tTAB\r\n")
+                .lessonTitle(null)
+                .lessonMarkdown(null)
+                .build();
+        });
+
+        RetrospectiveDistillationService service = new RetrospectiveDistillationService(gatekeeper, gitService);
+        RetrospectiveDistillationService.DistillationOutcome outcome = service.distill(
+            RetrospectiveDistillationService.DistillationRequest.builder()
+                .repoRoot(tempDir)
+                .worktreePath(tempDir)
+                .projectId("proj-1")
+                .taskRunId(15L)
+                .taskId("TASK-ESC")
+                .firstCandidateSha("sha-1")
+                .finalCommitSha("sha-2")
+                .internalReviewTurns(1)
+                .config(configLoader.loadFromYaml("").learning())
+                .build()
+        );
+
+        assertThat(outcome.modelName()).isEqualTo("architect-gate");
+        assertThat(outcome.retrospective().ruleOutcome()).isEqualTo(RuleOutcome.NO_RULE);
+        assertThat(RetrospectiveDistillationService.sanitizeYamlScalar(null)).isEmpty();
+        assertThat(RetrospectiveDistillationService.sanitizeYamlScalar("a\\b\"c")).isEqualTo("a\\\\b\\\"c");
+        assertThat(Files.readString(tempDir.resolve(".agents/lessons/TASK-ESC.md")))
+            .contains("PATH\\\\TO\\\"BUG\\\"");
+    }
 }

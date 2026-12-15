@@ -734,4 +734,90 @@ class CognitiveTddPipelineTest {
             contains("&lt;/framework_guidance>")
         );
     }
+
+    @Test
+    @DisplayName("Given null GateVerdict and blank coder telemetry - when executing - then falls back to default model and approval summary")
+    void givenNullGateVerdictAndBlankCoderTelemetry_whenExecuting_thenUsesFallbacks() throws IOException {
+        Path worktreeDir = Files.createDirectories(tempDir.resolve("wt-null-verdict"));
+        FullStackPlannerAiService planner = mock(FullStackPlannerAiService.class);
+        FullStackCodeSynthesizerAiService coder = mock(FullStackCodeSynthesizerAiService.class);
+        ArchitectGatekeeper gatekeeper = mock(ArchitectGatekeeper.class);
+        GitWorktreeService gitService = mock(GitWorktreeService.class);
+        LoopCircuitBreaker breaker = mock(LoopCircuitBreaker.class);
+        CognitiveContextLoader contextLoader = mock(CognitiveContextLoader.class);
+
+        when(contextLoader.load(any(), any(), anyString(), any()))
+            .thenReturn(CognitiveContextLoader.CognitiveContext.builder().rulesContext("r").adrs(List.of()).formattedAdrs("a").frameworkGuidance("g").build());
+        when(planner.draftPlan(anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(ImplementationPlanMother.simple().toBuilder().phases(List.of("1. Step")).build());
+        when(coder.executeImplementationStep(anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenAnswer(_ -> {
+                LlmTelemetryRecorder.capture(ChatResponse.builder()
+                    .aiMessage(AiMessage.from("ok"))
+                    .modelName("  ")
+                    .tokenUsage(new TokenUsage(5, 2))
+                    .build());
+                return "ok";
+            });
+        when(gitService.computeDiffAgainstBase(worktreeDir, "base-sha")).thenReturn("+ code");
+        when(gitService.createCandidateSnapshot(worktreeDir)).thenReturn("cand");
+        when(gatekeeper.evaluate(anyString(), anyList())).thenReturn(null);
+
+        CognitiveTddPipeline pipeline = new CognitiveTddPipeline(
+            planner, coder, gatekeeper, null, null, gitService,
+            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter())
+        );
+
+        CognitiveExecutionResult result = pipeline.execute(
+            baseRequest("TASK-114", worktreeDir, configWithRetries(1)).build()
+        );
+
+        assertThat(result.succeeded()).isTrue();
+        assertThat(result.summaryMessage()).isEqualTo("Approved by ArchitectGatekeeper");
+    }
+
+    @Test
+    @DisplayName("Given post-gatekeeper build failure tripping circuit breaker - when executing - then halts cleanly")
+    void givenPostGatekeeperBuildTripsBreaker_whenExecuting_thenHaltsCleanly() throws IOException {
+        Path worktreeDir = Files.createDirectories(tempDir.resolve("wt-postgk-halt"));
+        FullStackPlannerAiService planner = mock(FullStackPlannerAiService.class);
+        FullStackCodeSynthesizerAiService coder = mock(FullStackCodeSynthesizerAiService.class);
+        ArchitectGatekeeper gatekeeper = mock(ArchitectGatekeeper.class);
+        BackendBuildService buildService = mock(BackendBuildService.class);
+        GitWorktreeService gitService = mock(GitWorktreeService.class);
+        LoopCircuitBreaker breaker = mock(LoopCircuitBreaker.class);
+        CognitiveContextLoader contextLoader = mock(CognitiveContextLoader.class);
+
+        when(contextLoader.load(any(), any(), anyString(), any()))
+            .thenReturn(CognitiveContextLoader.CognitiveContext.builder().rulesContext("r").adrs(List.of()).formattedAdrs("a").frameworkGuidance("g").build());
+        when(planner.draftPlan(anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(ImplementationPlanMother.simple().toBuilder().phases(List.of("1. Step")).build());
+        when(coder.executeImplementationStep(anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn("ok");
+        when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
+        when(buildService.compile(worktreeDir, null, "target-agent"))
+            .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
+            .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(1).errorLines(List.of("broken")).build());
+        when(buildService.test(worktreeDir, null, "*Test", "target-agent"))
+            .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
+        when(gitService.computeDiffAgainstBase(worktreeDir, "base-sha")).thenReturn("+ code");
+        when(gitService.createCandidateSnapshot(worktreeDir)).thenReturn("cand");
+        when(gatekeeper.evaluate(anyString(), anyList()))
+            .thenReturn(GateVerdictMother.rejected("violation", List.of("v1"), List.of("fix")));
+        when(breaker.recordFailure(eq("TASK-115"), anyString(), eq(worktreeDir)))
+            .thenReturn(LoopAction.CONTINUE)
+            .thenReturn(LoopAction.TRIP_AND_HALT);
+
+        CognitiveTddPipeline pipeline = new CognitiveTddPipeline(
+            planner, coder, gatekeeper, null, buildService, gitService,
+            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter())
+        );
+
+        CognitiveExecutionResult result = pipeline.execute(
+            baseRequest("TASK-115", worktreeDir, configWithRetries(1)).build()
+        );
+
+        assertThat(result.succeeded()).isFalse();
+        assertThat(result.summaryMessage()).contains("Post-gatekeeper build remediation halted by circuit breaker");
+    }
 }
