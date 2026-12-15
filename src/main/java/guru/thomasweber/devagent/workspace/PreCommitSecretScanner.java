@@ -141,8 +141,7 @@ public class PreCommitSecretScanner {
                 hasDigit = true;
             }
         }
-        int classes = (hasLower ? 1 : 0) + (hasUpper ? 1 : 0) + (hasDigit ? 1 : 0);
-        return classes >= 3;
+        return hasLower && hasUpper && hasDigit;
     }
 
     static double shannonEntropy(String input) {

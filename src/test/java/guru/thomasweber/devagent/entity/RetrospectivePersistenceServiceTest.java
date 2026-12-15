@@ -1,59 +1,51 @@
 package guru.thomasweber.devagent.entity;
 
-import guru.thomasweber.devagent.model.CognitivePhase;
 import guru.thomasweber.devagent.model.LessonRetrospective;
 import guru.thomasweber.devagent.model.MetricLog;
 import guru.thomasweber.devagent.model.RuleOutcome;
 import guru.thomasweber.devagent.testutil.LessonRetrospectiveMother;
-import io.quarkus.hibernate.orm.panache.PanacheEntityBase;
+import guru.thomasweber.devagent.testutil.MetricLogMother;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 class RetrospectivePersistenceServiceTest {
 
     private final RetrospectivePersistenceService service = new RetrospectivePersistenceService();
 
     @Test
-    @DisplayName("Given uninitialized Panache runtime - when find/save invoked - then gracefully returns defaults")
-    void givenUninitializedPanache_whenInvoked_thenReturnsGracefulDefaults() {
+    @DisplayName("Given uninitialized Panache runtime - when find or saveRetrospective called - then returns graceful defaults")
+    void givenUninitializedPanache_whenFindOrSaveRetrospective_thenReturnsGracefulDefaults() {
         assertThat(service.findByProjectAndTask("proj-1", "TASK-1")).isEmpty();
 
         LessonRetrospective retro = LessonRetrospectiveMother.proposed("TASK-1");
         assertThat(service.saveRetrospective(retro)).isEqualTo(retro);
         assertThat(service.saveRetrospective(null)).isNull();
         assertThat(service.saveRetrospective(retro.toBuilder().taskRunId(null).build()).taskRunId()).isNull();
+    }
 
-        MetricLog metric = MetricLog.builder()
-            .taskRunId(1L)
-            .phaseName("RETROSPECTIVE_POSTMORTEM")
-            .cognitivePhase(CognitivePhase.RETROSPECTIVE)
-            .modelName("architect-gate")
-            .promptTokens(100)
-            .completionTokens(50)
-            .costUsd(BigDecimal.ONE)
-            .cacheHit(false)
-            .retrievedAdrs("ADR-017")
-            .createdAt(Instant.now())
-            .build();
+    @Test
+    @DisplayName("Given uninitialized Panache runtime - when saveMetricLog called - then returns graceful defaults")
+    void givenUninitializedPanache_whenSaveMetricLog_thenReturnsGracefulDefaults() {
+        MetricLog metric = MetricLogMother.retrospective(1L);
         assertThat(service.saveMetricLog(metric)).isEqualTo(metric);
         assertThat(service.saveMetricLog(null)).isNull();
         assertThat(service.saveMetricLog(metric.toBuilder().taskRunId(null).build()).taskRunId()).isNull();
     }
 
     @Test
-    @DisplayName("Given mocked Panache entities - when findByProjectAndTask and saveRetrospective called - then maps and truncates cleanly")
-    void givenMockedEntities_whenSavedAndFound_thenMapsAndTruncates() {
+    @DisplayName("Given existing LessonRetrospectiveEntity - when findByProjectAndTask called - then maps all fields to domain")
+    void givenExistingEntity_whenFindByProjectAndTask_thenMapsToDomain() {
         TaskRunEntity taskRun = new TaskRunEntity();
         taskRun.id = 42L;
 
@@ -68,59 +60,107 @@ class RetrospectivePersistenceServiceTest {
         existingEntity.ruleOutcome = RuleOutcome.PROPOSED_NEW;
         existingEntity.createdAt = Instant.parse("2026-12-15T10:00:00Z");
 
-        RetrospectivePersistenceService spiedService = spy(service);
-        doNothing().when(spiedService).persistEntity(any(PanacheEntityBase.class));
+        try (MockedStatic<LessonRetrospectiveEntity> retroMock = mockStatic(LessonRetrospectiveEntity.class)) {
+            retroMock.when(() -> LessonRetrospectiveEntity.findByProjectAndTask("proj-1", "TASK-9"))
+                .thenReturn(existingEntity);
+
+            Optional<LessonRetrospective> found = service.findByProjectAndTask("proj-1", "TASK-9");
+
+            assertThat(found).isPresent();
+            assertThat(found.get().id()).isEqualTo(9L);
+            assertThat(found.get().taskRunId()).isEqualTo(42L);
+            assertThat(found.get().ruleOutcome()).isEqualTo(RuleOutcome.PROPOSED_NEW);
+        }
+    }
+
+    @Test
+    @DisplayName("Given missing TaskRunEntity - when saveRetrospective called - then returns input without persisting")
+    void givenMissingTaskRun_whenSaveRetrospective_thenReturnsUnpersisted() {
+        try (MockedStatic<TaskRunEntity> taskRunMock = mockStatic(TaskRunEntity.class)) {
+            taskRunMock.when(() -> TaskRunEntity.findByTaskRunId(999L)).thenReturn(null);
+            LessonRetrospective missingTaskRun = LessonRetrospectiveMother.proposed("TASK-MISSING").toBuilder()
+                .taskRunId(999L)
+                .build();
+
+            assertThat(service.saveRetrospective(missingTaskRun)).isEqualTo(missingTaskRun);
+        }
+    }
+
+    @Test
+    @DisplayName("Given existing entity and overlength fields with null ruleOutcome - when saveRetrospective called - then truncates, coalesces, and persists")
+    void givenExistingEntity_whenSaveRetrospectiveWithOverlengthFields_thenTruncatesAndCoalesces() {
+        TaskRunEntity taskRun = new TaskRunEntity();
+        taskRun.id = 42L;
+
+        LessonRetrospectiveEntity existingMock = mock(LessonRetrospectiveEntity.class);
+        existingMock.id = 9L;
+        existingMock.projectId = "proj-1";
+        existingMock.taskId = "TASK-9";
+        existingMock.createdAt = Instant.parse("2026-12-15T10:00:00Z");
 
         try (
             MockedStatic<TaskRunEntity> taskRunMock = mockStatic(TaskRunEntity.class);
             MockedStatic<LessonRetrospectiveEntity> retroMock = mockStatic(LessonRetrospectiveEntity.class)
         ) {
-            retroMock.when(() -> LessonRetrospectiveEntity.findByProjectAndTask("proj-1", "TASK-9"))
-                .thenReturn(existingEntity);
-            Optional<LessonRetrospective> found = spiedService.findByProjectAndTask("proj-1", "TASK-9");
-            assertThat(found).isPresent();
-            assertThat(found.get().taskRunId()).isEqualTo(42L);
-
-            taskRunMock.when(() -> TaskRunEntity.findByTaskRunId(999L)).thenReturn(null);
-            LessonRetrospective missingTaskRun = LessonRetrospectiveMother.proposed("TASK-MISSING").toBuilder()
-                .taskRunId(999L)
-                .build();
-            assertThat(spiedService.saveRetrospective(missingTaskRun)).isEqualTo(missingTaskRun);
-
             taskRunMock.when(() -> TaskRunEntity.findByTaskRunId(42L)).thenReturn(taskRun);
-            retroMock.when(() -> LessonRetrospectiveEntity.findByProjectAndTask("proj-1", "TASK-NEW"))
-                .thenReturn(null);
-            LessonRetrospective newRetro = LessonRetrospectiveMother.proposed("TASK-NEW").toBuilder()
+            retroMock.when(() -> LessonRetrospectiveEntity.findByProjectAndTask("proj-1", "TASK-9"))
+                .thenReturn(existingMock);
+
+            LessonRetrospective input = LessonRetrospectiveMother.proposed("TASK-9").toBuilder()
                 .taskRunId(42L)
+                .rootCauseCategory("R".repeat(90))
                 .triggerSource("T".repeat(200))
                 .affectedPaths("P".repeat(600))
                 .targetRuleSlug("S".repeat(300))
+                .lessonMarkdownPath("L".repeat(600))
+                .ruleOutcome(null)
                 .build();
-            LessonRetrospective savedNew = spiedService.saveRetrospective(newRetro);
-            assertThat(savedNew.triggerSource()).hasSize(128);
-            assertThat(savedNew.affectedPaths()).hasSize(512);
-            assertThat(savedNew.targetRuleSlug()).hasSize(255);
 
-            retroMock.when(() -> LessonRetrospectiveEntity.findByProjectAndTask("proj-1", "TASK-9"))
-                .thenReturn(existingEntity);
-            LessonRetrospective updated = spiedService.saveRetrospective(
-                LessonRetrospectiveMother.proposed("TASK-9").toBuilder().taskRunId(42L).build()
+            LessonRetrospective saved = service.saveRetrospective(input);
+
+            assertThat(saved.id()).isEqualTo(9L);
+            assertThat(saved.rootCauseCategory()).hasSize(64);
+            assertThat(saved.triggerSource()).hasSize(128);
+            assertThat(saved.affectedPaths()).hasSize(512);
+            assertThat(saved.targetRuleSlug()).hasSize(255);
+            assertThat(saved.lessonMarkdownPath()).hasSize(512);
+            assertThat(saved.ruleOutcome()).isEqualTo(RuleOutcome.NO_RULE);
+            verify(existingMock).persist();
+        }
+    }
+
+    @Test
+    @DisplayName("Given absent LessonRetrospectiveEntity and valid MetricLog - when saved - then constructs new entities, persists, and maps to domain")
+    void givenNewEntities_whenSaved_thenConstructsPersistsAndMaps() {
+        TaskRunEntity taskRun = new TaskRunEntity();
+        taskRun.id = 77L;
+
+        try (
+            MockedStatic<TaskRunEntity> taskRunMock = mockStatic(TaskRunEntity.class);
+            MockedStatic<LessonRetrospectiveEntity> retroMock = mockStatic(LessonRetrospectiveEntity.class);
+            MockedConstruction<LessonRetrospectiveEntity> retroCtor = mockConstruction(LessonRetrospectiveEntity.class);
+            MockedConstruction<MetricLogEntity> metricCtor = mockConstruction(MetricLogEntity.class)
+        ) {
+            taskRunMock.when(() -> TaskRunEntity.findByTaskRunId(77L)).thenReturn(taskRun);
+            retroMock.when(() -> LessonRetrospectiveEntity.findByProjectAndTask("proj-new", "TASK-NEW"))
+                .thenReturn(null);
+
+            LessonRetrospective savedRetro = service.saveRetrospective(
+                LessonRetrospectiveMother.proposed("TASK-NEW").toBuilder()
+                    .projectId("proj-new")
+                    .taskRunId(77L)
+                    .build()
             );
-            assertThat(updated.id()).isEqualTo(9L);
+            MetricLog savedMetric = service.saveMetricLog(MetricLogMother.retrospective(77L));
 
-            MetricLog savedMetric = spiedService.saveMetricLog(MetricLog.builder()
-                .taskRunId(42L)
-                .phaseName("RETROSPECTIVE_POSTMORTEM")
-                .cognitivePhase(CognitivePhase.RETROSPECTIVE)
-                .modelName("architect-gate")
-                .promptTokens(250)
-                .completionTokens(75)
-                .costUsd(new BigDecimal("0.001"))
-                .cacheHit(false)
-                .retrievedAdrs("ADR-017")
-                .createdAt(Instant.parse("2026-12-15T10:00:00Z"))
-                .build());
-            assertThat(savedMetric.cognitivePhase()).isEqualTo(CognitivePhase.RETROSPECTIVE);
+            assertThat(savedRetro.taskRunId()).isEqualTo(77L);
+            assertThat(savedRetro.projectId()).isEqualTo("proj-new");
+            verify(retroCtor.constructed().getFirst()).persist();
+
+            assertThat(savedMetric.taskRunId()).isEqualTo(77L);
+            assertThat(savedMetric.phaseName()).isEqualTo("RETROSPECTIVE_POSTMORTEM");
+            assertThat(savedMetric.modelName()).isEqualTo("architect-gate");
+            verify(metricCtor.constructed().getFirst()).persist();
         }
     }
 }

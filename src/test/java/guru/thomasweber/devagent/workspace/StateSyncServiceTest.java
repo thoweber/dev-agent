@@ -1,6 +1,5 @@
 package guru.thomasweber.devagent.workspace;
 
-import guru.thomasweber.devagent.cognitive.MarkdownParserService;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.StepAudit;
 import guru.thomasweber.devagent.model.TaskRun;

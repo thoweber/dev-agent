@@ -74,6 +74,5 @@ class CognitiveContextLoaderTest {
         assertThat(ctx.rulesContext()).isEmpty();
         assertThat(ctx.formattedAdrs()).isEmpty();
         assertThat(ctx.frameworkGuidance()).isEmpty();
-        assertThat(new CognitiveContextLoader()).isNotNull();
     }
 }

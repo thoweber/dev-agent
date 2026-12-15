@@ -3,20 +3,27 @@ package guru.thomasweber.devagent.cli;
 import guru.thomasweber.devagent.cognitive.CognitiveContextLoader;
 import guru.thomasweber.devagent.cognitive.FullStackPlannerAiService;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.DiagnosticEvent;
 import guru.thomasweber.devagent.model.ImplementationPlan;
+import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.testutil.ImplementationPlanMother;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import guru.thomasweber.devagent.workspace.UiEventPublisher;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import picocli.CommandLine;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -24,6 +31,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -31,6 +39,15 @@ class PlanCommandTest {
 
     @TempDir
     Path tempDir;
+
+    private static CognitiveContextLoader.CognitiveContext sampleContext() {
+        return CognitiveContextLoader.CognitiveContext.builder()
+            .rulesContext("Use AssertJ")
+            .adrs(List.of())
+            .formattedAdrs("- [ADR-001]")
+            .frameworkGuidance("Quarkus")
+            .build();
+    }
 
     @Test
     @DisplayName("Given plan command - when executed with valid story description - then outputs generating phased plan message")
@@ -130,25 +147,16 @@ class PlanCommandTest {
     }
 
     @Test
-    @DisplayName("Given wired FullStackPlannerAiService - when plan executed - then invokes planner with dynamic context and prints phases")
-    void testWiredPlannerExecution() {
+    @DisplayName("Given wired FullStackPlannerAiService - when plan executed with --yes - then renders phases and target files")
+    void givenWiredPlanner_whenExecutedWithYes_thenPrintsPhasesAndFiles() {
         FullStackPlannerAiService planner = mock(FullStackPlannerAiService.class);
         CognitiveContextLoader contextLoader = mock(CognitiveContextLoader.class);
-        when(contextLoader.load(any(), any(), eq("Add health endpoint"), any()))
-            .thenReturn(CognitiveContextLoader.CognitiveContext.builder()
-                .rulesContext("Use AssertJ")
-                .adrs(List.of())
-                .formattedAdrs("- [ADR-001]")
-                .frameworkGuidance("Quarkus")
-                .build());
-        ImplementationPlan plan = ImplementationPlanMother.simple();
-        when(planner.draftPlan("Add health endpoint", "Use AssertJ", "- [ADR-001]", "Quarkus")).thenReturn(plan);
+        when(contextLoader.load(any(), any(), eq("Add health endpoint"), any())).thenReturn(sampleContext());
+        when(planner.draftPlan("Add health endpoint", "Use AssertJ", "- [ADR-001]", "Quarkus"))
+            .thenReturn(ImplementationPlanMother.simple());
 
         PlanCommand command = new PlanCommand(
-            planner,
-            contextLoader,
-            new DevAgentConfigLoader(),
-            new UiEventPublisher(null, new SecretRedactionFilter())
+            planner, contextLoader, new DevAgentConfigLoader(), new UiEventPublisher(null, new SecretRedactionFilter())
         );
         CommandLine cmd = new CommandLine(command);
         StringWriter sw = new StringWriter();
@@ -161,45 +169,124 @@ class PlanCommandTest {
             .contains("Implement health check endpoint")
             .contains("1. Write failing QuarkusTest")
             .contains("HealthResource.java");
-        verify(planner).draftPlan(anyString(), anyString(), anyString(), anyString());
+        verify(planner).draftPlan("Add health endpoint", "Use AssertJ", "- [ADR-001]", "Quarkus");
+    }
 
+    @Test
+    @DisplayName("Given planner returning null or missing contextLoader - when plan executed - then exits cleanly")
+    void givenNullPlanOrMissingContextLoader_whenExecuted_thenExitsCleanly() {
+        FullStackPlannerAiService planner = mock(FullStackPlannerAiService.class);
+        CognitiveContextLoader contextLoader = mock(CognitiveContextLoader.class);
+        when(contextLoader.load(any(), any(), eq("Empty plan"), any())).thenReturn(sampleContext());
         when(planner.draftPlan("Empty plan", "Use AssertJ", "- [ADR-001]", "Quarkus")).thenReturn(null);
-        when(contextLoader.load(any(), any(), eq("Empty plan"), any()))
-            .thenReturn(CognitiveContextLoader.CognitiveContext.builder()
-                .rulesContext("Use AssertJ")
-                .adrs(List.of())
-                .formattedAdrs("- [ADR-001]")
-                .frameworkGuidance("Quarkus")
-                .build());
+
+        PlanCommand command = new PlanCommand(planner, contextLoader, new DevAgentConfigLoader(), null);
+        CommandLine cmd = new CommandLine(command);
+        cmd.setOut(new PrintWriter(new StringWriter()));
         assertThat(cmd.execute("--dir=" + tempDir, "Empty plan")).isZero();
 
-        // Missing contextLoader short-circuits even when planner is non-null
         PlanCommand partialWired = new PlanCommand(planner, null, null, null);
-        assertThat(new CommandLine(partialWired).execute("--dir=" + tempDir, "Partial")).isZero();
+        CommandLine partialCmd = new CommandLine(partialWired);
+        partialCmd.setOut(new PrintWriter(new StringWriter()));
+        assertThat(partialCmd.execute("--dir=" + tempDir, "Partial")).isZero();
+    }
 
-        // Minimal plan without targetFiles/verificationSteps and non-interactive (console=null, in=null)
-        ImplementationPlan minimal = ImplementationPlan.builder().summary("Minimal").phases(List.of("Step 1")).build();
-        when(planner.draftPlan("Add health endpoint", "Use AssertJ", "- [ADR-001]", "Quarkus")).thenReturn(minimal);
-        PlanCommand nonInteractive = new PlanCommand(planner, contextLoader, null, null);
-        StringWriter nonInteractiveOut = new StringWriter();
-        CommandLine nonInteractiveCmd = new CommandLine(nonInteractive);
-        nonInteractiveCmd.setOut(new PrintWriter(nonInteractiveOut));
-        assertThat(nonInteractiveCmd.execute("--dir=" + tempDir, "Add health endpoint")).isZero();
-        assertThat(nonInteractiveOut.toString()).doesNotContain("Target files:");
+    @Test
+    @DisplayName("Given minimal plan without targetFiles or verificationSteps - when executed non-interactively - then omits empty sections")
+    void givenMinimalPlan_whenExecutedNonInteractively_thenOmitsOptionalSections() {
+        FullStackPlannerAiService planner = mock(FullStackPlannerAiService.class);
+        CognitiveContextLoader contextLoader = mock(CognitiveContextLoader.class);
+        when(contextLoader.load(any(), any(), eq("Minimal story"), any())).thenReturn(sampleContext());
+        when(planner.draftPlan("Minimal story", "Use AssertJ", "- [ADR-001]", "Quarkus"))
+            .thenReturn(ImplementationPlan.builder().summary("Minimal").phases(List.of("Step 1")).build());
 
-        // Interactive accept ("y", "YES") vs decline ("n", EOF)
-        for (String reply : List.of("y\n", "YES\n", "n\n", "")) {
-            PlanCommand interactive = new PlanCommand(planner, contextLoader, null, null);
-            interactive.setIn(new BufferedReader(new StringReader(reply)));
-            StringWriter out = new StringWriter();
-            CommandLine interactiveCmd = new CommandLine(interactive);
-            interactiveCmd.setOut(new PrintWriter(out));
-            assertThat(interactiveCmd.execute("--dir=" + tempDir, "Add health endpoint")).isZero();
-            if ("n\n".equals(reply) || reply.isEmpty()) {
-                assertThat(out.toString()).contains("[dev-agent] Plan not accepted.");
-            } else {
-                assertThat(out.toString()).doesNotContain("[dev-agent] Plan not accepted.");
-            }
+        PlanCommand command = new PlanCommand(planner, contextLoader, null, null);
+        StringWriter out = new StringWriter();
+        CommandLine cmd = new CommandLine(command);
+        cmd.setOut(new PrintWriter(out));
+
+        assertThat(cmd.execute("--dir=" + tempDir, "Minimal story")).isZero();
+        assertThat(out.toString()).contains("Minimal").doesNotContain("Target files:");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"y,true", "YES,true", "n,false", "'',false"})
+    @DisplayName("Given interactive stdin reply - when plan confirmation runs - then accepts or declines accordingly")
+    void givenInteractiveReply_whenPlanExecuted_thenHandlesConfirmation(String reply, boolean expectedAccepted) {
+        FullStackPlannerAiService planner = mock(FullStackPlannerAiService.class);
+        CognitiveContextLoader contextLoader = mock(CognitiveContextLoader.class);
+        when(contextLoader.load(any(), any(), eq("Interactive story"), any())).thenReturn(sampleContext());
+        when(planner.draftPlan("Interactive story", "Use AssertJ", "- [ADR-001]", "Quarkus"))
+            .thenReturn(ImplementationPlanMother.simple());
+
+        PlanCommand command = new PlanCommand(planner, contextLoader, null, null);
+        String inputText = reply.isEmpty() ? "" : reply + "\n";
+        command.setIn(new BufferedReader(new StringReader(inputText)));
+        StringWriter out = new StringWriter();
+        CommandLine cmd = new CommandLine(command);
+        cmd.setOut(new PrintWriter(out));
+
+        assertThat(cmd.execute("--dir=" + tempDir, "Interactive story")).isZero();
+        if (expectedAccepted) {
+            assertThat(out.toString()).doesNotContain("[dev-agent] Plan not accepted.");
+        } else {
+            assertThat(out.toString()).contains("[dev-agent] Plan not accepted.");
         }
+    }
+
+    @Test
+    @DisplayName("Given --offline flag with local/default provider - when plan executed - then emits offline policy diagnostic and drafts plan")
+    void givenOfflineFlagWithLocalProvider_whenExecuted_thenEnforcesOfflinePolicy() {
+        FullStackPlannerAiService planner = mock(FullStackPlannerAiService.class);
+        CognitiveContextLoader contextLoader = mock(CognitiveContextLoader.class);
+        when(contextLoader.load(any(), any(), eq("Offline plan"), any())).thenReturn(sampleContext());
+        when(planner.draftPlan(anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(ImplementationPlanMother.simple());
+
+        UiEventPublisher publisher = new UiEventPublisher(null, new SecretRedactionFilter());
+        List<UiEvent> events = new ArrayList<>();
+        publisher.registerSink(events::add);
+
+        PlanCommand command = new PlanCommand(planner, contextLoader, new DevAgentConfigLoader(), publisher);
+        StringWriter out = new StringWriter();
+        CommandLine cmd = new CommandLine(command);
+        cmd.setOut(new PrintWriter(out));
+
+        int exitCode = cmd.execute("--dir=" + tempDir, "--offline", "--yes", "Offline plan");
+
+        assertThat(exitCode).isZero();
+        assertThat(out.toString()).contains("Offline mode enabled (--offline)");
+        assertThat(events)
+            .filteredOn(DiagnosticEvent.class::isInstance)
+            .map(DiagnosticEvent.class::cast)
+            .anyMatch(e -> e.message().contains("Offline mode enabled (--offline)"));
+    }
+
+    @Test
+    @DisplayName("Given --offline flag with remote planner provider in dev-agent.yaml - when plan executed - then rejects remote provider without calling planner")
+    void givenOfflineFlagWithRemoteProvider_whenExecuted_thenRefusesRemotePlanner() throws IOException {
+        Files.createDirectories(tempDir.resolve(".agents"));
+        Files.writeString(tempDir.resolve(".agents/dev-agent.yaml"), """
+            agent:
+              models:
+                planner:
+                  provider: "openai"
+            """);
+        FullStackPlannerAiService planner = mock(FullStackPlannerAiService.class);
+        CognitiveContextLoader contextLoader = mock(CognitiveContextLoader.class);
+
+        PlanCommand command = new PlanCommand(
+            planner, contextLoader, new DevAgentConfigLoader(), new UiEventPublisher(null, new SecretRedactionFilter())
+        );
+        StringWriter err = new StringWriter();
+        CommandLine cmd = new CommandLine(command);
+        cmd.setOut(new PrintWriter(new StringWriter()));
+        cmd.setErr(new PrintWriter(err));
+
+        int exitCode = cmd.execute("--dir=" + tempDir, "--offline", "Blocked remote plan");
+
+        assertThat(exitCode).isEqualTo(1);
+        assertThat(err.toString()).contains("Offline mode (--offline) forbids remote planner provider 'openai'");
+        verify(planner, never()).draftPlan(anyString(), anyString(), anyString(), anyString());
     }
 }

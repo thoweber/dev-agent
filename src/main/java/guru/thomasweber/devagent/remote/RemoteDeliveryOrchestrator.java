@@ -245,7 +245,11 @@ public class RemoteDeliveryOrchestrator {
             }
         }
 
-        int totalRemoteTurns = totalCiTurns + totalSonarFixes + (triageResult.pushedCommit() ? 1 : 0);
+        int triageTurn = 0;
+        if (triageResult.pushedCommit()) {
+            triageTurn = 1;
+        }
+        int totalRemoteTurns = totalCiTurns + totalSonarFixes + triageTurn;
         List<String> triggerSources = buildTriggerSources(totalCiTurns, totalSonarFixes, triageResult);
         String summary = buildSuccessSummary(
             effectivePr, totalCiTurns, totalSonarFixes, triageResult.resolvedThreads(), triageResult.deferredHumanThreads(), triageResult.humanInterventionRequired()
@@ -325,7 +329,11 @@ public class RemoteDeliveryOrchestrator {
         String finalCommitSha,
         String summary
     ) {
-        int remoteTurns = ciTurns + sonarFixes + (resolvedThreads > 0 || deferredThreads > 0 ? 1 : 0);
+        int triageTurn = 0;
+        if (resolvedThreads > 0 || deferredThreads > 0) {
+            triageTurn = 1;
+        }
+        int remoteTurns = ciTurns + sonarFixes + triageTurn;
         return RemoteDeliveryOutcome.builder()
             .executed(true)
             .skipped(false)

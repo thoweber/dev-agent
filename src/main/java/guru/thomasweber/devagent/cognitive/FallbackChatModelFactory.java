@@ -41,17 +41,21 @@ final class FallbackChatModelFactory {
         Function<ChatRequest, String> normalResponseFn
     ) {
         if (nonNull(chatModelInstance) && chatModelInstance.isResolvable()) {
-            return chatModelInstance.get();
+            return LlmTelemetryRecorder.wrap(chatModelInstance.get());
         }
         LaunchMode effectiveMode = Objects.requireNonNullElseGet(launchMode, LaunchMode::current);
-        Function<ChatRequest, String> selector = effectiveMode == LaunchMode.TEST ? testResponseFn : normalResponseFn;
-        return new ChatModel() {
+        Function<ChatRequest, String> selector = normalResponseFn;
+        if (effectiveMode == LaunchMode.TEST) {
+            selector = testResponseFn;
+        }
+        Function<ChatRequest, String> activeSelector = selector;
+        return LlmTelemetryRecorder.wrap(new ChatModel() {
             @Override
             public ChatResponse doChat(ChatRequest request) {
                 return ChatResponse.builder()
-                    .aiMessage(AiMessage.from(selector.apply(request)))
+                    .aiMessage(AiMessage.from(activeSelector.apply(request)))
                     .build();
             }
-        };
+        });
     }
 }

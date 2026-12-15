@@ -127,6 +127,10 @@ class RemoteDeliveryOrchestratorTest {
         assertThat(outcome.ciRemediationTurns()).isEqualTo(1);
         assertThat(outcome.sonarFixesApplied()).isEqualTo(1);
         assertThat(outcome.resolvedThreads()).isEqualTo(2);
+        assertThat(outcome.initialPrSha()).isEqualTo("sha-1");
+        assertThat(outcome.finalCommitSha()).isEqualTo("sha-2");
+        assertThat(outcome.remoteRemediationTurns()).isEqualTo(2);
+        assertThat(outcome.triggerSources()).containsExactlyInAnyOrder("REMOTE_CI", "SONAR", "CODERABBIT");
         assertThat(outcome.summaryMessage()).contains("awaiting human review and merge");
 
         InOrder order = inOrder(prService, ciService, sonarService, crService);
@@ -171,6 +175,9 @@ class RemoteDeliveryOrchestratorTest {
         assertThat(outcome.deliverySucceeded()).isTrue();
         assertThat(outcome.promotedReady()).isFalse();
         assertThat(outcome.humanInterventionRequired()).isTrue();
+        assertThat(outcome.initialPrSha()).isEqualTo("sha-1");
+        assertThat(outcome.finalCommitSha()).isEqualTo("sha-1");
+        assertThat(outcome.triggerSources()).containsExactlyInAnyOrder("CODERABBIT", "HUMAN_OVERRIDE");
         assertThat(outcome.summaryMessage()).contains("held in Draft awaiting human intervention");
         verify(prService, never()).promoteToReadyForReview(any(), any(), any());
     }
@@ -230,6 +237,10 @@ class RemoteDeliveryOrchestratorTest {
 
         assertThat(outcome.deliverySucceeded()).isFalse();
         assertThat(outcome.promotedReady()).isFalse();
+        assertThat(outcome.initialPrSha()).isEqualTo("sha-1");
+        assertThat(outcome.finalCommitSha()).isEqualTo("sha-1");
+        assertThat(outcome.remoteRemediationTurns()).isEqualTo(3);
+        assertThat(outcome.triggerSources()).containsExactly("REMOTE_CI");
         assertThat(outcome.summaryMessage()).contains("CI failed");
         verifyNoInteractions(sonarService, crService);
     }
@@ -316,6 +327,47 @@ class RemoteDeliveryOrchestratorTest {
         RemoteDeliveryOutcome fullPass = orchestrator.deliver(createRequest(false, sonarEnabledYaml));
         assertThat(fullPass.deliverySucceeded()).isTrue();
         assertThat(fullPass.promotedReady()).isTrue();
+        assertThat(fullPass.initialPrSha()).isEqualTo("sha-1");
+        assertThat(fullPass.finalCommitSha()).isEqualTo("sha-3");
+        assertThat(fullPass.remoteRemediationTurns()).isEqualTo(2);
+        assertThat(fullPass.triggerSources()).containsExactlyInAnyOrder("SONAR", "CODERABBIT");
+    }
+
+    @Test
+    @DisplayName("Given null request config - when deliver runs - then loads workspace config via DevAgentConfigLoader")
+    void givenNullRequestConfig_whenDeliverRuns_thenLoadsWorkspaceConfig() {
+        GitWorktreeService worktreeService = mockGitPreconditions();
+        GitHubRemoteResolver remoteResolver = mockResolverPreconditions();
+        DraftPullRequestService prService = mock(DraftPullRequestService.class);
+        PullRequestRef draftPr = PullRequestRefMother.draft(95L);
+        when(prService.ensureDraftPullRequest(any(), any(), any(), any(), any(), any())).thenReturn(draftPr);
+        when(prService.promoteToReadyForReview(any(), any(), eq(draftPr))).thenReturn(true);
+        RemoteCiHealingService ciService = mock(RemoteCiHealingService.class);
+        when(ciService.pollAndHeal(any())).thenReturn(
+            RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha("sha-1").build()
+        );
+        SonarCloudRemediationService sonarService = mock(SonarCloudRemediationService.class);
+        when(sonarService.remediateIfNeeded(any())).thenReturn(
+            SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).headSha("sha-1").build()
+        );
+        CodeRabbitTriageService crService = mock(CodeRabbitTriageService.class);
+        when(crService.triageReviews(any())).thenReturn(
+            CodeRabbitTriageService.CodeRabbitTriageResult.builder().headSha("sha-1").build()
+        );
+
+        RemoteDeliveryOrchestrator orchestrator = createOrchestrator(
+            worktreeService, remoteResolver, prService, ciService, sonarService, crService
+        );
+        RemoteDeliveryOrchestrator.DeliveryRequest requestWithNullConfig = createRequest(false, "")
+            .toBuilder()
+            .config(null)
+            .build();
+
+        RemoteDeliveryOutcome outcome = orchestrator.deliver(requestWithNullConfig);
+
+        assertThat(outcome.deliverySucceeded()).isTrue();
+        assertThat(outcome.initialPrSha()).isEqualTo("sha-1");
+        assertThat(outcome.finalCommitSha()).isEqualTo("sha-1");
     }
 
     @Test

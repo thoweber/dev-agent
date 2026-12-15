@@ -1,17 +1,12 @@
 package guru.thomasweber.devagent.workspace;
 
-import guru.thomasweber.devagent.cognitive.CognitiveTddPipeline;
-import guru.thomasweber.devagent.cognitive.RetrospectiveDistillationService;
 import guru.thomasweber.devagent.config.DevAgentConfig;
-import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
-import guru.thomasweber.devagent.model.CognitiveExecutionResult;
-import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
+import guru.thomasweber.devagent.model.ImplementationPlan;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
 import guru.thomasweber.devagent.model.WorktreeState;
-import guru.thomasweber.devagent.remote.RemoteDeliveryOrchestrator;
 import guru.thomasweber.devagent.spi.build.SanitizedLog;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -21,12 +16,10 @@ import lombok.Builder;
 import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
@@ -44,11 +37,7 @@ public class WorktreeTaskExecutor {
     private final DesktopAlertService alertService;
     private final TaskPersistenceService persistenceService;
     private final GitWorktreeService worktreeService;
-    private final RemoteDeliveryOrchestrator remoteDeliveryOrchestrator;
-    private final CognitiveTddPipeline cognitivePipeline;
-    private final RetrospectiveLearningCoordinator retrospectiveCoordinator;
-    private final DevAgentConfigLoader configLoader = new DevAgentConfigLoader();
-    private final SecretRedactionFilter secretFilter = new SecretRedactionFilter();
+    private final SecretRedactionFilter secretFilter;
 
     @Inject
     public WorktreeTaskExecutor(
@@ -58,9 +47,7 @@ public class WorktreeTaskExecutor {
         DesktopAlertService alertService,
         TaskPersistenceService persistenceService,
         GitWorktreeService worktreeService,
-        RemoteDeliveryOrchestrator remoteDeliveryOrchestrator,
-        CognitiveTddPipeline cognitivePipeline,
-        RetrospectiveLearningCoordinator retrospectiveCoordinator
+        SecretRedactionFilter secretFilter
     ) {
         this.socketService = socketService;
         this.stateSyncService = stateSyncService;
@@ -68,31 +55,7 @@ public class WorktreeTaskExecutor {
         this.alertService = alertService;
         this.persistenceService = persistenceService;
         this.worktreeService = worktreeService;
-        this.remoteDeliveryOrchestrator = remoteDeliveryOrchestrator;
-        this.cognitivePipeline = cognitivePipeline;
-        this.retrospectiveCoordinator = retrospectiveCoordinator;
-    }
-
-    public WorktreeTaskExecutor(
-        StateSocketService socketService,
-        StateSyncService stateSyncService,
-        BackendBuildService buildService,
-        DesktopAlertService alertService,
-        TaskPersistenceService persistenceService,
-        GitWorktreeService worktreeService,
-        RemoteDeliveryOrchestrator remoteDeliveryOrchestrator
-    ) {
-        this(
-            socketService,
-            stateSyncService,
-            buildService,
-            alertService,
-            persistenceService,
-            worktreeService,
-            remoteDeliveryOrchestrator,
-            null,
-            null
-        );
+        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
     }
 
     public WorktreeTaskExecutor(
@@ -110,9 +73,7 @@ public class WorktreeTaskExecutor {
             alertService,
             persistenceService,
             worktreeService,
-            null,
-            null,
-            null
+            new SecretRedactionFilter()
         );
     }
 
@@ -124,9 +85,7 @@ public class WorktreeTaskExecutor {
             new DesktopAlertService(),
             new TaskPersistenceService(),
             new GitWorktreeService(),
-            null,
-            null,
-            null
+            new SecretRedactionFilter()
         );
     }
 
@@ -137,11 +96,13 @@ public class WorktreeTaskExecutor {
         Path executionRoot,
         WorktreeState initialState,
         WorktreeAllocation allocation,
+        String baseCommit,
         String instruction,
         TargetDir targetDir,
         boolean autoPruneOnComplete,
         boolean autoApprove,
         boolean offline,
+        Predicate<ImplementationPlan> planApprovalHandler,
         DevAgentConfig config,
         PrintWriter out,
         PrintWriter err
@@ -149,20 +110,25 @@ public class WorktreeTaskExecutor {
     }
 
     public WorktreeState executeInWorktree(ExecutionRequest request) {
+        TargetDir effectiveTarget = Objects.requireNonNullElse(request.targetDir(), TargetDir.DEFAULT);
+        return executeWithLifecycle(
+            request,
+            () -> verifyWorkspaceBuild(request.repoRoot(), request.executionRoot(), request.initialState(), effectiveTarget)
+        );
+    }
+
+    public WorktreeState executeWithLifecycle(ExecutionRequest request, Supplier<WorktreeState> stageRunner) {
         Path repoRoot = request.repoRoot();
         Path executionRoot = request.executionRoot();
         WorktreeState initialState = request.initialState();
         WorktreeAllocation allocation = request.allocation();
         String instruction = request.instruction();
-        TargetDir effectiveTarget = Objects.requireNonNullElse(request.targetDir(), TargetDir.DEFAULT);
         boolean autoPruneOnComplete = request.autoPruneOnComplete();
         PrintWriter err = request.err();
+
         WorktreeState terminalState;
         try {
-            terminalState = WorktreeExecutionContext.runInWorktree(
-                executionRoot,
-                () -> executeAndDeliver(request, repoRoot, executionRoot, initialState, effectiveTarget)
-            );
+            terminalState = WorktreeExecutionContext.runInWorktree(executionRoot, stageRunner::get);
         } catch (Exception e) {
             String redactedError = secretFilter.sanitize(Objects.toString(e.getMessage(), e.getClass().getSimpleName())).value();
             if (nonNull(err)) {
@@ -186,6 +152,10 @@ public class WorktreeTaskExecutor {
             worktreeService.removeWorktree(repoRoot, terminalState.taskId(), false, terminalState.branch());
         }
         return terminalState;
+    }
+
+    public void writeHeartbeat(Path repoRoot, WorktreeState state) {
+        socketService.writeHeartbeat(repoRoot, state);
     }
 
     public TaskRun persistTaskRun(WorktreeState state, WorktreeAllocation allocation, String instruction) {
@@ -215,7 +185,7 @@ public class WorktreeTaskExecutor {
         }
     }
 
-    private WorktreeState verifyWorkspaceBuild(
+    public WorktreeState verifyWorkspaceBuild(
         Path repoRoot,
         Path executionRoot,
         WorktreeState runningState,
@@ -249,167 +219,46 @@ public class WorktreeTaskExecutor {
             .build();
     }
 
-    private WorktreeState executeAndDeliver(
-        ExecutionRequest request,
-        Path repoRoot,
-        Path executionRoot,
-        WorktreeState initialState,
-        TargetDir targetDir
-    ) {
-        DevAgentConfig effectiveConfig = Objects.requireNonNullElseGet(
-            request.config(), () -> configLoader.loadForWorkspace(repoRoot)
-        );
-        String baseCommit = nonNull(request.allocation()) ? request.allocation().baseCommit() : null;
-        CognitiveExecutionResult cognitiveResult = null;
-        if (nonNull(cognitivePipeline)) {
-            WorktreeState codingState = initialState.toBuilder()
-                .status(TaskStatus.GREEN_PATCH)
-                .phase(TaskStatus.GREEN_PATCH.name())
-                .updatedAt(Instant.now())
-                .lastMessage("Running cognitive planning and inner TDD loop")
-                .build();
-            socketService.writeHeartbeat(repoRoot, codingState);
-            cognitiveResult = cognitivePipeline.execute(
-                CognitiveTddPipeline.PipelineRequest.builder()
-                    .repoRoot(repoRoot)
-                    .worktreePath(executionRoot)
-                    .state(codingState)
-                    .instruction(request.instruction())
-                    .baseCommit(baseCommit)
-                    .targetDir(targetDir.value())
-                    .autoApprove(request.autoApprove())
-                    .offline(request.offline())
-                    .config(effectiveConfig)
-                    .build()
-            );
-            if (nonNull(cognitiveResult) && nonNull(cognitiveResult.approvedPlanJson())) {
-                persistTaskRun(codingState, request.allocation(), request.instruction(), cognitiveResult.approvedPlanJson());
-            }
-            if (nonNull(cognitiveResult) && !cognitiveResult.succeeded()) {
-                return codingState.toBuilder()
-                    .status(TaskStatus.FAILED)
-                    .phase(TaskStatus.FAILED.name())
-                    .updatedAt(Instant.now())
-                    .lastMessage(Objects.requireNonNullElse(cognitiveResult.summaryMessage(), "Cognitive TDD execution failed"))
-                    .build();
-            }
-        }
-
-        WorktreeState buildOutcome = verifyWorkspaceBuild(repoRoot, executionRoot, initialState, targetDir);
-        if (buildOutcome.status() != TaskStatus.COMPLETED) {
-            return buildOutcome;
-        }
-
-        RemoteDeliveryOutcome deliveryOutcome = null;
-        WorktreeState terminalOutcome = buildOutcome;
-        if (nonNull(remoteDeliveryOrchestrator) && !request.offline()) {
-            deliveryOutcome = remoteDeliveryOrchestrator.deliver(
-                RemoteDeliveryOrchestrator.DeliveryRequest.builder()
-                    .repoRoot(repoRoot)
-                    .worktreePath(executionRoot)
-                    .state(buildOutcome)
-                    .instruction(request.instruction())
-                    .baseCommit(baseCommit)
-                    .targetDir(targetDir.value())
-                    .offline(request.offline())
-                    .config(effectiveConfig)
-                    .build()
-            );
-            if (nonNull(deliveryOutcome) && !deliveryOutcome.skipped()) {
-                if (nonNull(request.out()) && nonNull(deliveryOutcome.summaryMessage())) {
-                    request.out().println("[dev-agent] " + deliveryOutcome.summaryMessage());
+    public String resolveBaseCommit(String projectId, String taskId, Path executionRoot) {
+        if (nonNull(persistenceService) && nonNull(projectId) && nonNull(taskId)) {
+            try {
+                Optional<String> persisted = persistenceService.findByProjectAndTask(projectId, taskId)
+                    .map(TaskRun::baseCommit)
+                    .filter(sha -> nonNull(sha) && !sha.isBlank());
+                if (persisted.isPresent()) {
+                    return persisted.get();
                 }
-                if (deliveryOutcome.executed() && !deliveryOutcome.deliverySucceeded()) {
-                    terminalOutcome = buildOutcome.toBuilder()
-                        .status(TaskStatus.FAILED)
-                        .phase(TaskStatus.FAILED.name())
-                        .updatedAt(Instant.now())
-                        .lastMessage(deliveryOutcome.summaryMessage())
-                        .build();
-                } else {
-                    terminalOutcome = buildOutcome.toBuilder()
-                        .status(TaskStatus.COMPLETED)
-                        .phase(TaskStatus.COMPLETED.name())
-                        .updatedAt(Instant.now())
-                        .lastMessage(Objects.requireNonNullElse(deliveryOutcome.summaryMessage(), buildOutcome.lastMessage()))
-                        .build();
-                }
+            } catch (RuntimeException _) {
+                // Fall back to Git worktree inspection when persistence is unavailable
             }
         }
-
-        runRetrospectiveIfConfigured(
-            request, repoRoot, executionRoot, terminalOutcome, effectiveConfig, cognitiveResult, deliveryOutcome
-        );
-        return terminalOutcome;
+        if (nonNull(worktreeService) && nonNull(executionRoot) && worktreeService.isGitRepository(executionRoot)) {
+            try {
+                String head = worktreeService.resolveCurrentCommit(executionRoot);
+                if (nonNull(head) && !head.isBlank()) {
+                    return head;
+                }
+            } catch (RuntimeException _) {
+                // Ignore if HEAD cannot be resolved
+            }
+        }
+        return null;
     }
 
-    private void runRetrospectiveIfConfigured(
-        ExecutionRequest request,
-        Path repoRoot,
-        Path executionRoot,
-        WorktreeState terminalOutcome,
-        DevAgentConfig config,
-        CognitiveExecutionResult cognitiveResult,
-        RemoteDeliveryOutcome deliveryOutcome
-    ) {
-        if (isNull(retrospectiveCoordinator) || isNull(cognitiveResult)) {
+    public String resolveEffectiveBaseCommit(ExecutionRequest request, WorktreeState initialState, Path executionRoot) {
+        if (nonNull(request.baseCommit()) && !request.baseCommit().isBlank()) {
+            return request.baseCommit();
+        }
+        if (nonNull(request.allocation()) && nonNull(request.allocation().baseCommit()) && !request.allocation().baseCommit().isBlank()) {
+            return request.allocation().baseCommit();
+        }
+        return resolveBaseCommit(initialState.projectId(), initialState.taskId(), executionRoot);
+    }
+
+    public void commitPendingLocalChangesSafely(Path executionRoot, String taskId) {
+        if (isNull(worktreeService)) {
             return;
         }
-        String approvedPlan = cognitiveResult.approvedPlanJson();
-        TaskRun savedRun = persistTaskRun(terminalOutcome, request.allocation(), request.instruction(), approvedPlan);
-        Long taskRunId = nonNull(savedRun) ? savedRun.id() : null;
-
-        if (nonNull(worktreeService) && (isNull(deliveryOutcome) || deliveryOutcome.skipped())) {
-            commitPendingLocalChangesSafely(executionRoot, terminalOutcome.taskId());
-        }
-
-        String firstCandidateSha = cognitiveResult.firstCandidateSha();
-        String initialPrSha = nonNull(deliveryOutcome) && nonNull(deliveryOutcome.initialPrSha())
-            ? deliveryOutcome.initialPrSha()
-            : firstCandidateSha;
-        String finalCommitSha = nonNull(deliveryOutcome) && nonNull(deliveryOutcome.finalCommitSha())
-            ? deliveryOutcome.finalCommitSha()
-            : resolveCommitSafely(executionRoot, initialPrSha);
-
-        int remoteTurns = nonNull(deliveryOutcome) ? deliveryOutcome.remoteRemediationTurns() : 0;
-        Integer prNumber = nonNull(deliveryOutcome) && nonNull(deliveryOutcome.pullRequest())
-            ? (int) deliveryOutcome.pullRequest().number()
-            : null;
-
-        Set<String> triggers = new LinkedHashSet<>(cognitiveResult.triggerSources());
-        if (nonNull(deliveryOutcome)) {
-            triggers.addAll(deliveryOutcome.triggerSources());
-        }
-        List<String> notes = new ArrayList<>(cognitiveResult.remediationNotes());
-        if (nonNull(deliveryOutcome) && !deliveryOutcome.skipped() && nonNull(deliveryOutcome.summaryMessage())) {
-            notes.add(deliveryOutcome.summaryMessage());
-        }
-
-        try {
-            retrospectiveCoordinator.recordAndDistill(
-                RetrospectiveDistillationService.DistillationRequest.builder()
-                    .repoRoot(repoRoot)
-                    .worktreePath(executionRoot)
-                    .projectId(terminalOutcome.projectId())
-                    .taskRunId(taskRunId)
-                    .taskId(terminalOutcome.taskId())
-                    .prNumber(prNumber)
-                    .firstCandidateSha(firstCandidateSha)
-                    .initialPrSha(initialPrSha)
-                    .finalCommitSha(finalCommitSha)
-                    .internalReviewTurns(cognitiveResult.internalReviewTurns())
-                    .remoteRemediationTurns(remoteTurns)
-                    .triggerSources(List.copyOf(triggers))
-                    .remediationNotes(List.copyOf(notes))
-                    .config(config.learning())
-                    .build()
-            );
-        } catch (RuntimeException _) {
-            // Non-blocking fallback so retrospective I/O errors never mask task completion
-        }
-    }
-
-    private void commitPendingLocalChangesSafely(Path executionRoot, String taskId) {
         try {
             worktreeService.commitChanges(executionRoot, "feat(" + taskId + "): implement verified changes");
         } catch (RuntimeException _) {
@@ -417,7 +266,7 @@ public class WorktreeTaskExecutor {
         }
     }
 
-    private String resolveCommitSafely(Path executionRoot, String fallback) {
+    public String resolveCommitSafely(Path executionRoot, String fallback) {
         if (isNull(worktreeService)) {
             return fallback;
         }

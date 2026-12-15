@@ -497,19 +497,49 @@ class GitWorktreeServiceTest {
     }
 
     @Test
-    @DisplayName("Given createCandidateSnapshot, computeDiffBetween, and listChangedFilesBetween - when invoked - then handle stash, fallback, and ref checks")
-    void givenCandidateSnapshotAndDiffBetween_whenInvoked_thenHandlesAllPaths(@TempDir Path snapRepo) {
+    @DisplayName("Given real Git repo with tracked and untracked files - when createCandidateSnapshot called - then captures both without mutating working tree or index")
+    void givenTrackedAndUntrackedFiles_whenCreateCandidateSnapshot_thenCapturesBothWithoutMutatingStatus(@TempDir Path snapRepo) throws Exception {
+        SubprocessExecutor realExecutor = new SubprocessExecutor();
+        initGitRepo(realExecutor, snapRepo);
+        Files.writeString(snapRepo.resolve("Tracked.java"), "class Tracked { int v = 1; }\n");
+        Files.writeString(snapRepo.resolve(".gitignore"), "ignored.log\n");
+        runGit(realExecutor, snapRepo, "add", "Tracked.java", ".gitignore");
+        runGit(realExecutor, snapRepo, "commit", "-m", "initial");
+        String baseHead = realExecutor.execute(List.of("git", "rev-parse", "HEAD"), snapRepo, Duration.ofSeconds(5)).stdOut().trim();
+
+        // Create both a tracked modification, a new untracked file, and a gitignored file
+        Files.writeString(snapRepo.resolve("Tracked.java"), "class Tracked { int v = 2; }\n");
+        Files.writeString(snapRepo.resolve("NewFeature.java"), "class NewFeature {}\n");
+        Files.writeString(snapRepo.resolve("ignored.log"), "secret ignored\n");
+
+        GitWorktreeService service = new GitWorktreeService(realExecutor, new GitExcludeManager());
+        String snapshotSha = service.createCandidateSnapshot(snapRepo);
+
+        assertThat(snapshotSha).isNotBlank().isNotEqualTo(baseHead);
+        // Working tree and index must remain untouched (NewFeature.java still untracked, Tracked.java still unstaged modified)
+        String porcelain = realExecutor.execute(List.of("git", "status", "--porcelain"), snapRepo, Duration.ofSeconds(5)).stdOut();
+        assertThat(porcelain)
+            .contains(" M Tracked.java")
+            .contains("?? NewFeature.java");
+        assertThat(service.listChangedFilesBetween(snapRepo, baseHead, snapshotSha))
+            .containsExactlyInAnyOrder("Tracked.java", "NewFeature.java")
+            .doesNotContain("ignored.log");
+        assertThat(service.computeDiffBetween(snapRepo, baseHead, snapshotSha))
+            .contains("int v = 2")
+            .contains("class NewFeature {}");
+
+        // Clean working tree returns HEAD
+        runGit(realExecutor, snapRepo, "add", "-A");
+        runGit(realExecutor, snapRepo, "commit", "-m", "commit all");
+        String cleanHead = service.resolveCurrentCommit(snapRepo);
+        assertThat(service.createCandidateSnapshot(snapRepo)).isEqualTo(cleanHead);
+    }
+
+    @Test
+    @DisplayName("Given computeDiffBetween and listChangedFilesBetween - when invoked - then handle refs and subprocess results")
+    void givenComputeDiffBetweenAndListChangedFiles_whenInvoked_thenHandlesAllPaths(@TempDir Path snapRepo) {
         SubprocessExecutor mocked = mock(SubprocessExecutor.class);
         GitWorktreeService service = new GitWorktreeService(mocked, new GitExcludeManager());
-
-        when(mocked.execute(eq(List.of("git", "stash", "create")), eq(snapRepo), any(Duration.class)))
-            .thenReturn(ProcessResultMother.success("stash-sha-1\n"))
-            .thenReturn(ProcessResultMother.success("   "));
-        when(mocked.execute(eq(List.of("git", "rev-parse", "HEAD")), eq(snapRepo), any(Duration.class)))
-            .thenReturn(ProcessResultMother.success("head-sha-2\n"));
-
-        assertThat(service.createCandidateSnapshot(snapRepo)).isEqualTo("stash-sha-1");
-        assertThat(service.createCandidateSnapshot(snapRepo)).isEqualTo("head-sha-2");
 
         when(mocked.execute(eq(List.of("git", "diff", "a..b")), eq(snapRepo), any(Duration.class)))
             .thenReturn(ProcessResultMother.success("+line"))

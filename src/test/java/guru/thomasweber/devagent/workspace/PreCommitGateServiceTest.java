@@ -63,43 +63,71 @@ class PreCommitGateServiceTest {
         verifyNoInteractions(vulnPort);
     }
 
+    private static final String POM_DIFF = """
+        diff --git a/pom.xml b/pom.xml
+        +++ b/pom.xml
+        +<dependency><groupId>org.example</groupId><artifactId>vuln</artifactId><version>1.0.0</version></dependency>
+        """;
+
+    private static final List<DependencyCoordinate> VULN_COORDS = List.of(
+        new DependencyCoordinate("Maven", "org.example:vuln", "1.0.0")
+    );
+
     @Test
-    @DisplayName("Given pom.xml dependency diff with OSV advisory - when online vs offline - then blocks online and skips offline")
-    void givenPomDiffWithVulnerability_whenEvaluated_thenBlocksOnlineAndSkipsOffline() {
-        PreCommitSecretScanner scanner = new PreCommitSecretScanner(new SecretRedactionFilter());
+    @DisplayName("Given pom.xml dependency diff with OSV advisory online - when evaluated - then blocks commit")
+    void givenPomDiffWithVulnerabilityOnline_whenEvaluated_thenBlocks() {
         BackendBuildService buildService = mock(BackendBuildService.class);
         DependencyVulnerabilityPort vulnPort = mock(DependencyVulnerabilityPort.class);
-        UiEventPublisher uiPublisher = new UiEventPublisher(null, new SecretRedactionFilter());
-
-        List<DependencyCoordinate> coords = List.of(new DependencyCoordinate("Maven", "org.example:vuln", "1.0.0"));
-        when(buildService.extractChangedDependencies(eq(worktreeDir), any())).thenReturn(coords);
-        when(vulnPort.auditDependencies(eq(coords), any(), eq(false)))
+        when(buildService.extractChangedDependencies(eq(worktreeDir), any())).thenReturn(VULN_COORDS);
+        when(vulnPort.auditDependencies(eq(VULN_COORDS), any(), eq(false)))
             .thenReturn(List.of(VulnerabilityFinding.builder()
                 .dependencyName("org.example:vuln")
                 .version("1.0.0")
                 .advisoryId("GHSA-1234")
                 .summary("Critical flaw")
                 .build()));
-        when(vulnPort.auditDependencies(eq(coords), any(), eq(true))).thenReturn(List.of());
 
-        PreCommitGateService gate = new PreCommitGateService(scanner, buildService, instanceOf(vulnPort), uiPublisher);
+        PreCommitGateService gate = newGate(buildService, instanceOf(vulnPort));
+        PreCommitGateService.PreCommitGateResult result = gate.evaluate(
+            "TASK-1", worktreeDir, POM_DIFF, configLoader.loadFromYaml(""), false
+        );
+
+        assertThat(result.passed()).isFalse();
+        assertThat(result.vulnerabilityFindings()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("Given pom.xml dependency diff in offline mode - when evaluated - then skips remote OSV check")
+    void givenPomDiffInOfflineMode_whenEvaluated_thenSkipsOsv() {
+        BackendBuildService buildService = mock(BackendBuildService.class);
+        DependencyVulnerabilityPort vulnPort = mock(DependencyVulnerabilityPort.class);
+        when(buildService.extractChangedDependencies(eq(worktreeDir), any())).thenReturn(VULN_COORDS);
+        when(vulnPort.auditDependencies(eq(VULN_COORDS), any(), eq(true))).thenReturn(List.of());
+
+        PreCommitGateService gate = newGate(buildService, instanceOf(vulnPort));
+        PreCommitGateService.PreCommitGateResult result = gate.evaluate(
+            "TASK-1", worktreeDir, POM_DIFF, configLoader.loadFromYaml(""), true
+        );
+
+        assertThat(result.passed()).isTrue();
+    }
+
+    @Test
+    @DisplayName("Given blank or null diff - when evaluated - then passes immediately")
+    void givenBlankOrNullDiff_whenEvaluated_thenPasses() {
+        PreCommitGateService gate = newGate(mock(BackendBuildService.class), instanceOf(mock(DependencyVulnerabilityPort.class)));
         DevAgentConfig config = configLoader.loadFromYaml("");
-        String diff = """
-            diff --git a/pom.xml b/pom.xml
-            +++ b/pom.xml
-            +<dependency><groupId>org.example</groupId><artifactId>vuln</artifactId><version>1.0.0</version></dependency>
-            """;
-
-        PreCommitGateService.PreCommitGateResult onlineResult = gate.evaluate("TASK-1", worktreeDir, diff, config, false);
-        assertThat(onlineResult.passed()).isFalse();
-        assertThat(onlineResult.vulnerabilityFindings()).hasSize(1);
-
-        PreCommitGateService.PreCommitGateResult offlineResult = gate.evaluate("TASK-1", worktreeDir, diff, config, true);
-        assertThat(offlineResult.passed()).isTrue();
 
         assertThat(gate.evaluate("TASK-1", worktreeDir, "   ", config, false).passed()).isTrue();
         assertThat(gate.evaluate("TASK-1", worktreeDir, null, config, false).passed()).isTrue();
+    }
 
+    @Test
+    @DisplayName("Given secret scan and OSV disabled in config - when evaluated - then passes")
+    void givenAllChecksDisabled_whenEvaluated_thenPasses() {
+        BackendBuildService buildService = mock(BackendBuildService.class);
+        DependencyVulnerabilityPort vulnPort = mock(DependencyVulnerabilityPort.class);
+        PreCommitGateService gate = newGate(buildService, instanceOf(vulnPort));
         DevAgentConfig disabledAll = configLoader.loadFromYaml("""
             agent:
               pre-commit:
@@ -108,32 +136,75 @@ class PreCommitGateServiceTest {
                 osv:
                   enabled: false
             """);
-        assertThat(gate.evaluate("TASK-1", worktreeDir, diff, disabledAll, false).passed()).isTrue();
 
-        when(vulnPort.auditDependencies(eq(coords), any(), eq(false))).thenThrow(new IllegalStateException("network down"));
-        assertThat(gate.evaluate("TASK-1", worktreeDir, diff, config, false).passed()).isTrue();
+        assertThat(gate.evaluate("TASK-1", worktreeDir, POM_DIFF, disabledAll, false).passed()).isTrue();
+        verifyNoInteractions(buildService, vulnPort);
+    }
 
+    @Test
+    @DisplayName("Given OSV network failure with default fail-open policy - when evaluated - then passes")
+    void givenOsvNetworkFailureFailOpen_whenEvaluated_thenPasses() {
+        BackendBuildService buildService = mock(BackendBuildService.class);
+        DependencyVulnerabilityPort vulnPort = mock(DependencyVulnerabilityPort.class);
+        when(buildService.extractChangedDependencies(eq(worktreeDir), any())).thenReturn(VULN_COORDS);
+        when(vulnPort.auditDependencies(eq(VULN_COORDS), any(), eq(false)))
+            .thenThrow(new IllegalStateException("network down"));
+
+        PreCommitGateService gate = newGate(buildService, instanceOf(vulnPort));
+        assertThat(gate.evaluate("TASK-1", worktreeDir, POM_DIFF, configLoader.loadFromYaml(""), false).passed()).isTrue();
+    }
+
+    @Test
+    @DisplayName("Given OSV network failure with fail-closed policy - when evaluated - then rethrows exception")
+    void givenOsvNetworkFailureFailClosed_whenEvaluated_thenRethrows() {
+        BackendBuildService buildService = mock(BackendBuildService.class);
+        DependencyVulnerabilityPort vulnPort = mock(DependencyVulnerabilityPort.class);
+        when(buildService.extractChangedDependencies(eq(worktreeDir), any())).thenReturn(VULN_COORDS);
+        when(vulnPort.auditDependencies(eq(VULN_COORDS), any(), eq(false)))
+            .thenThrow(new IllegalStateException("network down"));
+
+        PreCommitGateService gate = newGate(buildService, instanceOf(vulnPort));
         DevAgentConfig failClosedOsv = configLoader.loadFromYaml("""
             agent:
               pre-commit:
                 osv:
                   fail-on-network-error: true
             """);
-        assertThatThrownBy(() -> gate.evaluate("TASK-1", worktreeDir, diff, failClosedOsv, false))
-            .isInstanceOf(IllegalStateException.class);
 
-        // Clean diff with no extracted dependencies, null config, and unsatisfied Instance/null buildService
+        assertThatThrownBy(() -> gate.evaluate("TASK-1", worktreeDir, POM_DIFF, failClosedOsv, false))
+            .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("Given empty dependencies or missing build/port beans - when evaluated - then passes safely")
+    void givenEmptyDepsOrMissingBeans_whenEvaluated_thenPassesSafely() {
+        BackendBuildService buildService = mock(BackendBuildService.class);
         when(buildService.extractChangedDependencies(eq(worktreeDir), any())).thenReturn(List.of());
-        assertThat(gate.evaluate("TASK-1", worktreeDir, diff, null, false).passed()).isTrue();
+        DevAgentConfig config = configLoader.loadFromYaml("");
+
+        PreCommitGateService gateWithPort = newGate(buildService, instanceOf(mock(DependencyVulnerabilityPort.class)));
+        assertThat(gateWithPort.evaluate("TASK-1", worktreeDir, POM_DIFF, null, false).passed()).isTrue();
 
         @SuppressWarnings("unchecked")
         Instance<DependencyVulnerabilityPort> unsatisfied = mock(Instance.class);
         when(unsatisfied.isUnsatisfied()).thenReturn(true);
-        PreCommitGateService gateWithoutPort = new PreCommitGateService(scanner, null, unsatisfied, uiPublisher);
-        assertThat(gateWithoutPort.evaluate("TASK-1", worktreeDir, diff, config, false).passed()).isTrue();
+        PreCommitGateService gateWithoutPort = newGate(null, unsatisfied);
+        assertThat(gateWithoutPort.evaluate("TASK-1", worktreeDir, POM_DIFF, config, false).passed()).isTrue();
 
-        PreCommitGateService gateWithUnsatisfiedOnly = new PreCommitGateService(scanner, buildService, unsatisfied, uiPublisher);
-        assertThat(gateWithUnsatisfiedOnly.evaluate("TASK-1", worktreeDir, diff, config, false).passed()).isTrue();
+        PreCommitGateService gateWithUnsatisfiedOnly = newGate(buildService, unsatisfied);
+        assertThat(gateWithUnsatisfiedOnly.evaluate("TASK-1", worktreeDir, POM_DIFF, config, false).passed()).isTrue();
+    }
+
+    private static PreCommitGateService newGate(
+        BackendBuildService buildService,
+        Instance<DependencyVulnerabilityPort> vulnPortInstance
+    ) {
+        return new PreCommitGateService(
+            new PreCommitSecretScanner(new SecretRedactionFilter()),
+            buildService,
+            vulnPortInstance,
+            new UiEventPublisher(null, new SecretRedactionFilter())
+        );
     }
 
     @SuppressWarnings("unchecked")

@@ -655,6 +655,23 @@ class AdrDiscoveryServiceTest {
             # Rejected Rule
             Should remain excluded.
             """);
+        Files.writeString(learnedDir.resolve("conflicting-status.md"), """
+            ---
+            id: LEARNED-conflicting
+            status: proposed
+            status: ACTIVE
+            ---
+            # Conflicting Status Rule
+            Should not bypass gate via duplicate status key.
+            """);
+        Files.writeString(learnedDir.resolve("missing-status.md"), """
+            ---
+            id: LEARNED-missing-status
+            title: Missing Status
+            ---
+            # Missing Status Rule
+            Should not default to Active.
+            """);
         Files.writeString(learnedDir.resolve("active-rule.md"), """
             ---
             id: LEARNED-active
@@ -669,6 +686,6 @@ class AdrDiscoveryServiceTest {
         assertThat(records)
             .extracting(ArchitecturalRecord::id)
             .contains("LEARNED-active")
-            .doesNotContain("LEARNED-proposed", "LEARNED-rejected");
+            .doesNotContain("LEARNED-proposed", "LEARNED-rejected", "LEARNED-conflicting", "LEARNED-missing-status");
     }
 }

@@ -1,9 +1,11 @@
 package guru.thomasweber.devagent.cli;
 
 import guru.thomasweber.devagent.DevAgentCommand;
+import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfig.IsolationConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
+import guru.thomasweber.devagent.model.ImplementationPlan;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeState;
@@ -23,20 +25,25 @@ import guru.thomasweber.devagent.workspace.WorktreeTaskExecutor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import picocli.CommandLine;
 import picocli.CommandLine.IFactory;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.io.StringReader;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -428,5 +435,167 @@ class FeatureCommandTest {
 
         assertThat(exitCode).isZero();
         verify(launcher).launchWorker(eq(normalizedRoot), anyString(), eq("Offline feature"), eq(0), eq(true));
+    }
+
+    @Test
+    @DisplayName("Given foreground run with --yes vs omitted - when feature executed - then forwards autoApprove, config, and planApprovalHandler")
+    void givenForegroundRun_whenYesFlagToggled_thenForwardsAutoApproveAndConfig() throws IOException {
+        Path normalizedRoot = tempDir.toAbsolutePath().normalize();
+        Files.createDirectories(normalizedRoot.resolve(".agents"));
+        Files.writeString(normalizedRoot.resolve(".agents/dev-agent.yaml"), """
+            agent:
+              build:
+                backend:
+                  target-dir: "target-fg"
+            """);
+        GitWorktreeService worktreeService = mock(GitWorktreeService.class);
+        when(worktreeService.isGitRepository(normalizedRoot)).thenReturn(true);
+        when(worktreeService.allocateWorktree(eq(normalizedRoot), anyString(), anyString(), any(IsolationConfig.class), eq("target-fg")))
+            .thenAnswer(inv -> WorktreeTestFixture.allocation(
+                inv.getArgument(1),
+                "feature/TASK-FG",
+                normalizedRoot.resolve(".git/dev-agent-worktrees/TASK-FG"),
+                "fg-base"
+            ));
+
+        WorktreeTaskExecutor executor = mock(WorktreeTaskExecutor.class);
+        when(executor.executeInWorktree(any())).thenReturn(WorktreeStateMother.completed("TASK-FG"));
+
+        FeatureCommand command = new FeatureCommand(
+            worktreeService,
+            new StateSocketService(),
+            new LocalWorkerLimiter(),
+            mock(DetachedWorkerLauncher.class),
+            new ProjectIdResolver(new WorkspaceContextResolver(tempDir)),
+            new DevAgentConfigLoader(),
+            executor
+        );
+        CommandLine cmd = new CommandLine(command);
+        cmd.setOut(new PrintWriter(new StringWriter()));
+
+        assertThat(cmd.execute("--dir=" + tempDir, "--yes", "Auto approved foreground")).isZero();
+        assertThat(cmd.execute("--dir=" + tempDir, "Prompted foreground")).isZero();
+
+        ArgumentCaptor<WorktreeTaskExecutor.ExecutionRequest> reqCaptor =
+            ArgumentCaptor.forClass(WorktreeTaskExecutor.ExecutionRequest.class);
+        verify(executor, times(2)).executeInWorktree(reqCaptor.capture());
+
+        WorktreeTaskExecutor.ExecutionRequest yesReq = reqCaptor.getAllValues().get(0);
+        assertThat(yesReq.autoApprove()).isTrue();
+        assertThat(yesReq.config()).extracting(DevAgentConfig::build).isNotNull();
+        assertThat(yesReq.config().build().backend().targetDir()).isEqualTo("target-fg");
+
+        WorktreeTaskExecutor.ExecutionRequest noYesReq = reqCaptor.getAllValues().get(1);
+        assertThat(noYesReq.autoApprove()).isFalse();
+        assertThat(noYesReq.planApprovalHandler()).isNotNull();
+        assertThat(noYesReq.config().build().backend().targetDir()).isEqualTo("target-fg");
+    }
+
+    @Test
+    @DisplayName("Given interactive and non-interactive terminals - when planApprovalHandler invoked - then handles y, n, EOF, and non-interactive safely")
+    void givenTerminalModes_whenPlanApprovalHandlerInvoked_thenEvaluatesResponses() throws IOException {
+        Path normalizedRoot = tempDir.toAbsolutePath().normalize();
+        GitWorktreeService worktreeService = mock(GitWorktreeService.class);
+        when(worktreeService.isGitRepository(normalizedRoot)).thenReturn(true);
+        when(worktreeService.allocateWorktree(eq(normalizedRoot), anyString(), anyString(), any(IsolationConfig.class), eq("target-agent")))
+            .thenAnswer(inv -> WorktreeTestFixture.allocation(
+                inv.getArgument(1),
+                "feature/TASK-TERM",
+                normalizedRoot.resolve(".git/dev-agent-worktrees/TASK-TERM"),
+                "base-1"
+            ));
+
+        ImplementationPlan samplePlan = ImplementationPlan.builder()
+            .summary("Add endpoint")
+            .phases(List.of("Add GET /x"))
+            .targetFiles(List.of("App.java"))
+            .verificationSteps(List.of("Run AppTest"))
+            .build();
+        WorktreeTaskExecutor executor = mock(WorktreeTaskExecutor.class);
+        when(executor.executeInWorktree(any())).thenAnswer(inv -> {
+            WorktreeTaskExecutor.ExecutionRequest req = inv.getArgument(0);
+            boolean approved = req.planApprovalHandler().test(samplePlan);
+            if (approved) {
+                return WorktreeStateMother.completed(req.initialState().taskId());
+            }
+            return req.initialState().toBuilder().status(TaskStatus.FAILED).phase("FAILED").build();
+        });
+
+        FeatureCommand interactiveYes = new FeatureCommand(
+            worktreeService, new StateSocketService(), new LocalWorkerLimiter(), mock(DetachedWorkerLauncher.class),
+            new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), new DevAgentConfigLoader(), executor
+        );
+        interactiveYes.setIn(new BufferedReader(new StringReader("yes\n")));
+        StringWriter yesOut = new StringWriter();
+        CommandLine yesCmd = new CommandLine(interactiveYes);
+        yesCmd.setOut(new PrintWriter(yesOut));
+        assertThat(yesCmd.execute("--dir=" + tempDir, "Interactive yes")).isZero();
+        assertThat(yesOut.toString()).contains("Approve generated plan");
+
+        FeatureCommand interactiveNo = new FeatureCommand(
+            worktreeService, new StateSocketService(), new LocalWorkerLimiter(), mock(DetachedWorkerLauncher.class),
+            new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), new DevAgentConfigLoader(), executor
+        );
+        interactiveNo.setIn(new BufferedReader(new StringReader("n\n")));
+        CommandLine noCmd = new CommandLine(interactiveNo);
+        noCmd.setOut(new PrintWriter(new StringWriter()));
+        assertThat(noCmd.execute("--dir=" + tempDir, "Interactive no")).isEqualTo(1);
+
+        FeatureCommand interactiveEof = new FeatureCommand(
+            worktreeService, new StateSocketService(), new LocalWorkerLimiter(), mock(DetachedWorkerLauncher.class),
+            new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), new DevAgentConfigLoader(), executor
+        );
+        interactiveEof.setIn(new BufferedReader(new StringReader("")));
+        CommandLine eofCmd = new CommandLine(interactiveEof);
+        eofCmd.setOut(new PrintWriter(new StringWriter()));
+        assertThat(eofCmd.execute("--dir=" + tempDir, "Interactive eof")).isEqualTo(1);
+
+        FeatureCommand nonInteractive = new FeatureCommand(
+            worktreeService, new StateSocketService(), new LocalWorkerLimiter(), mock(DetachedWorkerLauncher.class),
+            new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), new DevAgentConfigLoader(), executor
+        );
+        StringWriter nonIntOut = new StringWriter();
+        CommandLine nonIntCmd = new CommandLine(nonInteractive);
+        nonIntCmd.setOut(new PrintWriter(nonIntOut));
+        assertThat(nonIntCmd.execute("--dir=" + tempDir, "Non-interactive")).isEqualTo(1);
+        assertThat(nonIntOut.toString()).contains("Non-interactive terminal without --yes");
+    }
+
+    @Test
+    @DisplayName("Given detached worker already progressed state before parent updates socket - when detach finishes - then preserves worker state")
+    void givenDetachedWorkerAlreadyProgressed_whenDetachFinishes_thenPreservesWorkerState() {
+        Path normalizedRoot = tempDir.toAbsolutePath().normalize();
+        GitWorktreeService worktreeService = mock(GitWorktreeService.class);
+        StateSocketService socketService = new StateSocketService();
+        when(worktreeService.isGitRepository(normalizedRoot)).thenReturn(true);
+        when(worktreeService.allocateWorktree(eq(normalizedRoot), anyString(), eq("Fast worker"), any(IsolationConfig.class), eq("target-agent")))
+            .thenAnswer(inv -> WorktreeTestFixture.allocation(
+                inv.getArgument(1),
+                "feature/TASK-FAST",
+                normalizedRoot.resolve(".git/dev-agent-worktrees/TASK-FAST"),
+                "base-1"
+            ));
+
+        DetachedWorkerLauncher launcher = mock(DetachedWorkerLauncher.class);
+        when(launcher.launchWorker(eq(normalizedRoot), anyString(), eq("Fast worker"), eq(0), eq(false)))
+            .thenAnswer(inv -> {
+                String id = inv.getArgument(1);
+                socketService.writeHeartbeat(normalizedRoot, WorktreeStateMother.builder(id)
+                    .status(TaskStatus.GREEN_PATCH)
+                    .phase("GREEN_PATCH")
+                    .pid(77777L)
+                    .build());
+                return 77777L;
+            });
+
+        FeatureCommand command = new FeatureCommand(
+            worktreeService, socketService, new LocalWorkerLimiter(), launcher,
+            new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), new DevAgentConfigLoader(),
+            mock(WorktreeTaskExecutor.class)
+        );
+        CommandLine cmd = new CommandLine(command);
+        cmd.setOut(new PrintWriter(new StringWriter()));
+
+        assertThat(cmd.execute("--dir=" + tempDir, "--detach", "Fast worker")).isZero();
     }
 }

@@ -131,6 +131,7 @@ public class AdrDiscoveryService {
         }
         RepoPath repoConfig = RepoPath.of(configFile, root);
         DevAgentConfig config = configLoader.load(repoConfig.toPath());
+        DevAgentConfigLoader.validateWorkspaceLearningPolicy(config.learning());
         return config.knowledge().rulesPaths().orElse(Collections.emptyList());
     }
 }

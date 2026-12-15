@@ -1,6 +1,5 @@
 package guru.thomasweber.devagent.workspace;
 
-import guru.thomasweber.devagent.cognitive.MarkdownParserService;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import io.quarkus.runtime.annotations.RegisterForReflection;
@@ -122,10 +121,10 @@ public class WorkspaceRulesLoader {
             return true;
         }
         List<String> statuses = markdownParserService.parse(rawContent).metadata().get("status");
-        if (isNull(statuses) || statuses.isEmpty()) {
+        if (isNull(statuses) || statuses.size() != 1) {
             return false;
         }
-        String first = statuses.getFirst();
-        return nonNull(first) && "ACTIVE".equalsIgnoreCase(first.trim());
+        String single = statuses.getFirst();
+        return nonNull(single) && "ACTIVE".equalsIgnoreCase(single.trim());
     }
 }

@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.cognitive;
 
 import dev.langchain4j.data.segment.TextSegment;
 import guru.thomasweber.devagent.model.ArchitecturalRecord;
+import guru.thomasweber.devagent.workspace.MarkdownParserService;
 import guru.thomasweber.devagent.workspace.RepoPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

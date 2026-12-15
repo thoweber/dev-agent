@@ -1,9 +1,9 @@
-package guru.thomasweber.devagent.cognitive;
+package guru.thomasweber.devagent.workspace;
 
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import org.commonmark.ext.front.matter.YamlFrontMatterExtension;
-import org.commonmark.ext.front.matter.YamlFrontMatterVisitor;
+import org.commonmark.ext.front.matter.YamlFrontMatterNode;
 import org.commonmark.ext.gfm.tables.TableCell;
 import org.commonmark.ext.gfm.tables.TableRow;
 import org.commonmark.ext.gfm.tables.TablesExtension;
@@ -64,13 +64,19 @@ public class MarkdownParserService {
 
         Node document = parser.parse(rawMarkdown);
 
-        // 1. Extract YAML frontmatter preserving declaration order
-        YamlFrontMatterVisitor frontMatterVisitor = new YamlFrontMatterVisitor();
-        document.accept(frontMatterVisitor);
-        Map<String, List<String>> rawMetadata = frontMatterVisitor.getData();
+        // 1. Extract YAML frontmatter preserving declaration order and duplicate keys
         Map<String, List<String>> metadata = new LinkedHashMap<>();
-        for (Map.Entry<String, List<String>> entry : rawMetadata.entrySet()) {
-            metadata.put(entry.getKey(), List.copyOf(entry.getValue()));
+        document.accept(new AbstractVisitor() {
+            @Override
+            public void visit(CustomNode customNode) {
+                if (customNode instanceof YamlFrontMatterNode fmNode) {
+                    metadata.computeIfAbsent(fmNode.getKey(), _ -> new ArrayList<>()).addAll(fmNode.getValues());
+                }
+                super.visit(customNode);
+            }
+        });
+        for (Map.Entry<String, List<String>> entry : metadata.entrySet()) {
+            entry.setValue(List.copyOf(entry.getValue()));
         }
 
         // 2. Extract structural chunks based on AST Headings

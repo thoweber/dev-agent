@@ -31,10 +31,30 @@ class PreCommitSecretScannerTest {
         List<SecretScanFinding> findings = scanner.scanDiff(diff);
 
         assertThat(findings).hasSize(2);
+        assertThat(findings.get(0).lineNumber()).isEqualTo(2);
+        assertThat(findings.get(0).ruleName()).isEqualTo("CURATED_SECRET_PATTERN");
+        assertThat(findings.get(1).lineNumber()).isEqualTo(3);
+        assertThat(findings.get(1).ruleName()).isEqualTo("HIGH_ENTROPY_TOKEN");
         assertThat(findings).allSatisfy(finding -> {
             assertThat(finding.filePath()).isEqualTo("src/main/resources/application.properties");
             assertThat(finding.redactionNotice()).doesNotContain(githubToken).doesNotContain(highEntropy);
         });
+    }
+
+    @Test
+    @DisplayName("Given mixed-character token below 4.5 Shannon entropy - when scanned - then produces zero findings")
+    void givenLowEntropyMixedToken_whenScanned_thenProducesZeroFindings() {
+        String lowEntropyToken = "Ab1Ab1Ab1Ab1Ab1Ab1Ab1";
+        String diff = """
+            diff --git a/src/main/resources/application.properties b/src/main/resources/application.properties
+            --- a/src/main/resources/application.properties
+            +++ b/src/main/resources/application.properties
+            @@ -1,0 +1,1 @@
+            +custom.value=%s
+            """.formatted(lowEntropyToken);
+
+        assertThat(PreCommitSecretScanner.shannonEntropy(lowEntropyToken)).isLessThan(4.5);
+        assertThat(scanner.scanDiff(diff)).isEmpty();
     }
 
     @Test
@@ -60,6 +80,5 @@ class PreCommitSecretScannerTest {
         assertThat(scanner.scanDiff("   ")).isEmpty();
         assertThat(PreCommitSecretScanner.shannonEntropy(null)).isZero();
         assertThat(PreCommitSecretScanner.shannonEntropy("")).isZero();
-        assertThat(new PreCommitSecretScanner()).isNotNull();
     }
 }

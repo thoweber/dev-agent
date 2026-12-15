@@ -2,9 +2,10 @@ package guru.thomasweber.devagent.cognitive;
 
 import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.data.segment.TextSegment;
-import guru.thomasweber.devagent.cognitive.MarkdownParserService.DocumentSection;
-import guru.thomasweber.devagent.cognitive.MarkdownParserService.ParsedMarkdown;
 import guru.thomasweber.devagent.model.ArchitecturalRecord;
+import guru.thomasweber.devagent.workspace.MarkdownParserService;
+import guru.thomasweber.devagent.workspace.MarkdownParserService.DocumentSection;
+import guru.thomasweber.devagent.workspace.MarkdownParserService.ParsedMarkdown;
 import guru.thomasweber.devagent.workspace.PathGuard;
 import guru.thomasweber.devagent.workspace.RepoPath;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -86,7 +87,9 @@ public class AdrParser {
 
         String title = deriveTitle(parsed, nameWithoutExt);
         String id = deriveId(parsed, fileName, title, nameWithoutExt);
-        String status = deriveStatus(parsed, content);
+        String rel = repoPath.relativize().toString().replace('\\', '/');
+        boolean isLearnedRule = rel.startsWith(".agents/rules/learned/") || rel.contains("/.agents/rules/learned/");
+        String status = deriveStatus(parsed, content, isLearnedRule);
         String summary = deriveSummary(parsed, title);
         List<String> tags = deriveTags(repoPath, parsed);
 
@@ -101,16 +104,23 @@ public class AdrParser {
             .build();
     }
 
-    private String deriveStatus(ParsedMarkdown parsed, String content) {
+    private String deriveStatus(ParsedMarkdown parsed, String content, boolean isLearnedRule) {
+        List<String> statuses = parsed.metadata().get(METADATA_STATUS);
+        if (nonNull(statuses) && statuses.size() > 1) {
+            return "CONFLICTING";
+        }
         String status = getFirstMetadata(parsed.metadata(), METADATA_STATUS);
         if (isNull(status)) {
+            if (isLearnedRule) {
+                return "UNSPECIFIED";
+            }
             Matcher statusMatcher = STATUS_PATTERN.matcher(content);
             if (statusMatcher.find()) {
                 return statusMatcher.group(1).trim();
             }
             return "Active";
         }
-        return status;
+        return status.trim();
     }
 
     private String deriveSummary(ParsedMarkdown parsed, String title) {

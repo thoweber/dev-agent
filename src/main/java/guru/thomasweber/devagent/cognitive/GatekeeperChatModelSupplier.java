@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.cognitive;
 
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
+import dev.langchain4j.model.chat.response.ChatResponse;
 import io.quarkus.runtime.LaunchMode;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Instance;
@@ -50,12 +51,33 @@ public class GatekeeperChatModelSupplier implements Supplier<ChatModel> {
 
     @Override
     public ChatModel get() {
-        return FallbackChatModelFactory.resolveOrDispatch(
+        ChatModel delegate = FallbackChatModelFactory.resolveOrDispatch(
             chatModelInstance,
             launchModeOverride,
-            req -> isPostMortemPrompt(req) ? TEST_POSTMORTEM_RESPONSE : TEST_RESPONSE,
-            req -> isPostMortemPrompt(req) ? NORMAL_POSTMORTEM_RESPONSE : NORMAL_RESPONSE
+            req -> selectPromptResponse(req, TEST_POSTMORTEM_RESPONSE, TEST_RESPONSE),
+            req -> selectPromptResponse(req, NORMAL_POSTMORTEM_RESPONSE, NORMAL_RESPONSE)
         );
+        return new ChatModel() {
+            @Override
+            public ChatResponse doChat(ChatRequest request) {
+                ChatRequest effectiveRequest = request;
+                if (isPostMortemPrompt(request)) {
+                    effectiveRequest = request.toBuilder().temperature(0.0).build();
+                }
+                return delegate.chat(effectiveRequest);
+            }
+        };
+    }
+
+    private static String selectPromptResponse(
+        ChatRequest request,
+        String postMortemResponse,
+        String evaluateResponse
+    ) {
+        if (isPostMortemPrompt(request)) {
+            return postMortemResponse;
+        }
+        return evaluateResponse;
     }
 
     private static boolean isPostMortemPrompt(ChatRequest request) {

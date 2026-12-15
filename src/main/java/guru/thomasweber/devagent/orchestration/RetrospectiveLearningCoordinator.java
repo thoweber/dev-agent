@@ -1,4 +1,4 @@
-package guru.thomasweber.devagent.workspace;
+package guru.thomasweber.devagent.orchestration;
 
 import guru.thomasweber.devagent.cognitive.RetrospectiveDistillationService;
 import guru.thomasweber.devagent.entity.RetrospectivePersistenceService;
@@ -8,6 +8,7 @@ import guru.thomasweber.devagent.model.DiagnosticEvent;
 import guru.thomasweber.devagent.model.DiagnosticLevel;
 import guru.thomasweber.devagent.model.LessonRetrospective;
 import guru.thomasweber.devagent.model.MetricLog;
+import guru.thomasweber.devagent.workspace.UiEventPublisher;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -52,16 +53,20 @@ public class RetrospectiveLearningCoordinator {
         }
         if (outcome.llmInvoked()) {
             Instant now = Instant.now();
+            String modelName = outcome.modelName();
+            int promptTokens = outcome.promptTokens();
+            int completionTokens = outcome.completionTokens();
+            BigDecimal costUsd = Objects.requireNonNullElse(outcome.costUsd(), BigDecimal.ZERO);
             if (nonNull(persistenceService) && nonNull(retro) && nonNull(retro.taskRunId())) {
                 try {
                     persistenceService.saveMetricLog(MetricLog.builder()
                         .taskRunId(retro.taskRunId())
                         .phaseName("RETROSPECTIVE_POSTMORTEM")
                         .cognitivePhase(CognitivePhase.RETROSPECTIVE)
-                        .modelName("architect-gate")
-                        .promptTokens(0)
-                        .completionTokens(0)
-                        .costUsd(BigDecimal.ZERO)
+                        .modelName(modelName)
+                        .promptTokens(promptTokens)
+                        .completionTokens(completionTokens)
+                        .costUsd(costUsd)
                         .cacheHit(false)
                         .retrievedAdrs("ADR-017")
                         .createdAt(now)
@@ -73,10 +78,10 @@ public class RetrospectiveLearningCoordinator {
             uiEventPublisher.publish(CostUpdatedEvent.builder()
                 .taskId(request.taskId())
                 .cognitivePhase(CognitivePhase.RETROSPECTIVE.name())
-                .modelName("architect-gate")
-                .promptTokens(0)
-                .completionTokens(0)
-                .costUsd(BigDecimal.ZERO)
+                .modelName(modelName)
+                .promptTokens(promptTokens)
+                .completionTokens(completionTokens)
+                .costUsd(costUsd)
                 .cacheHit(false)
                 .timestamp(now)
                 .build());

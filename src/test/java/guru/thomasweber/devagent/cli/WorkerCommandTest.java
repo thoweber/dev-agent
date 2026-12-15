@@ -1,19 +1,31 @@
 package guru.thomasweber.devagent.cli;
 
+import guru.thomasweber.devagent.cognitive.ArchitectGatekeeper;
+import guru.thomasweber.devagent.cognitive.CognitiveContextLoader;
+import guru.thomasweber.devagent.cognitive.CognitiveTddPipeline;
+import guru.thomasweber.devagent.cognitive.FullStackCodeSynthesizerAiService;
+import guru.thomasweber.devagent.cognitive.FullStackPlannerAiService;
+import guru.thomasweber.devagent.cognitive.LoopCircuitBreaker;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeState;
+import guru.thomasweber.devagent.orchestration.FeatureLifecycleCoordinator;
 import guru.thomasweber.devagent.spi.build.SanitizedLog;
+import guru.thomasweber.devagent.testutil.GateVerdictMother;
+import guru.thomasweber.devagent.testutil.ImplementationPlanMother;
 import guru.thomasweber.devagent.testutil.TaskRunMother;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import guru.thomasweber.devagent.workspace.BackendBuildService;
 import guru.thomasweber.devagent.workspace.DesktopAlertService;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
+import guru.thomasweber.devagent.workspace.PreCommitGateService;
 import guru.thomasweber.devagent.workspace.ProjectIdResolver;
+import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import guru.thomasweber.devagent.workspace.StateSocketService;
 import guru.thomasweber.devagent.workspace.StateSyncService;
+import guru.thomasweber.devagent.workspace.UiEventPublisher;
 import guru.thomasweber.devagent.workspace.WorkspaceContextResolver;
 import guru.thomasweber.devagent.workspace.WorktreeTaskExecutor;
 import org.junit.jupiter.api.DisplayName;
@@ -28,10 +40,12 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -296,5 +310,90 @@ class WorkerCommandTest {
             ArgumentCaptor.forClass(WorktreeTaskExecutor.ExecutionRequest.class);
         verify(executor).executeInWorktree(reqCaptor.capture());
         assertThat(reqCaptor.getValue().offline()).isTrue();
+    }
+
+    @Test
+    @DisplayName("Given wired CognitiveTddPipeline and persisted TaskRun baseCommit - when WorkerCommand runs - then computes non-empty diff and invokes PreCommitGateService and ArchitectGatekeeper")
+    void givenWiredCognitivePipeline_whenWorkerExecuted_thenPropagatesBaseCommitAndInvokesSecurityGates() throws IOException {
+        Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-806"));
+        StateSocketService socketService = new StateSocketService();
+        DesktopAlertService alertService = mock(DesktopAlertService.class);
+        StateSyncService syncService = mock(StateSyncService.class);
+        BackendBuildService buildService = mock(BackendBuildService.class);
+        GitWorktreeService gitService = mock(GitWorktreeService.class);
+        TaskPersistenceService persistenceService = mock(TaskPersistenceService.class);
+
+        TaskRun persisted = TaskRunMother.builder("TASK-806")
+            .branch("feature/TASK-806-detached")
+            .baseCommit("base-sha-806")
+            .build();
+        when(persistenceService.findByProjectAndTask(any(String.class), eq("TASK-806"))).thenReturn(Optional.of(persisted));
+        when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(gitService.computeDiffAgainstBase(worktreeDir, "base-sha-806")).thenReturn("+ public class DetachedFeature {}");
+        when(gitService.createCandidateSnapshot(worktreeDir)).thenReturn("candidate-sha-806");
+
+        FullStackPlannerAiService planner = mock(FullStackPlannerAiService.class);
+        FullStackCodeSynthesizerAiService coder = mock(FullStackCodeSynthesizerAiService.class);
+        ArchitectGatekeeper gatekeeper = mock(ArchitectGatekeeper.class);
+        PreCommitGateService preCommitGate = mock(PreCommitGateService.class);
+        LoopCircuitBreaker breaker = mock(LoopCircuitBreaker.class);
+        CognitiveContextLoader contextLoader = mock(CognitiveContextLoader.class);
+
+        when(contextLoader.load(any(), eq(worktreeDir), any(), any())).thenReturn(
+            CognitiveContextLoader.CognitiveContext.builder()
+                .rulesContext("")
+                .adrs(List.of())
+                .formattedAdrs("")
+                .frameworkGuidance("")
+                .build()
+        );
+        when(planner.draftPlan(any(), any(), any(), any())).thenReturn(ImplementationPlanMother.simple());
+        when(coder.executeImplementationStep(any(), any(), any(), any(), any())).thenReturn("Synthesized");
+        when(preCommitGate.evaluate(eq("TASK-806"), eq(worktreeDir), eq("+ public class DetachedFeature {}"), any(), eq(false)))
+            .thenReturn(PreCommitGateService.PreCommitGateResult.builder().passed(true).summary("ok").build());
+        when(gatekeeper.evaluate(eq("+ public class DetachedFeature {}"), anyList())).thenReturn(GateVerdictMother.approved());
+
+        CognitiveTddPipeline cognitivePipeline = new CognitiveTddPipeline(
+            planner,
+            coder,
+            gatekeeper,
+            preCommitGate,
+            buildService,
+            gitService,
+            breaker,
+            contextLoader,
+            new UiEventPublisher(null, new SecretRedactionFilter())
+        );
+
+        WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
+            socketService,
+            syncService,
+            buildService,
+            alertService,
+            persistenceService,
+            gitService
+        );
+        FeatureLifecycleCoordinator coordinator = new FeatureLifecycleCoordinator(
+            executor,
+            cognitivePipeline,
+            null,
+            null,
+            new DevAgentConfigLoader()
+        );
+
+        WorkerCommand command = new WorkerCommand(
+            socketService,
+            new ProjectIdResolver(new WorkspaceContextResolver(tempDir)),
+            new DevAgentConfigLoader(),
+            coordinator
+        );
+        CommandLine cmd = new CommandLine(command);
+        cmd.setOut(new PrintWriter(new StringWriter()));
+
+        int exitCode = cmd.execute("--dir=" + tempDir, "--task-id=TASK-806", "--instruction=Implement detached feature");
+
+        assertThat(exitCode).isZero();
+        verify(preCommitGate).evaluate(eq("TASK-806"), eq(worktreeDir), eq("+ public class DetachedFeature {}"), any(), eq(false));
+        verify(gatekeeper).evaluate(eq("+ public class DetachedFeature {}"), anyList());
     }
 }
