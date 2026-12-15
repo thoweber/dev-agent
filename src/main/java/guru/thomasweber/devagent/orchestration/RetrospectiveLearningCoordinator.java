@@ -3,14 +3,12 @@ package guru.thomasweber.devagent.orchestration;
 import guru.thomasweber.devagent.cognitive.RetrospectiveDistillationService;
 import guru.thomasweber.devagent.entity.RetrospectivePersistenceService;
 import guru.thomasweber.devagent.model.CognitivePhase;
-import guru.thomasweber.devagent.model.CostUpdatedEvent;
-import guru.thomasweber.devagent.model.DiagnosticEvent;
-import guru.thomasweber.devagent.model.DiagnosticLevel;
 import guru.thomasweber.devagent.model.LessonRetrospective;
 import guru.thomasweber.devagent.model.MetricLog;
-import guru.thomasweber.devagent.workspace.UiEventPublisher;
+import guru.thomasweber.devagent.model.UiEvent;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Event;
 import jakarta.inject.Inject;
 
 import java.math.BigDecimal;
@@ -28,17 +26,17 @@ public class RetrospectiveLearningCoordinator {
 
     private final RetrospectiveDistillationService distillationService;
     private final RetrospectivePersistenceService persistenceService;
-    private final UiEventPublisher uiEventPublisher;
+    private final Event<UiEvent> uiEvents;
 
     @Inject
     public RetrospectiveLearningCoordinator(
         RetrospectiveDistillationService distillationService,
         RetrospectivePersistenceService persistenceService,
-        UiEventPublisher uiEventPublisher
+        Event<UiEvent> uiEvents
     ) {
         this.distillationService = distillationService;
         this.persistenceService = persistenceService;
-        this.uiEventPublisher = Objects.requireNonNullElseGet(uiEventPublisher, UiEventPublisher::new);
+        this.uiEvents = uiEvents;
     }
 
     public LessonRetrospective recordAndDistill(RetrospectiveDistillationService.DistillationRequest request) {
@@ -75,32 +73,33 @@ public class RetrospectiveLearningCoordinator {
                     // Non-blocking fallback
                 }
             }
-            uiEventPublisher.publish(CostUpdatedEvent.builder()
-                .taskId(request.taskId())
-                .cognitivePhase(CognitivePhase.RETROSPECTIVE.name())
-                .modelName(modelName)
-                .promptTokens(promptTokens)
-                .completionTokens(completionTokens)
-                .costUsd(costUsd)
-                .cacheHit(false)
-                .timestamp(now)
-                .build());
-            uiEventPublisher.publish(DiagnosticEvent.builder()
-                .taskId(request.taskId())
-                .phase(CognitivePhase.RETROSPECTIVE.name())
-                .level(DiagnosticLevel.INFO)
-                .message("Retrospective completed with outcome " + retro.ruleOutcome())
-                .timestamp(now)
-                .build());
+            fireEvent(UiEvent.cost(
+                request.taskId(),
+                CognitivePhase.RETROSPECTIVE.name(),
+                modelName,
+                promptTokens,
+                completionTokens,
+                costUsd,
+                false
+            ));
+            fireEvent(UiEvent.info(
+                request.taskId(),
+                CognitivePhase.RETROSPECTIVE.name(),
+                "Retrospective completed with outcome " + retro.ruleOutcome()
+            ));
         } else {
-            uiEventPublisher.publish(DiagnosticEvent.builder()
-                .taskId(request.taskId())
-                .phase(CognitivePhase.RETROSPECTIVE.name())
-                .level(DiagnosticLevel.INFO)
-                .message("Clean run fast skip: conductPostMortem skipped at $0.00")
-                .timestamp(Instant.now())
-                .build());
+            fireEvent(UiEvent.info(
+                request.taskId(),
+                CognitivePhase.RETROSPECTIVE.name(),
+                "Clean run fast skip: conductPostMortem skipped at $0.00"
+            ));
         }
         return retro;
+    }
+
+    private void fireEvent(UiEvent event) {
+        if (nonNull(uiEvents)) {
+            uiEvents.fire(event);
+        }
     }
 }

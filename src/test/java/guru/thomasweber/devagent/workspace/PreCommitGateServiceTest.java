@@ -4,14 +4,15 @@ import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.model.DependencyCoordinate;
 import guru.thomasweber.devagent.model.DiagnosticEvent;
+import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.model.VulnerabilityFinding;
+import guru.thomasweber.devagent.testutil.RecordingCdiEvent;
 import jakarta.enterprise.inject.Instance;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -36,15 +37,9 @@ class PreCommitGateServiceTest {
         PreCommitSecretScanner scanner = new PreCommitSecretScanner(new SecretRedactionFilter());
         BackendBuildService buildService = mock(BackendBuildService.class);
         DependencyVulnerabilityPort vulnPort = mock(DependencyVulnerabilityPort.class);
-        UiEventPublisher uiPublisher = new UiEventPublisher(null, new SecretRedactionFilter());
-        List<DiagnosticEvent> diagnostics = new ArrayList<>();
-        uiPublisher.registerSink(event -> {
-            if (event instanceof DiagnosticEvent de) {
-                diagnostics.add(de);
-            }
-        });
+        RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
 
-        PreCommitGateService gate = new PreCommitGateService(scanner, buildService, instanceOf(vulnPort), uiPublisher);
+        PreCommitGateService gate = new PreCommitGateService(scanner, buildService, instanceOf(vulnPort), uiEvents);
         DevAgentConfig config = configLoader.loadFromYaml("");
         String secret = "ghp_1234567890abcdefghijklmnopqrstuvwxyz1234";
         String diff = """
@@ -58,8 +53,12 @@ class PreCommitGateServiceTest {
         assertThat(result.passed()).isFalse();
         assertThat(result.secretFindings()).hasSize(1);
         assertThat(result.summary()).doesNotContain(secret);
-        assertThat(diagnostics).isNotEmpty();
-        assertThat(diagnostics.getFirst().message()).doesNotContain(secret);
+        assertThat(uiEvents.events())
+            .filteredOn(DiagnosticEvent.class::isInstance)
+            .map(DiagnosticEvent.class::cast)
+            .isNotEmpty()
+            .first()
+            .satisfies(de -> assertThat(de.message()).doesNotContain(secret));
         verifyNoInteractions(vulnPort);
     }
 
@@ -203,7 +202,7 @@ class PreCommitGateServiceTest {
             new PreCommitSecretScanner(new SecretRedactionFilter()),
             buildService,
             vulnPortInstance,
-            new UiEventPublisher(null, new SecretRedactionFilter())
+            new RecordingCdiEvent<>()
         );
     }
 

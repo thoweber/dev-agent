@@ -1,11 +1,14 @@
 package guru.thomasweber.devagent.orchestration;
 
+import guru.thomasweber.devagent.cognitive.CognitiveContextLoader;
 import guru.thomasweber.devagent.cognitive.CognitiveTddPipeline;
 import guru.thomasweber.devagent.cognitive.RetrospectiveDistillationService;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.CognitiveContext;
 import guru.thomasweber.devagent.model.CognitiveExecutionResult;
 import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
@@ -37,6 +40,7 @@ import static java.util.Objects.nonNull;
 public class FeatureLifecycleCoordinator {
 
     private final WorktreeTaskExecutor worktreeTaskExecutor;
+    private final CognitiveContextLoader contextLoader;
     private final CognitiveTddPipeline cognitivePipeline;
     private final RemoteDeliveryOrchestrator remoteDeliveryOrchestrator;
     private final RetrospectiveLearningCoordinator retrospectiveCoordinator;
@@ -45,20 +49,39 @@ public class FeatureLifecycleCoordinator {
     @Inject
     public FeatureLifecycleCoordinator(
         WorktreeTaskExecutor worktreeTaskExecutor,
+        CognitiveContextLoader contextLoader,
         CognitiveTddPipeline cognitivePipeline,
         RemoteDeliveryOrchestrator remoteDeliveryOrchestrator,
         RetrospectiveLearningCoordinator retrospectiveCoordinator,
         DevAgentConfigLoader configLoader
     ) {
         this.worktreeTaskExecutor = Objects.requireNonNull(worktreeTaskExecutor, "worktreeTaskExecutor must not be null");
+        this.contextLoader = Objects.requireNonNullElseGet(contextLoader, CognitiveContextLoader::new);
         this.cognitivePipeline = cognitivePipeline;
         this.remoteDeliveryOrchestrator = remoteDeliveryOrchestrator;
         this.retrospectiveCoordinator = retrospectiveCoordinator;
         this.configLoader = Objects.requireNonNullElseGet(configLoader, DevAgentConfigLoader::new);
     }
 
+    public FeatureLifecycleCoordinator(
+        WorktreeTaskExecutor worktreeTaskExecutor,
+        CognitiveTddPipeline cognitivePipeline,
+        RemoteDeliveryOrchestrator remoteDeliveryOrchestrator,
+        RetrospectiveLearningCoordinator retrospectiveCoordinator,
+        DevAgentConfigLoader configLoader
+    ) {
+        this(
+            worktreeTaskExecutor,
+            new CognitiveContextLoader(),
+            cognitivePipeline,
+            remoteDeliveryOrchestrator,
+            retrospectiveCoordinator,
+            configLoader
+        );
+    }
+
     public FeatureLifecycleCoordinator(WorktreeTaskExecutor worktreeTaskExecutor) {
-        this(worktreeTaskExecutor, null, null, null, new DevAgentConfigLoader());
+        this(worktreeTaskExecutor, new CognitiveContextLoader(), null, null, null, new DevAgentConfigLoader());
     }
 
     public WorktreeState execute(WorktreeTaskExecutor.ExecutionRequest request) {
@@ -139,12 +162,14 @@ public class FeatureLifecycleCoordinator {
             .lastMessage("Running cognitive planning and inner TDD loop")
             .build();
         worktreeTaskExecutor.writeHeartbeat(repoRoot, codingState);
+        CognitiveContext context = contextLoader.load(repoRoot, executionRoot, request.instruction(), effectiveConfig);
         CognitiveExecutionResult cognitiveResult = cognitivePipeline.execute(
             CognitiveTddPipeline.PipelineRequest.builder()
                 .repoRoot(repoRoot)
                 .worktreePath(executionRoot)
-                .state(codingState)
+                .taskId(TaskId.of(codingState.taskId()))
                 .instruction(request.instruction())
+                .context(context)
                 .baseCommit(baseCommit)
                 .targetDir(targetDir.value())
                 .autoApprove(request.autoApprove())

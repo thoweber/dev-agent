@@ -2,18 +2,18 @@ package guru.thomasweber.devagent.workspace;
 
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.model.DependencyCoordinate;
-import guru.thomasweber.devagent.model.DiagnosticEvent;
 import guru.thomasweber.devagent.model.DiagnosticLevel;
 import guru.thomasweber.devagent.model.SecretScanFinding;
+import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.model.VulnerabilityFinding;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Event;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import lombok.Builder;
 
 import java.nio.file.Path;
-import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 
@@ -32,19 +32,19 @@ public class PreCommitGateService {
     private final PreCommitSecretScanner secretScanner;
     private final BackendBuildService buildService;
     private final Instance<DependencyVulnerabilityPort> vulnerabilityPorts;
-    private final UiEventPublisher uiEventPublisher;
+    private final Event<UiEvent> uiEvents;
 
     @Inject
     public PreCommitGateService(
         PreCommitSecretScanner secretScanner,
         BackendBuildService buildService,
         Instance<DependencyVulnerabilityPort> vulnerabilityPorts,
-        UiEventPublisher uiEventPublisher
+        Event<UiEvent> uiEvents
     ) {
         this.secretScanner = Objects.requireNonNullElseGet(secretScanner, PreCommitSecretScanner::new);
         this.buildService = buildService;
         this.vulnerabilityPorts = vulnerabilityPorts;
-        this.uiEventPublisher = Objects.requireNonNullElseGet(uiEventPublisher, UiEventPublisher::new);
+        this.uiEvents = uiEvents;
     }
 
     @RegisterForReflection
@@ -141,12 +141,8 @@ public class PreCommitGateService {
     }
 
     private void emitDiagnostic(String taskId, DiagnosticLevel level, String message) {
-        uiEventPublisher.publish(DiagnosticEvent.builder()
-            .taskId(taskId)
-            .phase(PHASE_PRE_COMMIT)
-            .level(level)
-            .message(message)
-            .timestamp(Instant.now())
-            .build());
+        if (nonNull(uiEvents)) {
+            uiEvents.fire(UiEvent.diagnostic(taskId, PHASE_PRE_COMMIT, level, message));
+        }
     }
 }

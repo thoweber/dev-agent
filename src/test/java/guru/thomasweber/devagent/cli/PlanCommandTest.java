@@ -1,14 +1,17 @@
 package guru.thomasweber.devagent.cli;
 
 import guru.thomasweber.devagent.cognitive.CognitiveContextLoader;
+import guru.thomasweber.devagent.cognitive.CognitivePlanner;
 import guru.thomasweber.devagent.cognitive.FullStackPlannerAiService;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.CognitiveContext;
 import guru.thomasweber.devagent.model.DiagnosticEvent;
 import guru.thomasweber.devagent.model.ImplementationPlan;
 import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.testutil.ImplementationPlanMother;
-import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
-import guru.thomasweber.devagent.workspace.UiEventPublisher;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
+import guru.thomasweber.devagent.testutil.RecordingCdiEvent;
+import jakarta.enterprise.event.Event;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -23,7 +26,6 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,13 +42,20 @@ class PlanCommandTest {
     @TempDir
     Path tempDir;
 
-    private static CognitiveContextLoader.CognitiveContext sampleContext() {
-        return CognitiveContextLoader.CognitiveContext.builder()
+    private static CognitiveContext sampleContext() {
+        return CognitiveContext.builder()
             .rulesContext("Use AssertJ")
             .adrs(List.of())
             .formattedAdrs("- [ADR-001]")
             .frameworkGuidance("Quarkus")
             .build();
+    }
+
+    private static CognitivePlanner newCognitivePlanner(
+        FullStackPlannerAiService planner,
+        Event<UiEvent> uiEvents
+    ) {
+        return new CognitivePlanner(planner, JacksonTestFixture.objectMapper(), uiEvents);
     }
 
     @Test
@@ -156,7 +165,7 @@ class PlanCommandTest {
             .thenReturn(ImplementationPlanMother.simple());
 
         PlanCommand command = new PlanCommand(
-            planner, contextLoader, new DevAgentConfigLoader(), new UiEventPublisher(null, new SecretRedactionFilter())
+            newCognitivePlanner(planner, null), contextLoader, new DevAgentConfigLoader(), new RecordingCdiEvent<>()
         );
         CommandLine cmd = new CommandLine(command);
         StringWriter sw = new StringWriter();
@@ -180,12 +189,12 @@ class PlanCommandTest {
         when(contextLoader.load(any(), any(), eq("Empty plan"), any())).thenReturn(sampleContext());
         when(planner.draftPlan("Empty plan", "Use AssertJ", "- [ADR-001]", "Quarkus")).thenReturn(null);
 
-        PlanCommand command = new PlanCommand(planner, contextLoader, new DevAgentConfigLoader(), null);
+        PlanCommand command = new PlanCommand(newCognitivePlanner(planner, null), contextLoader, new DevAgentConfigLoader(), null);
         CommandLine cmd = new CommandLine(command);
         cmd.setOut(new PrintWriter(new StringWriter()));
         assertThat(cmd.execute("--dir=" + tempDir, "Empty plan")).isZero();
 
-        PlanCommand partialWired = new PlanCommand(planner, null, null, null);
+        PlanCommand partialWired = new PlanCommand(newCognitivePlanner(planner, null), null, null, null);
         CommandLine partialCmd = new CommandLine(partialWired);
         partialCmd.setOut(new PrintWriter(new StringWriter()));
         assertThat(partialCmd.execute("--dir=" + tempDir, "Partial")).isZero();
@@ -200,7 +209,7 @@ class PlanCommandTest {
         when(planner.draftPlan("Minimal story", "Use AssertJ", "- [ADR-001]", "Quarkus"))
             .thenReturn(ImplementationPlan.builder().summary("Minimal").phases(List.of("Step 1")).build());
 
-        PlanCommand command = new PlanCommand(planner, contextLoader, null, null);
+        PlanCommand command = new PlanCommand(newCognitivePlanner(planner, null), contextLoader, null, null);
         StringWriter out = new StringWriter();
         CommandLine cmd = new CommandLine(command);
         cmd.setOut(new PrintWriter(out));
@@ -219,7 +228,7 @@ class PlanCommandTest {
         when(planner.draftPlan("Interactive story", "Use AssertJ", "- [ADR-001]", "Quarkus"))
             .thenReturn(ImplementationPlanMother.simple());
 
-        PlanCommand command = new PlanCommand(planner, contextLoader, null, null);
+        PlanCommand command = new PlanCommand(newCognitivePlanner(planner, null), contextLoader, null, null);
         String inputText = reply.isEmpty() ? "" : reply + "\n";
         command.setIn(new BufferedReader(new StringReader(inputText)));
         StringWriter out = new StringWriter();
@@ -243,11 +252,10 @@ class PlanCommandTest {
         when(planner.draftPlan(anyString(), anyString(), anyString(), anyString()))
             .thenReturn(ImplementationPlanMother.simple());
 
-        UiEventPublisher publisher = new UiEventPublisher(null, new SecretRedactionFilter());
-        List<UiEvent> events = new ArrayList<>();
-        publisher.registerSink(events::add);
-
-        PlanCommand command = new PlanCommand(planner, contextLoader, new DevAgentConfigLoader(), publisher);
+        RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
+        PlanCommand command = new PlanCommand(
+            newCognitivePlanner(planner, uiEvents), contextLoader, new DevAgentConfigLoader(), uiEvents
+        );
         StringWriter out = new StringWriter();
         CommandLine cmd = new CommandLine(command);
         cmd.setOut(new PrintWriter(out));
@@ -256,7 +264,7 @@ class PlanCommandTest {
 
         assertThat(exitCode).isZero();
         assertThat(out.toString()).contains("Offline mode enabled (--offline)");
-        assertThat(events)
+        assertThat(uiEvents.events())
             .filteredOn(DiagnosticEvent.class::isInstance)
             .map(DiagnosticEvent.class::cast)
             .anyMatch(e -> e.message().contains("Offline mode enabled (--offline)"));
@@ -276,7 +284,7 @@ class PlanCommandTest {
         CognitiveContextLoader contextLoader = mock(CognitiveContextLoader.class);
 
         PlanCommand command = new PlanCommand(
-            planner, contextLoader, new DevAgentConfigLoader(), new UiEventPublisher(null, new SecretRedactionFilter())
+            newCognitivePlanner(planner, null), contextLoader, new DevAgentConfigLoader(), new RecordingCdiEvent<>()
         );
         StringWriter err = new StringWriter();
         CommandLine cmd = new CommandLine(command);
@@ -307,7 +315,7 @@ class PlanCommandTest {
             .thenReturn(ImplementationPlanMother.simple().toBuilder().phases(List.of()).targetFiles(List.of()).build());
 
         PlanCommand command = new PlanCommand(
-            planner, contextLoader, new DevAgentConfigLoader(), new UiEventPublisher(null, new SecretRedactionFilter())
+            newCognitivePlanner(planner, null), contextLoader, new DevAgentConfigLoader(), new RecordingCdiEvent<>()
         );
         new CommandLine(command).parseArgs("--dir=" + tempDir, "--offline", "--yes", "Empty phases");
         command.run();
