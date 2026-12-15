@@ -48,7 +48,6 @@ import static java.util.Objects.nonNull;
 public class CognitiveTddPipeline {
 
     private static final int DEFAULT_MAX_RETRIES = 3;
-    private static final ObjectMapper JSON_MAPPER = new ObjectMapper();
 
     private final FullStackPlannerAiService plannerAiService;
     private final FullStackCodeSynthesizerAiService coderAiService;
@@ -59,6 +58,7 @@ public class CognitiveTddPipeline {
     private final LoopCircuitBreaker circuitBreaker;
     private final CognitiveContextLoader contextLoader;
     private final UiEventPublisher uiEventPublisher;
+    private final ObjectMapper objectMapper;
     private final SecretRedactionFilter secretFilter = new SecretRedactionFilter();
 
     @Inject
@@ -71,7 +71,8 @@ public class CognitiveTddPipeline {
         GitWorktreeService gitWorktreeService,
         LoopCircuitBreaker circuitBreaker,
         CognitiveContextLoader contextLoader,
-        UiEventPublisher uiEventPublisher
+        UiEventPublisher uiEventPublisher,
+        ObjectMapper objectMapper
     ) {
         this.plannerAiService = plannerAiService;
         this.coderAiService = coderAiService;
@@ -82,6 +83,7 @@ public class CognitiveTddPipeline {
         this.circuitBreaker = circuitBreaker;
         this.contextLoader = contextLoader;
         this.uiEventPublisher = Objects.requireNonNullElseGet(uiEventPublisher, UiEventPublisher::new);
+        this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper must not be null");
     }
 
     @RegisterForReflection
@@ -102,54 +104,36 @@ public class CognitiveTddPipeline {
 
     public CognitiveExecutionResult execute(PipelineRequest request) {
         String taskId = request.state().taskId();
-        CognitiveContextLoader.CognitiveContext ctx = contextLoader.load(
+        CognitiveContextLoader.CognitiveContext context = contextLoader.load(
             request.repoRoot(), request.worktreePath(), request.instruction(), request.config()
         );
 
-        ImplementationPlan plan = runPlanningStage(taskId, request.instruction(), ctx);
-        String approvedPlanJson = serializePlan(plan);
+        ImplementationPlan plan = runPlanningStage(taskId, request.instruction(), context);
+        ImplementationProgress progress = new ImplementationProgress(request, context, serializePlan(plan));
 
         if (!confirmPlanIfApproved(request, plan)) {
-            return CognitiveExecutionResult.builder()
-                .succeeded(false)
-                .approvedPlanJson(approvedPlanJson)
-                .summaryMessage("Execution declined by developer during plan review.")
-                .build();
+            return progress.failed("Execution declined by developer during plan review.");
         }
 
-        int maxRetries = resolveMaxRetries(request.config());
-        List<String> steps = plan.phases();
-        if (steps.isEmpty()) {
-            steps = List.of(request.instruction());
-        }
+        return executeVerificationAndReview(progress, resolveExecutionSteps(plan, request.instruction()));
+    }
 
-        String tddFailure = runInnerTddSteps(taskId, request, ctx, steps, maxRetries);
+    private CognitiveExecutionResult executeVerificationAndReview(ImplementationProgress progress, List<String> steps) {
+        String tddFailure = runInnerTddSteps(progress, steps);
         if (nonNull(tddFailure)) {
-            return CognitiveExecutionResult.builder()
-                .succeeded(false)
-                .approvedPlanJson(approvedPlanJson)
-                .summaryMessage(tddFailure)
-                .build();
+            return progress.failed(tddFailure);
         }
 
         try {
-            String preCommitError = runPreCommitGate(taskId, request);
+            String preCommitError = runPreCommitGate(progress);
             if (nonNull(preCommitError)) {
-                return CognitiveExecutionResult.builder()
-                    .succeeded(false)
-                    .approvedPlanJson(approvedPlanJson)
-                    .summaryMessage(preCommitError)
-                    .build();
+                return progress.failed(preCommitError);
             }
 
-            String firstCandidateSha = captureFirstCandidateSha(request);
-            return runInternalArchitectReviewLoop(taskId, request, ctx, approvedPlanJson, firstCandidateSha, maxRetries);
+            progress.recordFirstCandidateSha(captureFirstCandidateSha(progress.request));
+            return runInternalArchitectReviewLoop(progress);
         } catch (IllegalStateException e) {
-            return CognitiveExecutionResult.builder()
-                .succeeded(false)
-                .approvedPlanJson(approvedPlanJson)
-                .summaryMessage(e.getMessage())
-                .build();
+            return progress.failed(e.getMessage());
         }
     }
 
@@ -203,20 +187,16 @@ public class CognitiveTddPipeline {
         return Objects.requireNonNullElseGet(plan, () -> ImplementationPlan.builder().summary(instruction).build());
     }
 
-    private String runInnerTddSteps(
-        String taskId,
-        PipelineRequest request,
-        CognitiveContextLoader.CognitiveContext ctx,
-        List<String> steps,
-        int maxRetries
-    ) {
+    private String runInnerTddSteps(ImplementationProgress progress, List<String> steps) {
+        PipelineRequest request = progress.request;
+        String taskId = progress.taskId;
         for (int i = 0; i < steps.size(); i++) {
             String step = steps.get(i);
             String stepFeedback = "";
             boolean stepGreen = false;
-            for (int attempt = 0; attempt <= maxRetries; attempt++) {
+            for (int attempt = 0; attempt <= progress.maxRetries; attempt++) {
                 String prompt = "Task: " + request.instruction() + "\nStep " + (i + 1) + "/" + steps.size() + ": " + step + stepFeedback;
-                invokeCoderStep(taskId, prompt, ctx);
+                invokeCoderStep(taskId, prompt, progress.context);
 
                 String buildError = verifyCompileAndTest(taskId, request.worktreePath(), request.targetDir());
                 if (isNull(buildError)) {
@@ -237,71 +217,43 @@ public class CognitiveTddPipeline {
         return null;
     }
 
-    private CognitiveExecutionResult runInternalArchitectReviewLoop(
-        String taskId,
-        PipelineRequest request,
-        CognitiveContextLoader.CognitiveContext ctx,
-        String approvedPlanJson,
-        String firstCandidateSha,
-        int maxRetries
-    ) {
-        int internalTurns = 0;
-        Set<String> triggers = new LinkedHashSet<>();
-        List<String> notes = new ArrayList<>();
+    private CognitiveExecutionResult runInternalArchitectReviewLoop(ImplementationProgress progress) {
+        PipelineRequest request = progress.request;
+        String taskId = progress.taskId;
 
-        for (int attempt = 0; attempt <= maxRetries; attempt++) {
+        for (int attempt = 0; attempt <= progress.maxRetries; attempt++) {
             String diff = computeDiff(request.worktreePath(), request.baseCommit());
             if (diff.isBlank()) {
-                return buildReviewApprovedResult(approvedPlanJson, firstCandidateSha, internalTurns, triggers, notes, "Cognitive TDD pipeline completed cleanly");
+                return progress.succeeded("Cognitive TDD pipeline completed cleanly");
             }
 
-            GateVerdict verdict = architectGatekeeper.evaluate(diff, ctx.adrs());
+            GateVerdict verdict = architectGatekeeper.evaluate(diff, progress.context.adrs());
             if (isNull(verdict) || verdict.approved()) {
                 circuitBreaker.recordSuccess(taskId);
-                return buildReviewApprovedResult(
-                    approvedPlanJson, firstCandidateSha, internalTurns, triggers, notes, resolveApprovalSummary(verdict)
-                );
+                return progress.succeeded(resolveApprovalSummary(verdict));
             }
 
-            internalTurns++;
-            triggers.add("ARCHITECT_GATE");
             String rejectionDetail = formatRejectionDetail(verdict);
-            notes.add("ArchitectGatekeeper rejection #" + internalTurns + ": " + rejectionDetail);
+            progress.recordGatekeeperRejection(rejectionDetail);
             emitDiagnostic(taskId, CognitivePhase.GATEKEEPER.name(), DiagnosticLevel.WARN, rejectionDetail);
 
-            String remediationHalt = remediateGatekeeperRejection(
-                taskId, request, ctx, maxRetries, attempt, verdict, rejectionDetail, notes
-            );
-            if (nonNull(remediationHalt)) {
-                return buildFailedResult(
-                    approvedPlanJson, firstCandidateSha, internalTurns, triggers, notes, remediationHalt
+            if (attempt == progress.maxRetries) {
+                return progress.failed(
+                    "ArchitectGatekeeper rejected diff after " + progress.internalReviewTurns + " turn(s): " + verdict.summary()
                 );
+            }
+            String remediationHalt = remediateGatekeeperRejection(progress, rejectionDetail);
+            if (nonNull(remediationHalt)) {
+                return progress.failed(remediationHalt);
             }
         }
 
-        return buildFailedResult(
-            approvedPlanJson,
-            firstCandidateSha,
-            internalTurns,
-            triggers,
-            notes,
-            "ArchitectGatekeeper remediation exhausted"
-        );
+        return progress.failed("ArchitectGatekeeper remediation exhausted");
     }
 
-    private String remediateGatekeeperRejection(
-        String taskId,
-        PipelineRequest request,
-        CognitiveContextLoader.CognitiveContext ctx,
-        int maxRetries,
-        int attempt,
-        GateVerdict verdict,
-        String rejectionDetail,
-        List<String> notes
-    ) {
-        if (attempt == maxRetries) {
-            return "ArchitectGatekeeper rejected diff after " + (attempt + 1) + " turn(s): " + verdict.summary();
-        }
+    private String remediateGatekeeperRejection(ImplementationProgress progress, String rejectionDetail) {
+        PipelineRequest request = progress.request;
+        String taskId = progress.taskId;
         LoopAction action = circuitBreaker.recordFailure(taskId, rejectionDetail, request.worktreePath());
         if (action == LoopAction.TRIP_AND_HALT) {
             return "ArchitectGatekeeper remediation halted by circuit breaker";
@@ -309,14 +261,14 @@ public class CognitiveTddPipeline {
         String fixPrompt = "Resolve the following Architectural Gatekeeper violations:\n"
             + rejectionDetail
             + buildLoopFeedback(action, "");
-        invokeCoderStep(taskId, fixPrompt, ctx);
+        invokeCoderStep(taskId, fixPrompt, progress.context);
 
         String buildError = verifyCompileAndTest(taskId, request.worktreePath(), request.targetDir());
-        String buildHaltedReason = healPostGatekeeperBuild(taskId, request, ctx, maxRetries, buildError, notes);
+        String buildHaltedReason = healPostGatekeeperBuild(progress, buildError);
         if (nonNull(buildHaltedReason)) {
             return buildHaltedReason;
         }
-        return runPreCommitGate(taskId, request);
+        return runPreCommitGate(progress);
     }
 
     private static String resolveApprovalSummary(GateVerdict verdict) {
@@ -326,43 +278,19 @@ public class CognitiveTddPipeline {
         return "Approved by ArchitectGatekeeper";
     }
 
-    private static CognitiveExecutionResult buildReviewApprovedResult(
-        String approvedPlanJson,
-        String firstCandidateSha,
-        int internalTurns,
-        Set<String> triggers,
-        List<String> notes,
-        String summaryMessage
-    ) {
-        return CognitiveExecutionResult.builder()
-            .succeeded(true)
-            .approvedPlanJson(approvedPlanJson)
-            .firstCandidateSha(firstCandidateSha)
-            .internalReviewTurns(internalTurns)
-            .triggerSources(List.copyOf(triggers))
-            .remediationNotes(List.copyOf(notes))
-            .summaryMessage(summaryMessage)
-            .build();
-    }
-
-    private String healPostGatekeeperBuild(
-        String taskId,
-        PipelineRequest request,
-        CognitiveContextLoader.CognitiveContext ctx,
-        int maxRetries,
-        String initialBuildError,
-        List<String> notes
-    ) {
+    private String healPostGatekeeperBuild(ImplementationProgress progress, String initialBuildError) {
+        PipelineRequest request = progress.request;
+        String taskId = progress.taskId;
         String buildError = initialBuildError;
-        for (int buildAttempt = 0; buildAttempt < maxRetries && nonNull(buildError); buildAttempt++) {
-            notes.add("Post-gatekeeper build issue: " + buildError);
+        for (int buildAttempt = 0; buildAttempt < progress.maxRetries && nonNull(buildError); buildAttempt++) {
+            progress.recordBuildNote(buildError);
             LoopAction buildAction = circuitBreaker.recordFailure(taskId, buildError, request.worktreePath());
             if (buildAction == LoopAction.TRIP_AND_HALT) {
                 return "Post-gatekeeper build remediation halted by circuit breaker: " + buildError;
             }
             String buildFixPrompt = "Fix the following build/test failure introduced during architectural remediation:"
                 + buildLoopFeedback(buildAction, buildError);
-            invokeCoderStep(taskId, buildFixPrompt, ctx);
+            invokeCoderStep(taskId, buildFixPrompt, progress.context);
             buildError = verifyCompileAndTest(taskId, request.worktreePath(), request.targetDir());
             if (isNull(buildError)) {
                 circuitBreaker.recordSuccess(taskId);
@@ -372,25 +300,6 @@ public class CognitiveTddPipeline {
             return "Post-gatekeeper build retries exhausted: " + buildError;
         }
         return null;
-    }
-
-    private static CognitiveExecutionResult buildFailedResult(
-        String approvedPlanJson,
-        String firstCandidateSha,
-        int internalTurns,
-        Set<String> triggers,
-        List<String> notes,
-        String summaryMessage
-    ) {
-        return CognitiveExecutionResult.builder()
-            .succeeded(false)
-            .approvedPlanJson(approvedPlanJson)
-            .firstCandidateSha(firstCandidateSha)
-            .internalReviewTurns(internalTurns)
-            .triggerSources(List.copyOf(triggers))
-            .remediationNotes(List.copyOf(notes))
-            .summaryMessage(summaryMessage)
-            .build();
     }
 
     private void invokeCoderStep(String taskId, String prompt, CognitiveContextLoader.CognitiveContext ctx) {
@@ -460,13 +369,14 @@ public class CognitiveTddPipeline {
         return null;
     }
 
-    private String runPreCommitGate(String taskId, PipelineRequest request) {
+    private String runPreCommitGate(ImplementationProgress progress) {
         if (isNull(preCommitGateService)) {
             return null;
         }
+        PipelineRequest request = progress.request;
         String diff = computeDiff(request.worktreePath(), request.baseCommit());
         PreCommitGateService.PreCommitGateResult gateResult = preCommitGateService.evaluate(
-            taskId, request.worktreePath(), diff, request.config(), request.offline()
+            progress.taskId, request.worktreePath(), diff, request.config(), request.offline()
         );
         if (!gateResult.passed()) {
             return gateResult.summary();
@@ -522,11 +432,77 @@ public class CognitiveTddPipeline {
         return DEFAULT_MAX_RETRIES;
     }
 
-    private static String serializePlan(ImplementationPlan plan) {
+    private String serializePlan(ImplementationPlan plan) {
         try {
-            return JSON_MAPPER.writeValueAsString(plan);
+            return objectMapper.writeValueAsString(plan);
         } catch (JsonProcessingException _) {
             return "{}";
+        }
+    }
+
+    private static List<String> resolveExecutionSteps(ImplementationPlan plan, String instruction) {
+        if (plan.phases().isEmpty()) {
+            return List.of(instruction);
+        }
+        return plan.phases();
+    }
+
+    private static final class ImplementationProgress {
+
+        private final String taskId;
+        private final PipelineRequest request;
+        private final CognitiveContextLoader.CognitiveContext context;
+        private final int maxRetries;
+        private final String approvedPlanJson;
+        private String firstCandidateSha;
+        private int internalReviewTurns;
+        private final Set<String> triggerSources = new LinkedHashSet<>();
+        private final List<String> remediationNotes = new ArrayList<>();
+
+        private ImplementationProgress(
+            PipelineRequest request,
+            CognitiveContextLoader.CognitiveContext context,
+            String approvedPlanJson
+        ) {
+            this.taskId = request.state().taskId();
+            this.request = request;
+            this.context = context;
+            this.maxRetries = resolveMaxRetries(request.config());
+            this.approvedPlanJson = approvedPlanJson;
+        }
+
+        private void recordFirstCandidateSha(String sha) {
+            this.firstCandidateSha = sha;
+        }
+
+        private void recordGatekeeperRejection(String rejectionDetail) {
+            this.internalReviewTurns++;
+            this.triggerSources.add("ARCHITECT_GATE");
+            this.remediationNotes.add("ArchitectGatekeeper rejection #" + internalReviewTurns + ": " + rejectionDetail);
+        }
+
+        private void recordBuildNote(String buildError) {
+            this.remediationNotes.add("Post-gatekeeper build issue: " + buildError);
+        }
+
+        private CognitiveExecutionResult succeeded(String summaryMessage) {
+            return buildResult(true, summaryMessage);
+        }
+
+        private CognitiveExecutionResult failed(String summaryMessage) {
+            return buildResult(false, summaryMessage);
+        }
+
+        private CognitiveExecutionResult buildResult(boolean succeeded, String summaryMessage) {
+            return CognitiveExecutionResult.builder()
+                .succeeded(succeeded)
+                .approvedPlanJson(approvedPlanJson)
+                .firstCandidateSha(firstCandidateSha)
+                .internalReviewTurns(internalReviewTurns)
+                .triggerSources(List.copyOf(triggerSources))
+                .remediationNotes(List.copyOf(remediationNotes))
+                .summaryMessage(summaryMessage)
+                .build();
         }
     }
 

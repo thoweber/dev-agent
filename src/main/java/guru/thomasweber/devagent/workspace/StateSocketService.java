@@ -1,8 +1,6 @@
 package guru.thomasweber.devagent.workspace;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.WorkerProcess;
 import guru.thomasweber.devagent.model.WorktreeState;
@@ -44,17 +42,9 @@ public class StateSocketService {
         SecretRedactionFilter secretFilter,
         WorkspaceContextResolver workspaceResolver
     ) {
-        this.objectMapper = Objects.requireNonNullElseGet(objectMapper, StateSocketService::createDefaultObjectMapper);
+        this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper must not be null");
         this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
         this.workspaceResolver = Objects.requireNonNullElseGet(workspaceResolver, WorkspaceContextResolver::new);
-    }
-
-    public StateSocketService(SecretRedactionFilter secretFilter, WorkspaceContextResolver workspaceResolver) {
-        this(createDefaultObjectMapper(), secretFilter, workspaceResolver);
-    }
-
-    public StateSocketService() {
-        this(createDefaultObjectMapper(), new SecretRedactionFilter(), new WorkspaceContextResolver());
     }
 
     public Path resolveStateFile(Path repoRoot, TaskId taskId) {
@@ -175,11 +165,5 @@ public class StateSocketService {
             .lastMessage(cleanMessage)
             .updatedAt(now)
             .build();
-    }
-
-    public static ObjectMapper createDefaultObjectMapper() {
-        return new ObjectMapper()
-            .registerModule(new JavaTimeModule())
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     }
 }

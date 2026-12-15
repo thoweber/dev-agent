@@ -6,6 +6,7 @@ import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.spi.build.SanitizedLog;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.TaskRunMother;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import org.junit.jupiter.api.DisplayName;
@@ -37,7 +38,7 @@ class WorktreeTaskExecutorTest {
     void givenPassingBuildAndExistingRun_whenExecuted_thenMergesNotifiesAndPrunes() throws IOException {
         Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-EX-1"));
         Files.writeString(worktreeDir.resolve("pom.xml"), "<project/>");
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         StateSyncService syncService = mock(StateSyncService.class);
         BackendBuildService buildService = mock(BackendBuildService.class);
         DesktopAlertService alertService = mock(DesktopAlertService.class);
@@ -114,7 +115,7 @@ class WorktreeTaskExecutorTest {
     void givenFailingBuildOrException_whenExecuted_thenMarksFailedAndRetainsWorktree() throws IOException {
         Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-EX-2"));
         Files.writeString(worktreeDir.resolve("build.gradle"), "// gradle");
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         StateSyncService syncService = mock(StateSyncService.class);
         BackendBuildService buildService = mock(BackendBuildService.class);
         DesktopAlertService alertService = mock(DesktopAlertService.class);
@@ -179,7 +180,7 @@ class WorktreeTaskExecutorTest {
     @DisplayName("Given custom SPI build system without pom.xml and error-flagged log with zero exit code - fails verification cleanly")
     void givenCustomSpiBuildSystemWithErrors_whenExecuted_thenFailsVerification() throws IOException {
         Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-SPI-1"));
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         StateSyncService syncService = mock(StateSyncService.class);
         BackendBuildService buildService = mock(BackendBuildService.class);
         DesktopAlertService alertService = mock(DesktopAlertService.class);
@@ -267,7 +268,7 @@ class WorktreeTaskExecutorTest {
         TaskPersistenceService persistence = mock(TaskPersistenceService.class);
         GitWorktreeService gitService = mock(GitWorktreeService.class);
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
-            new StateSocketService(),
+            JacksonTestFixture.stateSocketService(),
             mock(StateSyncService.class),
             mock(BackendBuildService.class),
             mock(DesktopAlertService.class),
@@ -313,7 +314,7 @@ class WorktreeTaskExecutorTest {
         executor.commitPendingLocalChangesSafely(tempDir, "TASK-BASE");
 
         WorktreeTaskExecutor withoutGit = new WorktreeTaskExecutor(
-            new StateSocketService(), null, null, null, null, null
+            JacksonTestFixture.stateSocketService(), null, null, null, null, null
         );
         withoutGit.commitPendingLocalChangesSafely(tempDir, "TASK-BASE");
         assertThat(withoutGit.resolveCommitSafely(tempDir, "fallback-only")).isEqualTo("fallback-only");

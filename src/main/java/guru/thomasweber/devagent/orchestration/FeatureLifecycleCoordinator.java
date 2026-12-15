@@ -50,7 +50,7 @@ public class FeatureLifecycleCoordinator {
         RetrospectiveLearningCoordinator retrospectiveCoordinator,
         DevAgentConfigLoader configLoader
     ) {
-        this.worktreeTaskExecutor = Objects.requireNonNullElseGet(worktreeTaskExecutor, WorktreeTaskExecutor::new);
+        this.worktreeTaskExecutor = Objects.requireNonNull(worktreeTaskExecutor, "worktreeTaskExecutor must not be null");
         this.cognitivePipeline = cognitivePipeline;
         this.remoteDeliveryOrchestrator = remoteDeliveryOrchestrator;
         this.retrospectiveCoordinator = retrospectiveCoordinator;

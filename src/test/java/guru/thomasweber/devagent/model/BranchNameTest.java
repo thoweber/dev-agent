@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.model;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -30,7 +31,7 @@ class BranchNameTest {
 
         assertThat(BranchName.forTask(taskId).value()).isEqualTo("feature/TASK-501");
 
-        ObjectMapper mapper = new ObjectMapper();
+        ObjectMapper mapper = JacksonTestFixture.objectMapper();
         String json = mapper.writeValueAsString(rendered);
         assertThat(mapper.readValue(json, BranchName.class)).isEqualTo(rendered);
     }

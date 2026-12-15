@@ -107,18 +107,6 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
         );
     }
 
-    public FeatureCommand() {
-        this(
-            new GitWorktreeService(),
-            new StateSocketService(),
-            new LocalWorkerLimiter(),
-            new DetachedWorkerLauncher(),
-            new ProjectIdResolver(),
-            new DevAgentConfigLoader(),
-            new FeatureLifecycleCoordinator(new WorktreeTaskExecutor())
-        );
-    }
-
     @Override
     public void run() {
         call();

@@ -12,6 +12,7 @@
 ## 2. Java 25 & Quarkus 3.40 Conventions
 * Use modern Java 25 constructs: immutable `record` for Value Objects, DTOs, and verdicts; sealed interfaces for domain events; pattern matching in `switch`.
 * **Constructor Injection:** Always pass dependencies as constructor arguments rather than annotating fields with `@Inject`. Declare all injected dependency fields as `final` and use `@RequiredArgsConstructor`.
+* **Injected Jackson `ObjectMapper`:** Production services and CLI commands requiring JSON serialization MUST inject Quarkus's CDI-managed `ObjectMapper` via their `@Inject` constructor rather than calling `new ObjectMapper()`, `JsonMapper.builder()`, or `createDefaultObjectMapper()` fallbacks (enforced via `AgentArchitectureTest`).
 * Use `@ApplicationScoped` for CDI singletons and tools.
 * **ArchUnit Native Compliance:**
   * All tools (`@Tool`) MUST be declared in `@ApplicationScoped` classes.

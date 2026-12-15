@@ -9,6 +9,7 @@ import guru.thomasweber.devagent.model.ImplementationPlan;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeState;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import guru.thomasweber.devagent.testutil.WorktreeTestFixture;
 import guru.thomasweber.devagent.spi.build.SanitizedLog;
@@ -18,8 +19,10 @@ import guru.thomasweber.devagent.workspace.DetachedWorkerLauncher;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.LocalWorkerLimiter;
 import guru.thomasweber.devagent.workspace.ProjectIdResolver;
+import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import guru.thomasweber.devagent.workspace.StateSocketService;
 import guru.thomasweber.devagent.workspace.StateSyncService;
+import guru.thomasweber.devagent.workspace.SubprocessExecutor;
 import guru.thomasweber.devagent.workspace.WorkspaceContextResolver;
 import guru.thomasweber.devagent.workspace.WorktreeTaskExecutor;
 import org.junit.jupiter.api.DisplayName;
@@ -27,7 +30,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import picocli.CommandLine;
-import picocli.CommandLine.IFactory;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -52,10 +54,32 @@ class FeatureCommandTest {
     @TempDir
     Path tempDir;
 
+    private static FeatureCommand newFeatureCommand() {
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
+        WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
+            socketService,
+            JacksonTestFixture.stateSyncService(),
+            new BackendBuildService(new WorkspaceContextResolver(), new SubprocessExecutor()),
+            new DesktopAlertService(),
+            new TaskPersistenceService(),
+            new GitWorktreeService(),
+            new SecretRedactionFilter()
+        );
+        return new FeatureCommand(
+            new GitWorktreeService(),
+            socketService,
+            JacksonTestFixture.localWorkerLimiter(),
+            JacksonTestFixture.detachedWorkerLauncher(),
+            new ProjectIdResolver(),
+            new DevAgentConfigLoader(),
+            executor
+        );
+    }
+
     @Test
     @DisplayName("Given feature command with instruction - when executed - then outputs initiating execution message")
     void testFeatureCommandExecution() {
-        FeatureCommand command = new FeatureCommand();
+        FeatureCommand command = newFeatureCommand();
         CommandLine cmd = new CommandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
@@ -70,7 +94,7 @@ class FeatureCommandTest {
     @Test
     @DisplayName("Given feature command with instruction and flags - when parsed - then sets properties correctly")
     void testFeatureCommandFlags() {
-        FeatureCommand command = new FeatureCommand();
+        FeatureCommand command = newFeatureCommand();
         CommandLine cmd = new CommandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
@@ -96,7 +120,7 @@ class FeatureCommandTest {
     @Test
     @DisplayName("Given feature command without instruction - when executed - then returns warning message")
     void testFeatureCommandWithoutInstruction() {
-        FeatureCommand command = new FeatureCommand();
+        FeatureCommand command = newFeatureCommand();
         CommandLine cmd = new CommandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
@@ -116,7 +140,7 @@ class FeatureCommandTest {
     @Test
     @DisplayName("Given feature command - when executed with --help - then outputs feature subcommand usage and exit code 0")
     void testHelpOption() {
-        FeatureCommand command = new FeatureCommand();
+        FeatureCommand command = newFeatureCommand();
         CommandLine cmd = new CommandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
@@ -139,7 +163,7 @@ class FeatureCommandTest {
     @DisplayName("Given git repository and --detach - when feature executed - then allocates worktree, launches detached worker, and writes PID to state.json")
     void testFeatureDetachedLaunchesWorkerInWorktree() throws IOException {
         Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-DETACH"));
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         DetachedWorkerLauncher launcher = mock(DetachedWorkerLauncher.class);
         DesktopAlertService alertService = mock(DesktopAlertService.class);
@@ -208,7 +232,7 @@ class FeatureCommandTest {
     @DisplayName("Given git repository without --detach - when feature executed - then executes foreground inside worktree and sends desktop alert")
     void testFeatureForegroundExecutesInWorktreeAndNotifies() throws IOException {
         Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-FG"));
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         DetachedWorkerLauncher launcher = mock(DetachedWorkerLauncher.class);
         DesktopAlertService alertService = mock(DesktopAlertService.class);
@@ -255,7 +279,7 @@ class FeatureCommandTest {
     void testFeatureForegroundBuildOutcomes() throws IOException {
         Path wtOk = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-OK"));
         Files.writeString(wtOk.resolve("pom.xml"), "<project/>");
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         DetachedWorkerLauncher launcher = mock(DetachedWorkerLauncher.class);
         DesktopAlertService alertService = mock(DesktopAlertService.class);
@@ -312,13 +336,13 @@ class FeatureCommandTest {
 
         FeatureCommand command = new FeatureCommand(
             worktreeService,
-            new StateSocketService(),
-            new LocalWorkerLimiter(),
+            JacksonTestFixture.stateSocketService(),
+            JacksonTestFixture.localWorkerLimiter(),
             mock(DetachedWorkerLauncher.class),
             new ProjectIdResolver(new WorkspaceContextResolver(tempDir)),
             new DevAgentConfigLoader(),
             new WorktreeTaskExecutor(
-                new StateSocketService(),
+                JacksonTestFixture.stateSocketService(),
                 mock(StateSyncService.class),
                 mock(BackendBuildService.class),
                 mock(DesktopAlertService.class),
@@ -356,13 +380,13 @@ class FeatureCommandTest {
 
         FeatureCommand featureCommand = new FeatureCommand(
             worktreeService,
-            new StateSocketService(),
-            new LocalWorkerLimiter(),
+            JacksonTestFixture.stateSocketService(),
+            JacksonTestFixture.localWorkerLimiter(),
             launcher,
             new ProjectIdResolver(new WorkspaceContextResolver(tempDir)),
             new DevAgentConfigLoader(),
             new WorktreeTaskExecutor(
-                new StateSocketService(),
+                JacksonTestFixture.stateSocketService(),
                 mock(StateSyncService.class),
                 mock(BackendBuildService.class),
                 mock(DesktopAlertService.class),
@@ -372,16 +396,7 @@ class FeatureCommandTest {
         );
         CommandLine cmd = new CommandLine(
             new DevAgentCommand(),
-            new IFactory() {
-                @Override
-                @SuppressWarnings("unchecked")
-                public <K> K create(Class<K> cls) throws Exception {
-                    if (cls == FeatureCommand.class) {
-                        return (K) featureCommand;
-                    }
-                    return CommandLine.defaultFactory().create(cls);
-                }
-            }
+            JacksonTestFixture.cliCommandFactory(featureCommand)
         );
         StringWriter out = new StringWriter();
         cmd.setOut(new PrintWriter(out));
@@ -413,13 +428,13 @@ class FeatureCommandTest {
 
         FeatureCommand command = new FeatureCommand(
             worktreeService,
-            new StateSocketService(),
-            new LocalWorkerLimiter(),
+            JacksonTestFixture.stateSocketService(),
+            JacksonTestFixture.localWorkerLimiter(),
             launcher,
             new ProjectIdResolver(new WorkspaceContextResolver(tempDir)),
             new DevAgentConfigLoader(),
             new WorktreeTaskExecutor(
-                new StateSocketService(),
+                JacksonTestFixture.stateSocketService(),
                 mock(StateSyncService.class),
                 mock(BackendBuildService.class),
                 mock(DesktopAlertService.class),
@@ -463,8 +478,8 @@ class FeatureCommandTest {
 
         FeatureCommand command = new FeatureCommand(
             worktreeService,
-            new StateSocketService(),
-            new LocalWorkerLimiter(),
+            JacksonTestFixture.stateSocketService(),
+            JacksonTestFixture.localWorkerLimiter(),
             mock(DetachedWorkerLauncher.class),
             new ProjectIdResolver(new WorkspaceContextResolver(tempDir)),
             new DevAgentConfigLoader(),
@@ -522,7 +537,7 @@ class FeatureCommandTest {
         });
 
         FeatureCommand interactiveYes = new FeatureCommand(
-            worktreeService, new StateSocketService(), new LocalWorkerLimiter(), mock(DetachedWorkerLauncher.class),
+            worktreeService, JacksonTestFixture.stateSocketService(), JacksonTestFixture.localWorkerLimiter(), mock(DetachedWorkerLauncher.class),
             new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), new DevAgentConfigLoader(), executor
         );
         interactiveYes.setIn(new BufferedReader(new StringReader("yes\n")));
@@ -533,7 +548,7 @@ class FeatureCommandTest {
         assertThat(yesOut.toString()).contains("Approve generated plan");
 
         FeatureCommand interactiveNo = new FeatureCommand(
-            worktreeService, new StateSocketService(), new LocalWorkerLimiter(), mock(DetachedWorkerLauncher.class),
+            worktreeService, JacksonTestFixture.stateSocketService(), JacksonTestFixture.localWorkerLimiter(), mock(DetachedWorkerLauncher.class),
             new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), new DevAgentConfigLoader(), executor
         );
         interactiveNo.setIn(new BufferedReader(new StringReader("n\n")));
@@ -542,7 +557,7 @@ class FeatureCommandTest {
         assertThat(noCmd.execute("--dir=" + tempDir, "Interactive no")).isEqualTo(1);
 
         FeatureCommand interactiveEof = new FeatureCommand(
-            worktreeService, new StateSocketService(), new LocalWorkerLimiter(), mock(DetachedWorkerLauncher.class),
+            worktreeService, JacksonTestFixture.stateSocketService(), JacksonTestFixture.localWorkerLimiter(), mock(DetachedWorkerLauncher.class),
             new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), new DevAgentConfigLoader(), executor
         );
         interactiveEof.setIn(new BufferedReader(new StringReader("")));
@@ -551,7 +566,7 @@ class FeatureCommandTest {
         assertThat(eofCmd.execute("--dir=" + tempDir, "Interactive eof")).isEqualTo(1);
 
         FeatureCommand nonInteractive = new FeatureCommand(
-            worktreeService, new StateSocketService(), new LocalWorkerLimiter(), mock(DetachedWorkerLauncher.class),
+            worktreeService, JacksonTestFixture.stateSocketService(), JacksonTestFixture.localWorkerLimiter(), mock(DetachedWorkerLauncher.class),
             new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), new DevAgentConfigLoader(), executor
         );
         StringWriter nonIntOut = new StringWriter();
@@ -566,7 +581,7 @@ class FeatureCommandTest {
     void givenDetachedWorkerAlreadyProgressed_whenDetachFinishes_thenPreservesWorkerState() {
         Path normalizedRoot = tempDir.toAbsolutePath().normalize();
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         when(worktreeService.isGitRepository(normalizedRoot)).thenReturn(true);
         when(worktreeService.allocateWorktree(eq(normalizedRoot), anyString(), eq("Fast worker"), any(IsolationConfig.class), eq("target-agent")))
             .thenAnswer(inv -> WorktreeTestFixture.allocation(
@@ -589,7 +604,7 @@ class FeatureCommandTest {
             });
 
         FeatureCommand command = new FeatureCommand(
-            worktreeService, socketService, new LocalWorkerLimiter(), launcher,
+            worktreeService, socketService, JacksonTestFixture.localWorkerLimiter(), launcher,
             new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), new DevAgentConfigLoader(),
             mock(WorktreeTaskExecutor.class)
         );

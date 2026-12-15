@@ -12,6 +12,7 @@ This skill governs the implementation of core CDI beans, Picocli CLI commands, w
 ## 1. Picocli & CLI Conventions
 
 * Commands must be annotated with Picocli's `@Command` and implement `Runnable` or `Callable<Integer>`.
+* Constructor-inject Quarkus CDI beans including `ObjectMapper` (`Objects.requireNonNull(objectMapper, ...)`); never instantiate `new ObjectMapper()`, `JsonMapper.builder()`, or hidden no-arg fallback constructors constructing `StateSocketService` or default mappers in production classes (enforced via `AgentArchitectureTest`).
 * Subcommands register on `DevAgentCommand` via `subcommands = { ... }` (internal subprocess entrypoints like `WorkerCommand` use `hidden = true`).
 * `StatusCommand` and `LogsCommand` must NEVER import `..entity..`, `jakarta.persistence..`, or `javax.sql..` (enforced via ArchUnit); read `state.json`, `worker.log`, and `.agents/runs/` directly.
 * Terminal output must use ANSI styling cleanly, degrade gracefully in non-interactive terminals, and honor `--verbose`.

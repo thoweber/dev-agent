@@ -1,11 +1,15 @@
 package guru.thomasweber.devagent;
 
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaCall;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaConstructor;
+import com.tngtech.archunit.core.domain.JavaConstructorCall;
 import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.core.domain.properties.HasName;
 import com.tngtech.archunit.junit.AnalyzeClasses;
@@ -28,6 +32,7 @@ import guru.thomasweber.devagent.spi.build.FrontendBuildSystem;
 import guru.thomasweber.devagent.spi.build.MavenOutputParser;
 import guru.thomasweber.devagent.spi.framework.BackendFrameworkConvention;
 import guru.thomasweber.devagent.spi.framework.FrontendFrameworkConvention;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.workspace.DetachedWorkerLauncher;
 import guru.thomasweber.devagent.workspace.DigestUtils;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
@@ -428,4 +433,32 @@ public class AgentArchitectureTest {
             .andShould().beRecords()
             .andShould().beAnnotatedWith(RegisterForReflection.class)
             .as("Typed UI events must be immutable @RegisterForReflection records in model/ (ADR-016)");
+
+    private static final DescribedPredicate<JavaConstructorCall> OBJECT_MAPPER_CONSTRUCTOR =
+        new DescribedPredicate<>("call ObjectMapper or subclass constructor") {
+            @Override
+            public boolean test(JavaConstructorCall call) {
+                return call.getTargetOwner().isAssignableTo(ObjectMapper.class);
+            }
+        };
+
+    @ArchTest
+    public static final ArchRule productionAndIntegrationClassesMustInjectObjectMapper =
+        noClasses()
+            .that().resideInAPackage("guru.thomasweber.devagent..")
+            .and().haveNameNotMatching(".*(Test|Mother|Fixture|Assert)(\\$.*)?$")
+            .should().callConstructorWhere(OBJECT_MAPPER_CONSTRUCTOR)
+            .orShould().callMethod(JsonMapper.class, "builder")
+            .orShould().callMethod(JsonMapper.class, "builder", JsonFactory.class)
+            .as("Production beans and @QuarkusTest *IT suites must inject CDI ObjectMapper rather than instantiating ObjectMapper/JsonMapper directly");
+
+    @ArchTest
+    public static final ArchRule unitTestsMustReuseJacksonTestFixture =
+        noClasses()
+            .that().resideInAPackage("guru.thomasweber.devagent..")
+            .and().doNotHaveFullyQualifiedName(JacksonTestFixture.class.getName())
+            .should().callConstructorWhere(OBJECT_MAPPER_CONSTRUCTOR)
+            .orShould().callMethod(JsonMapper.class, "builder")
+            .orShould().callMethod(JsonMapper.class, "builder", JsonFactory.class)
+            .as("Non-CDI unit tests must obtain configured ObjectMapper instances from JacksonTestFixture rather than calling new ObjectMapper()");
 }

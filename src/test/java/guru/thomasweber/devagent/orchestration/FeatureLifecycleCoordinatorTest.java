@@ -11,6 +11,7 @@ import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.remote.RemoteDeliveryOrchestrator;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.LessonRetrospectiveMother;
 import guru.thomasweber.devagent.testutil.PullRequestRefMother;
 import guru.thomasweber.devagent.testutil.TaskRunMother;
@@ -55,7 +56,7 @@ class FeatureLifecycleCoordinatorTest {
     @DisplayName("Given promoted remote PR - when execute runs - then completes, prints summary, and prunes worktree")
     void givenPromotedPr_whenExecute_thenCompletesAndPrunes() throws IOException {
         Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-REM-1"));
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         BackendBuildService buildService = mock(BackendBuildService.class);
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         RemoteDeliveryOrchestrator orchestrator = mock(RemoteDeliveryOrchestrator.class);
@@ -122,7 +123,7 @@ class FeatureLifecycleCoordinatorTest {
             .build());
 
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
-            new StateSocketService(),
+            JacksonTestFixture.stateSocketService(),
             mock(StateSyncService.class),
             buildService,
             mock(DesktopAlertService.class),
@@ -158,7 +159,7 @@ class FeatureLifecycleCoordinatorTest {
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(false);
 
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
-            new StateSocketService(),
+            JacksonTestFixture.stateSocketService(),
             mock(StateSyncService.class),
             buildService,
             mock(DesktopAlertService.class),
@@ -228,7 +229,7 @@ class FeatureLifecycleCoordinatorTest {
         when(retrospectiveCoordinator.recordAndDistill(any())).thenReturn(LessonRetrospectiveMother.proposed("TASK-COG-1"));
 
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
-            new StateSocketService(),
+            JacksonTestFixture.stateSocketService(),
             mock(StateSyncService.class),
             buildService,
             mock(DesktopAlertService.class),
@@ -283,7 +284,7 @@ class FeatureLifecycleCoordinatorTest {
         );
 
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
-            new StateSocketService(),
+            JacksonTestFixture.stateSocketService(),
             mock(StateSyncService.class),
             buildService,
             mock(DesktopAlertService.class),
@@ -337,7 +338,7 @@ class FeatureLifecycleCoordinatorTest {
         when(retrospectiveCoordinator.recordAndDistill(any())).thenThrow(new IllegalStateException("retro disk full"));
 
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
-            new StateSocketService(),
+            JacksonTestFixture.stateSocketService(),
             mock(StateSyncService.class),
             buildService,
             mock(DesktopAlertService.class),
@@ -381,7 +382,7 @@ class FeatureLifecycleCoordinatorTest {
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(false);
 
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
-            new StateSocketService(),
+            JacksonTestFixture.stateSocketService(),
             mock(StateSyncService.class),
             buildService,
             mock(DesktopAlertService.class),
@@ -412,7 +413,7 @@ class FeatureLifecycleCoordinatorTest {
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(2).build());
 
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
-            new StateSocketService(),
+            JacksonTestFixture.stateSocketService(),
             mock(StateSyncService.class),
             buildService,
             mock(DesktopAlertService.class),
@@ -457,7 +458,7 @@ class FeatureLifecycleCoordinatorTest {
             .thenReturn(null);
 
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
-            new StateSocketService(),
+            JacksonTestFixture.stateSocketService(),
             mock(StateSyncService.class),
             buildService,
             mock(DesktopAlertService.class),

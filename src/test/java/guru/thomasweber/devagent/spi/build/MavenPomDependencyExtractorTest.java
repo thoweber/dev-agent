@@ -175,5 +175,7 @@ class MavenPomDependencyExtractorTest {
         String edgeDiff = "+++\n+++   \n context before header\n+++ pom.xml\n context before hunk\n-old line\n@@ -1,1 +1,2 @@\n context inside hunk\n+<dependency><groupId>org.a</groupId><artifactId>f</artifactId><version>3.0</version></dependency>\n";
         assertThat(MavenPomDependencyExtractor.extractChangedDependencies(edgeDiff, noPropsDir))
             .containsExactly(new DependencyCoordinate("Maven", "org.a:f", "3.0"));
+        assertThat(MavenPomDependencyExtractor.extractChangedDependencies("", noPropsDir)).isEmpty();
+        assertThat(MavenPomDependencyExtractor.extractChangedDependencies("diff --git a/pom.xml b/pom.xml\n+++ b/pom.xml\n", noPropsDir)).isEmpty();
     }
 }

@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.cli;
 
 import guru.thomasweber.devagent.model.WorktreeState;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import guru.thomasweber.devagent.workspace.StateSocketService;
 import io.quarkus.test.junit.main.LaunchResult;
@@ -26,7 +27,7 @@ class DetachedWorkerIT {
     @Test
     @DisplayName("Given seeded state.json socket and worker.log - when status, logs, and abort CLI launched - then operate without locking DB")
     void testStatusLogsAndAbortViaMainLauncher(QuarkusMainLauncher launcher) throws IOException {
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         WorktreeState seeded = WorktreeStateMother.crashed("TASK-IT-CLI")
             .toBuilder()
             .branch("feature/TASK-IT-CLI-demo")

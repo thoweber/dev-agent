@@ -66,7 +66,7 @@ public class RemoteDeliveryOrchestrator {
         this.sonarRemediationService = sonarRemediationService;
         this.codeRabbitTriageService = codeRabbitTriageService;
         this.rulesLoader = Objects.requireNonNullElseGet(rulesLoader, WorkspaceRulesLoader::new);
-        this.phaseTracker = Objects.requireNonNullElseGet(phaseTracker, RemotePhaseTracker::new);
+        this.phaseTracker = Objects.requireNonNull(phaseTracker, "phaseTracker must not be null");
         this.configLoader = Objects.requireNonNullElseGet(configLoader, DevAgentConfigLoader::new);
     }
 

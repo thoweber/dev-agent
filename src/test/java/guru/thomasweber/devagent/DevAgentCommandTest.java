@@ -10,6 +10,7 @@ import guru.thomasweber.devagent.cli.MetricsCommand;
 import guru.thomasweber.devagent.cli.PlanCommand;
 import guru.thomasweber.devagent.cli.ResumeCommand;
 import guru.thomasweber.devagent.cli.StatusCommand;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import picocli.CommandLine;
 
 import java.io.PrintWriter;
@@ -24,11 +25,15 @@ class DevAgentCommandTest {
     @TempDir
     Path tempDir;
 
+    private static CommandLine commandLine(DevAgentCommand root) {
+        return new CommandLine(root, JacksonTestFixture.cliCommandFactory());
+    }
+
     @Test
     @DisplayName("Given root command - when invoked with --help - then prints usage and all subcommands")
     void testHelpOptionDisplaysSubcommands() {
         DevAgentCommand command = new DevAgentCommand();
-        CommandLine cmd = new CommandLine(command);
+        CommandLine cmd = commandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
 
@@ -54,7 +59,7 @@ class DevAgentCommandTest {
     @DisplayName("Given root command - when invoked with --version - then prints correct version")
     void testVersionOption() {
         DevAgentCommand command = new DevAgentCommand();
-        CommandLine cmd = new CommandLine(command);
+        CommandLine cmd = commandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
 
@@ -69,7 +74,7 @@ class DevAgentCommandTest {
     @DisplayName("Given root command - when executed directly - then prints summary and returns exit code 0")
     void testRootCommandExecution() {
         DevAgentCommand command = new DevAgentCommand();
-        CommandLine cmd = new CommandLine(command);
+        CommandLine cmd = commandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
 
@@ -84,7 +89,7 @@ class DevAgentCommandTest {
     @DisplayName("Given root command - when executed with unrecognized subcommand - then returns error exit code")
     void testInvalidSubcommandReturnsErrorCode() {
         DevAgentCommand command = new DevAgentCommand();
-        CommandLine cmd = new CommandLine(command);
+        CommandLine cmd = commandLine(command);
         StringWriter err = new StringWriter();
         cmd.setErr(new PrintWriter(err));
 
@@ -99,7 +104,7 @@ class DevAgentCommandTest {
     @DisplayName("Given all subcommands - when executed under root with --dir - then inherit parent dir correctly")
     void testSubcommandsInheritParentDir() {
         DevAgentCommand root = new DevAgentCommand();
-        CommandLine cmd = new CommandLine(root);
+        CommandLine cmd = commandLine(root);
 
         cmd.execute("--dir=" + tempDir.toString(), "status");
         StatusCommand status = cmd.getSubcommands().get("status").getCommand();
@@ -134,7 +139,7 @@ class DevAgentCommandTest {
     @DisplayName("Given repeatable -v flags before or after subcommand - when executed - then resolves exact verbosity count")
     void testVerbosityTiersBeforeAndAfterSubcommands() {
         DevAgentCommand rootBefore = new DevAgentCommand();
-        CommandLine cmdBefore = new CommandLine(rootBefore);
+        CommandLine cmdBefore = commandLine(rootBefore);
         cmdBefore.execute("-vvv", "--dir=" + tempDir.toString(), "status");
         StatusCommand statusBefore = cmdBefore.getSubcommands().get("status").getCommand();
         assertThat(rootBefore.getVerbosityCount()).isEqualTo(3);
@@ -142,14 +147,14 @@ class DevAgentCommandTest {
         assertThat(rootBefore.isVerbose()).isTrue();
 
         DevAgentCommand rootAfter = new DevAgentCommand();
-        CommandLine cmdAfter = new CommandLine(rootAfter);
+        CommandLine cmdAfter = commandLine(rootAfter);
         cmdAfter.execute("--dir=" + tempDir.toString(), "status", "-vvvv");
         StatusCommand statusAfter = cmdAfter.getSubcommands().get("status").getCommand();
         assertThat(rootAfter.getVerbosityCount()).isEqualTo(4);
         assertThat(statusAfter.getVerbosityCount()).isEqualTo(4);
 
         DevAgentCommand rootDefault = new DevAgentCommand();
-        CommandLine cmdDefault = new CommandLine(rootDefault);
+        CommandLine cmdDefault = commandLine(rootDefault);
         cmdDefault.execute("--dir=" + tempDir.toString(), "status");
         assertThat(rootDefault.getVerbosityCount()).isZero();
         assertThat(rootDefault.isVerbose()).isFalse();

@@ -79,6 +79,9 @@ class RemoteDeliveryPipelineIT {
     @Inject
     RemoteClientFactory remoteClientFactory;
 
+    @Inject
+    ObjectMapper mapper;
+
     @InjectMock
     GitHubRemoteResolver remoteResolver;
 
@@ -93,7 +96,6 @@ class RemoteDeliveryPipelineIT {
 
     private HttpServer server;
     private int port;
-    private final ObjectMapper mapper = new ObjectMapper();
 
     @BeforeEach
     void startMockRemoteServer() throws IOException {
