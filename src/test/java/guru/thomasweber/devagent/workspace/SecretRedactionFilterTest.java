@@ -164,4 +164,17 @@ class SecretRedactionFilterTest {
             """;
         assertThat(filter.scrub(tsSource)).isEqualTo(tsSource);
     }
+
+    @Test
+    @DisplayName("Given inputs with URL credentials, patterns, or credential keys - when detectSecretMatchCategory called - then classifies without exposing secret")
+    void givenSecretInputs_whenDetectSecretMatchCategory_thenClassifiesCleanly() {
+        assertThat(filter.detectSecretMatchCategory(null)).isEmpty();
+        assertThat(filter.detectSecretMatchCategory("   ")).isEmpty();
+        assertThat(filter.detectSecretMatchCategory("String x = \"hello\";")).isEmpty();
+        assertThat(filter.detectSecretMatchCategory("https://user:pass@example.com/repo")).contains("URL_EMBEDDED_CREDENTIAL");
+        assertThat(filter.detectSecretMatchCategory("ghp_1234567890abcdefghijklmnopqrstuvwxyz1234")).contains("CURATED_SECRET_PATTERN");
+        assertThat(filter.detectSecretMatchCategory("password=\"supersecret\"")).contains("CREDENTIAL_ASSIGNMENT");
+        assertThat(filter.detectSecretMatchCategory("secret='supersecret'")).contains("CREDENTIAL_ASSIGNMENT");
+        assertThat(filter.detectSecretMatchCategory("api_token=supersecretvalue")).contains("CREDENTIAL_ASSIGNMENT");
+    }
 }

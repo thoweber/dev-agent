@@ -54,6 +54,10 @@ public class RemoteClientFactory {
         return buildClient(SonarCloudRestClient.class, hostUrl, true);
     }
 
+    public OsvRestClient createOsvRestClient(String baseUrl) {
+        return buildClient(OsvRestClient.class, baseUrl, true);
+    }
+
     private <T> T buildClient(Class<T> clientType, String baseUrl, boolean followRedirects) {
         URI validated = endpointValidator.validateEndpointUri(baseUrl);
         try {

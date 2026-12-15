@@ -8,6 +8,7 @@ import io.quarkus.runtime.LaunchMode;
 import jakarta.enterprise.inject.Instance;
 
 import java.util.Objects;
+import java.util.function.Function;
 
 import static java.util.Objects.nonNull;
 
@@ -25,25 +26,30 @@ final class FallbackChatModelFactory {
         String testModeResponse,
         String normalModeResponse
     ) {
+        return resolveOrDispatch(
+            chatModelInstance,
+            launchMode,
+            _ -> testModeResponse,
+            _ -> normalModeResponse
+        );
+    }
+
+    static ChatModel resolveOrDispatch(
+        Instance<ChatModel> chatModelInstance,
+        LaunchMode launchMode,
+        Function<ChatRequest, String> testResponseFn,
+        Function<ChatRequest, String> normalResponseFn
+    ) {
         if (nonNull(chatModelInstance) && chatModelInstance.isResolvable()) {
             return chatModelInstance.get();
         }
         LaunchMode effectiveMode = Objects.requireNonNullElseGet(launchMode, LaunchMode::current);
-        String response;
-        if (effectiveMode == LaunchMode.TEST) {
-            response = testModeResponse;
-        } else {
-            response = normalModeResponse;
-        }
-        return fixedResponseModel(response);
-    }
-
-    private static ChatModel fixedResponseModel(String responseText) {
+        Function<ChatRequest, String> selector = effectiveMode == LaunchMode.TEST ? testResponseFn : normalResponseFn;
         return new ChatModel() {
             @Override
             public ChatResponse doChat(ChatRequest request) {
                 return ChatResponse.builder()
-                    .aiMessage(AiMessage.from(responseText))
+                    .aiMessage(AiMessage.from(selector.apply(request)))
                     .build();
             }
         };

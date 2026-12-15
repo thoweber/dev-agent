@@ -1,5 +1,7 @@
 package guru.thomasweber.devagent.spi.build;
 
+import guru.thomasweber.devagent.model.DependencyCoordinate;
+import guru.thomasweber.devagent.model.ErrorProneSpec;
 import guru.thomasweber.devagent.workspace.PathGuard;
 import guru.thomasweber.devagent.workspace.TargetDir;
 import io.quarkus.runtime.annotations.RegisterForReflection;
@@ -20,6 +22,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static java.util.Objects.isNull;
+import static java.util.Objects.nonNull;
 
 /**
  * Axis 1 SPI implementation for Maven backend build tooling execution, command synthesis,
@@ -123,6 +126,45 @@ public class MavenBuildSystem implements BackendBuildSystem {
 
         command.add("test-compile");
         return Collections.unmodifiableList(command);
+    }
+
+    @Override
+    public List<String> buildCompileCommand(
+        Path projectRoot,
+        String modulePath,
+        String targetDir,
+        ErrorProneSpec errorProneSpec
+    ) {
+        if (isNull(errorProneSpec) || !errorProneSpec.enabled()) {
+            return buildCompileCommand(projectRoot, modulePath, targetDir);
+        }
+        String effectiveTargetDir = TargetDir.of(targetDir).value();
+        Optional<String> safeModule = BackendBuildSystem.normalizeModulePath(projectRoot, modulePath);
+        Path moduleDir = resolveModuleDir(projectRoot, safeModule);
+        Optional<Path> ephemeralPom = MavenErrorPronePomSynthesizer.synthesize(moduleDir, effectiveTargetDir, errorProneSpec);
+        if (ephemeralPom.isEmpty()) {
+            return buildCompileCommand(projectRoot, modulePath, targetDir);
+        }
+        List<String> command = new ArrayList<>();
+        command.add(resolveExecutable(projectRoot));
+        command.add("-B");
+        command.add("-Dproject.build.directory=" + moduleDir.resolve(effectiveTargetDir).toAbsolutePath().normalize());
+        command.add("-f");
+        command.add(ephemeralPom.get().toString());
+        command.add("test-compile");
+        return Collections.unmodifiableList(command);
+    }
+
+    @Override
+    public List<DependencyCoordinate> extractChangedDependencies(String unifiedDiff, Path projectRoot) {
+        return MavenPomDependencyExtractor.extractChangedDependencies(unifiedDiff, projectRoot);
+    }
+
+    private static Path resolveModuleDir(Path projectRoot, Optional<String> safeModule) {
+        if (nonNull(projectRoot) && safeModule.isPresent()) {
+            return projectRoot.resolve(safeModule.get());
+        }
+        return projectRoot;
     }
 
     @Override

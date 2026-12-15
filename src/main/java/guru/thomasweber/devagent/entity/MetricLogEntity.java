@@ -1,9 +1,12 @@
 package guru.thomasweber.devagent.entity;
 
+import guru.thomasweber.devagent.model.CognitivePhase;
 import io.quarkus.hibernate.orm.panache.PanacheEntityBase;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -29,6 +32,10 @@ public class MetricLogEntity extends PanacheEntityBase {
 
     @Column(name = "phase_name", nullable = false)
     public String phaseName;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cognitive_phase", length = 32)
+    public CognitivePhase cognitivePhase;
 
     @Column(name = "model_name", nullable = false)
     public String modelName;

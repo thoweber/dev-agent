@@ -1,5 +1,8 @@
 package guru.thomasweber.devagent.spi.build;
 
+import guru.thomasweber.devagent.model.DependencyCoordinate;
+import guru.thomasweber.devagent.model.ErrorProneSpec;
+
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
@@ -24,7 +27,20 @@ public interface BackendBuildSystem {
 
     List<String> buildCompileCommand(Path projectRoot, String modulePath, String targetDir);
 
+    default List<String> buildCompileCommand(
+        Path projectRoot,
+        String modulePath,
+        String targetDir,
+        ErrorProneSpec errorProneSpec
+    ) {
+        return buildCompileCommand(projectRoot, modulePath, targetDir);
+    }
+
     List<String> buildTestCommand(Path projectRoot, String modulePath, String testPattern, String targetDir);
+
+    default List<DependencyCoordinate> extractChangedDependencies(String unifiedDiff, Path projectRoot) {
+        return List.of();
+    }
 
     SanitizedLog sanitizeOutput(String rawStdout, String rawStderr);
 

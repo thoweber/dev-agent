@@ -33,6 +33,8 @@ class RemoteClientFactoryTest {
             .isInstanceOf(RemoteException.class);
         assertThatThrownBy(() -> plainFactory.createSonarCloudRestClient("https://sonarcloud.io"))
             .isInstanceOf(RemoteException.class);
+        assertThatThrownBy(() -> plainFactory.createOsvRestClient("https://api.osv.dev"))
+            .isInstanceOf(RemoteException.class);
         assertThatThrownBy(() -> plainFactory.createGitHubRestClient("https://token:ghp_1234567890abcdefghijklmnopqrstuvwxyz1234@api.github.com"))
             .isInstanceOf(RemoteException.class)
             .hasMessageNotContaining("ghp_1234567890");

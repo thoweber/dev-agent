@@ -3,6 +3,7 @@ package guru.thomasweber.devagent.workspace;
 import jakarta.enterprise.context.ApplicationScoped;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 import static java.util.Objects.isNull;
@@ -51,6 +52,35 @@ public class SecretRedactionFilter {
 
     public SanitizedOutput sanitize(String input) {
         return SanitizedOutput.of(input, this);
+    }
+
+    public Optional<String> detectSecretMatchCategory(String input) {
+        if (isNull(input) || input.isBlank()) {
+            return Optional.empty();
+        }
+        if (URL_CREDENTIALS.matcher(input).find()) {
+            return Optional.of("URL_EMBEDDED_CREDENTIAL");
+        }
+        for (Pattern pattern : SECRET_PATTERNS) {
+            if (pattern.matcher(input).find()) {
+                return Optional.of("CURATED_SECRET_PATTERN");
+            }
+        }
+        if (matchesAny(input, KEY_DOUBLE_QUOTED_PATTERNS)
+            || matchesAny(input, KEY_SINGLE_QUOTED_PATTERNS)
+            || matchesAny(input, KEY_UNQUOTED_PATTERNS)) {
+            return Optional.of("CREDENTIAL_ASSIGNMENT");
+        }
+        return Optional.empty();
+    }
+
+    private static boolean matchesAny(String input, List<Pattern> patterns) {
+        for (Pattern pattern : patterns) {
+            if (pattern.matcher(input).find()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public String scrub(String input) {

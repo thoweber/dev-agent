@@ -41,6 +41,11 @@ public interface DevAgentConfig {
 
     LoggingConfig logging();
 
+    @WithName("pre-commit")
+    PreCommitConfig preCommit();
+
+    LearningConfig learning();
+
     interface WorkspaceConfig {
         @WithDefault(".")
         @WithName("backend-root")
@@ -73,10 +78,23 @@ public interface DevAgentConfig {
             @WithName("target-dir")
             String targetDir();
 
+            @WithName("error-prone")
+            ErrorProneConfig errorProne();
+
             interface DevServicesConfig {
                 @WithDefault("false")
                 @WithName("enabled")
                 boolean enabled();
+            }
+
+            interface ErrorProneConfig {
+                @WithDefault("true")
+                @WithName("enabled")
+                boolean enabled();
+
+                @WithDefault("2.51.0")
+                @WithName("version")
+                String version();
             }
         }
 
@@ -325,5 +343,50 @@ public interface DevAgentConfig {
         @WithDefault("50")
         @WithName("max-files")
         int maxFiles();
+    }
+
+    interface PreCommitConfig {
+        @WithName("secret-scan")
+        SecretScanConfig secretScan();
+
+        OsvConfig osv();
+
+        interface SecretScanConfig {
+            @WithDefault("true")
+            @WithName("enabled")
+            boolean enabled();
+        }
+
+        interface OsvConfig {
+            @WithDefault("true")
+            @WithName("enabled")
+            boolean enabled();
+
+            @WithDefault("https://api.osv.dev")
+            @WithName("api-base-url")
+            String apiBaseUrl();
+
+            @WithDefault("false")
+            @WithName("fail-on-network-error")
+            boolean failOnNetworkError();
+        }
+    }
+
+    interface LearningConfig {
+        @WithDefault("true")
+        @WithName("enabled")
+        boolean enabled();
+
+        @WithDefault(".agents/lessons")
+        @WithName("lessons-dir")
+        String lessonsDir();
+
+        @WithDefault(".agents/rules/learned")
+        @WithName("learned-rules-dir")
+        String learnedRulesDir();
+
+        @WithDefault("true")
+        @WithName("clean-run-fast-skip")
+        boolean cleanRunFastSkip();
     }
 }

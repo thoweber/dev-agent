@@ -238,6 +238,55 @@ public class GitWorktreeService {
         return resolveHeadCommit(worktreePath);
     }
 
+    public String createCandidateSnapshot(Path worktreePath) {
+        ProcessResult stashCreate = subprocessExecutor.execute(
+            List.of("git", "stash", "create"),
+            worktreePath,
+            GIT_TIMEOUT
+        );
+        if (nonNull(stashCreate) && stashCreate.isSuccess() && nonNull(stashCreate.stdOut()) && !stashCreate.stdOut().isBlank()) {
+            return stashCreate.stdOut().trim();
+        }
+        return resolveHeadCommit(worktreePath);
+    }
+
+    public String computeDiffBetween(Path worktreePath, String fromSha, String toSha) {
+        validateCommitRef(fromSha, "fromSha");
+        validateCommitRef(toSha, "toSha");
+        ProcessResult result = subprocessExecutor.execute(
+            List.of("git", "diff", fromSha.trim() + ".." + toSha.trim()),
+            worktreePath,
+            GIT_TIMEOUT
+        );
+        if (!result.isSuccess() || isNull(result.stdOut())) {
+            return "";
+        }
+        return result.stdOut();
+    }
+
+    public List<String> listChangedFilesBetween(Path worktreePath, String fromSha, String toSha) {
+        validateCommitRef(fromSha, "fromSha");
+        validateCommitRef(toSha, "toSha");
+        ProcessResult result = subprocessExecutor.execute(
+            List.of("git", "diff", "--name-only", fromSha.trim() + ".." + toSha.trim()),
+            worktreePath,
+            GIT_TIMEOUT
+        );
+        if (!result.isSuccess() || isNull(result.stdOut()) || result.stdOut().isBlank()) {
+            return List.of();
+        }
+        return result.stdOut().lines()
+            .map(String::trim)
+            .filter(line -> !line.isEmpty())
+            .toList();
+    }
+
+    private static void validateCommitRef(String ref, String label) {
+        if (isNull(ref) || ref.isBlank() || ref.trim().startsWith("-")) {
+            throw new SecurityException("Invalid or unsafe git " + label + " ref: " + ref);
+        }
+    }
+
     public String computeDiffAgainstBase(Path worktreePath, String baseRef) {
         if (isNull(baseRef) || baseRef.isBlank() || baseRef.trim().startsWith("-")) {
             throw new SecurityException("Invalid or unsafe git diff base ref: " + baseRef);

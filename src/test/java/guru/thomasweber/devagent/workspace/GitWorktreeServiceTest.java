@@ -496,6 +496,38 @@ class GitWorktreeServiceTest {
         assertThat(service.computeDiffAgainstBase(edgeRepo, "head-1")).isEmpty();
     }
 
+    @Test
+    @DisplayName("Given createCandidateSnapshot, computeDiffBetween, and listChangedFilesBetween - when invoked - then handle stash, fallback, and ref checks")
+    void givenCandidateSnapshotAndDiffBetween_whenInvoked_thenHandlesAllPaths(@TempDir Path snapRepo) {
+        SubprocessExecutor mocked = mock(SubprocessExecutor.class);
+        GitWorktreeService service = new GitWorktreeService(mocked, new GitExcludeManager());
+
+        when(mocked.execute(eq(List.of("git", "stash", "create")), eq(snapRepo), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("stash-sha-1\n"))
+            .thenReturn(ProcessResultMother.success("   "));
+        when(mocked.execute(eq(List.of("git", "rev-parse", "HEAD")), eq(snapRepo), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("head-sha-2\n"));
+
+        assertThat(service.createCandidateSnapshot(snapRepo)).isEqualTo("stash-sha-1");
+        assertThat(service.createCandidateSnapshot(snapRepo)).isEqualTo("head-sha-2");
+
+        when(mocked.execute(eq(List.of("git", "diff", "a..b")), eq(snapRepo), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("+line"))
+            .thenReturn(ProcessResultMother.failure(1, "", "err"));
+        assertThat(service.computeDiffBetween(snapRepo, "a", "b")).isEqualTo("+line");
+        assertThat(service.computeDiffBetween(snapRepo, "a", "b")).isEmpty();
+
+        when(mocked.execute(eq(List.of("git", "diff", "--name-only", "a..b")), eq(snapRepo), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("A.java\n\nB.java\n"))
+            .thenReturn(ProcessResultMother.failure(1, "", "err"));
+        assertThat(service.listChangedFilesBetween(snapRepo, "a", "b")).containsExactly("A.java", "B.java");
+        assertThat(service.listChangedFilesBetween(snapRepo, "a", "b")).isEmpty();
+
+        assertThatThrownBy(() -> service.computeDiffBetween(snapRepo, null, "b")).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> service.computeDiffBetween(snapRepo, "a", "-b")).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> service.listChangedFilesBetween(snapRepo, " ", "b")).isInstanceOf(SecurityException.class);
+    }
+
     private static void initGitRepo(SubprocessExecutor executor, Path dir) {
         runGit(executor, dir, "init");
         runGit(executor, dir, "config", "user.email", "test@dev-agent.local");

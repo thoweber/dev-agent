@@ -1,8 +1,11 @@
 package guru.thomasweber.devagent.workspace;
 
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.DependencyCoordinate;
+import guru.thomasweber.devagent.model.ErrorProneSpec;
 import guru.thomasweber.devagent.spi.build.BackendBuildSystem;
 import guru.thomasweber.devagent.spi.build.SanitizedLog;
+import guru.thomasweber.devagent.spi.framework.BackendFrameworkConvention;
 import guru.thomasweber.devagent.testutil.ProcessResultMother;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -340,5 +343,98 @@ class BackendBuildServiceTest {
         assertThat(service.resolveSonarProjectKey(repoRoot)).isEmpty();
         SanitizedLog plainLog = service.sanitizeBuildLog(null, 1, "line 1\n\nline 2", "err");
         assertThat(plainLog.errorLines()).containsExactly("line 1", "line 2");
+    }
+
+    @Test
+    @DisplayName("Given active BackendFrameworkConvention - when compile and test called - then passes ErrorProneSpec and framework test flags")
+    void givenFrameworkConvention_whenCompileAndTestCalled_thenPassesErrorProneAndTestFlags() {
+        WorkspaceContextResolver resolver = mock(WorkspaceContextResolver.class);
+        SubprocessExecutor subprocessExecutor = mock(SubprocessExecutor.class);
+        BackendBuildSystem buildSystem = mock(BackendBuildSystem.class);
+        BackendFrameworkConvention convention = mock(BackendFrameworkConvention.class);
+
+        ErrorProneSpec epSpec = ErrorProneSpec.builder()
+            .enabled(true)
+            .groupId("com.google.errorprone")
+            .artifactId("error_prone_core")
+            .version("2.51.0")
+            .compilerArgs(List.of("-Xplugin:ErrorProne"))
+            .build();
+        when(resolver.resolveBackendBuildSystem(repoRoot)).thenReturn(Optional.of(buildSystem));
+        when(resolver.resolveBackendFrameworkConvention(repoRoot)).thenReturn(Optional.of(convention));
+        when(convention.getErrorProneSpec("2.51.0")).thenReturn(Optional.of(epSpec));
+        when(convention.getTestExecutionFlags()).thenReturn(List.of("-Dquarkus.devservices.enabled=false"));
+
+        List<String> compileCmd = List.of("./mvnw", "-B", "-f", "target-agent/errorprone-pom.xml", "test-compile");
+        when(buildSystem.buildCompileCommand(repoRoot, null, "target-agent", epSpec)).thenReturn(compileCmd);
+        when(buildSystem.buildTestCommand(repoRoot, null, "*Test", "target-agent"))
+            .thenReturn(List.of("./mvnw", "-B", "-Dproject.build.directory=target-agent", "test", "-Dtest=*Test"));
+        when(subprocessExecutor.execute(any(), eq(repoRoot), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("OK"));
+        when(buildSystem.sanitizeOutput(0, "OK", "")).thenReturn(SanitizedLog.builder().exitCode(0).build());
+
+        BackendBuildService service = new BackendBuildService(
+            resolver, subprocessExecutor, new DevAgentConfigLoader(), new GitExcludeManager()
+        );
+        service.compile(repoRoot, null, "target-agent");
+        service.test(repoRoot, null, "*Test", "target-agent");
+
+        verify(buildSystem).buildCompileCommand(repoRoot, null, "target-agent", epSpec);
+        verify(subprocessExecutor).execute(
+            eq(List.of("./mvnw", "-B", "-Dproject.build.directory=target-agent", "test", "-Dtest=*Test", "-Dquarkus.devservices.enabled=false")),
+            eq(repoRoot),
+            any(Duration.class)
+        );
+    }
+
+    @Test
+    @DisplayName("Given disabled ErrorProne, enabled DevServices, empty flags, and extractChangedDependencies - when invoked - then honors config and fallbacks")
+    void givenDisabledFlagsAndDependencyExtraction_whenInvoked_thenHonorsFallbacks() throws Exception {
+        Files.createDirectories(repoRoot.resolve(".agents"));
+        Files.writeString(repoRoot.resolve(".agents/dev-agent.yaml"), """
+            agent:
+              build:
+                backend:
+                  dev-services:
+                    enabled: true
+                  error-prone:
+                    enabled: false
+            """);
+        Files.writeString(repoRoot.resolve("pom.xml"), "<project/>");
+
+        WorkspaceContextResolver resolver = mock(WorkspaceContextResolver.class);
+        SubprocessExecutor subprocessExecutor = mock(SubprocessExecutor.class);
+        BackendBuildSystem buildSystem = mock(BackendBuildSystem.class);
+        BackendFrameworkConvention convention = mock(BackendFrameworkConvention.class);
+
+        when(resolver.resolveRepoRoot()).thenReturn(repoRoot);
+        when(resolver.resolveConfigFile()).thenReturn(repoRoot.resolve(".agents/dev-agent.yaml"));
+        when(resolver.hasRegisteredBackendBuildSystems()).thenReturn(true);
+        when(resolver.resolveBackendBuildSystem(repoRoot)).thenReturn(Optional.of(buildSystem));
+        when(resolver.resolveBackendFrameworkConvention(repoRoot)).thenReturn(Optional.of(convention));
+        List<DependencyCoordinate> expectedDeps = List.of(new DependencyCoordinate("Maven", "g:a", "1.0.0"));
+        when(buildSystem.extractChangedDependencies("+diff", repoRoot)).thenReturn(expectedDeps);
+        when(buildSystem.buildCompileCommand(repoRoot, null, "target-agent")).thenReturn(List.of("mvn", "test-compile"));
+        when(buildSystem.buildTestCommand(repoRoot, null, "*Test", "target-agent")).thenReturn(List.of("mvn", "test"));
+        when(subprocessExecutor.execute(any(), eq(repoRoot), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("OK"));
+        when(buildSystem.sanitizeOutput(0, "OK", "")).thenReturn(SanitizedLog.builder().exitCode(0).build());
+
+        BackendBuildService service = new BackendBuildService(
+            resolver, subprocessExecutor, new DevAgentConfigLoader(), new GitExcludeManager()
+        );
+        assertThat(service.extractChangedDependencies(repoRoot, "+diff")).isEqualTo(expectedDeps);
+        service.compile(repoRoot, null, "target-agent");
+        service.test(repoRoot, null, "*Test", "target-agent");
+
+        // Disabled dev-services with empty convention flags + unregistered build system fallbacks
+        Files.writeString(repoRoot.resolve(".agents/dev-agent.yaml"), "");
+        when(convention.getTestExecutionFlags()).thenReturn(List.of());
+        service.test(repoRoot, null, "*Test", "target-agent");
+
+        when(resolver.hasRegisteredBackendBuildSystems()).thenReturn(false);
+        assertThat(service.extractChangedDependencies(null, "+diff")).isEmpty();
+        assertThat(service.resolveSonarProjectKey(repoRoot)).isEmpty();
+        assertThat(service.sanitizeBuildLog(repoRoot, 0, "  ", "")).satisfies(log -> assertThat(log.errorLines()).isEmpty());
     }
 }
