@@ -1,5 +1,6 @@
 package guru.thomasweber.devagent.cognitive;
 
+import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
@@ -8,9 +9,13 @@ import io.quarkus.runtime.LaunchMode;
 import jakarta.enterprise.inject.Instance;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class PlannerAndCoderSuppliersTest {
@@ -29,7 +34,6 @@ class PlannerAndCoderSuppliersTest {
         ChatModel normalModel = new PlannerChatModelSupplier(unresolved, LaunchMode.NORMAL).get();
         ChatResponse normalResponse = normalModel.chat(ChatRequest.builder().messages(UserMessage.from("plan")).build());
         assertThat(normalResponse.aiMessage().text()).contains("No ChatModel bean registered");
-        assertThat(new PlannerChatModelSupplier()).isNotNull();
     }
 
     @Test
@@ -46,7 +50,6 @@ class PlannerAndCoderSuppliersTest {
         ChatModel normalModel = new CoderChatModelSupplier(unresolved, LaunchMode.NORMAL).get();
         ChatResponse normalResponse = normalModel.chat(ChatRequest.builder().messages(UserMessage.from("code")).build());
         assertThat(normalResponse.aiMessage().text()).contains("No ChatModel bean registered");
-        assertThat(new CoderChatModelSupplier()).isNotNull();
     }
 
     @Test
@@ -77,6 +80,52 @@ class PlannerAndCoderSuppliersTest {
         assertThat(normalModel.chat(ChatRequest.builder()
             .messages(UserMessage.from("<remediation_diff>diff</remediation_diff>"))
             .build()).aiMessage().text()).contains("Post-mortem skipped");
-        assertThat(new GatekeeperChatModelSupplier()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("Given resolvable CDI ChatModel bean - when FallbackChatModelFactory and suppliers resolve - then delegates to CDI bean")
+    @SuppressWarnings("unchecked")
+    void givenResolvableCdiBean_whenSuppliersResolve_thenDelegatesToBean() {
+        ChatModel cdiBean = mock(ChatModel.class);
+        when(cdiBean.chat(any(ChatRequest.class))).thenReturn(
+            ChatResponse.builder().aiMessage(AiMessage.from("cdi-response")).build()
+        );
+        Instance<ChatModel> resolvable = mock(Instance.class);
+        when(resolvable.isResolvable()).thenReturn(true);
+        when(resolvable.get()).thenReturn(cdiBean);
+
+        ChatModel resolved = FallbackChatModelFactory.resolveOrFallback(resolvable, LaunchMode.NORMAL, "t", "n");
+        ChatResponse response = resolved.chat(ChatRequest.builder().messages(UserMessage.from("hi")).build());
+
+        assertThat(response.aiMessage().text()).isEqualTo("cdi-response");
+        verify(cdiBean).chat(any(ChatRequest.class));
+    }
+
+    @Test
+    @DisplayName("Given GatekeeperChatModelSupplier with CDI bean - when post-mortem prompt sent - then enforces temperature 0.0")
+    @SuppressWarnings("unchecked")
+    void givenGatekeeperSupplierWithCdiBean_whenPostMortemPrompt_thenEnforcesZeroTemperature() {
+        ChatModel cdiBean = mock(ChatModel.class);
+        when(cdiBean.chat(any(ChatRequest.class))).thenReturn(
+            ChatResponse.builder().aiMessage(AiMessage.from("{}")).build()
+        );
+        Instance<ChatModel> resolvable = mock(Instance.class);
+        when(resolvable.isResolvable()).thenReturn(true);
+        when(resolvable.get()).thenReturn(cdiBean);
+
+        ChatModel gatekeeperModel = new GatekeeperChatModelSupplier(resolvable, LaunchMode.NORMAL).get();
+        gatekeeperModel.chat(ChatRequest.builder()
+            .messages(UserMessage.from("<remediation_diff>diff</remediation_diff>"))
+            .temperature(0.8)
+            .build());
+        gatekeeperModel.chat(ChatRequest.builder()
+            .messages(UserMessage.from("<target_content>class A {}</target_content>"))
+            .temperature(0.3)
+            .build());
+
+        ArgumentCaptor<ChatRequest> reqCaptor = ArgumentCaptor.forClass(ChatRequest.class);
+        verify(cdiBean, times(2)).chat(reqCaptor.capture());
+        assertThat(reqCaptor.getAllValues().get(0).temperature()).isEqualTo(0.0);
+        assertThat(reqCaptor.getAllValues().get(1).temperature()).isEqualTo(0.3);
     }
 }

@@ -2,7 +2,7 @@ package guru.thomasweber.devagent.entity;
 
 import guru.thomasweber.devagent.model.LessonRetrospective;
 import guru.thomasweber.devagent.model.MetricLog;
-import io.quarkus.hibernate.orm.panache.PanacheEntityBase;
+import guru.thomasweber.devagent.model.RuleOutcome;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.transaction.Transactional;
@@ -46,32 +46,32 @@ public class RetrospectivePersistenceService {
             if (isNull(taskRun)) {
                 return retrospective;
             }
-            LessonRetrospectiveEntity entity = LessonRetrospectiveEntity.findByProjectAndTask(
-                retrospective.projectId(), retrospective.taskId()
-            );
+            String projectId = truncate(retrospective.projectId(), 128);
+            String taskId = truncate(retrospective.taskId(), 128);
+            LessonRetrospectiveEntity entity = LessonRetrospectiveEntity.findByProjectAndTask(projectId, taskId);
             if (isNull(entity)) {
                 entity = new LessonRetrospectiveEntity();
-                entity.projectId = retrospective.projectId();
-                entity.taskId = retrospective.taskId();
+                entity.projectId = projectId;
+                entity.taskId = taskId;
                 entity.createdAt = Objects.requireNonNullElseGet(retrospective.createdAt(), Instant::now);
             }
             entity.taskRun = taskRun;
             entity.prNumber = retrospective.prNumber();
-            entity.firstCandidateSha = Objects.requireNonNullElse(retrospective.firstCandidateSha(), "HEAD");
-            entity.initialPrSha = Objects.requireNonNullElse(retrospective.initialPrSha(), entity.firstCandidateSha);
-            entity.finalCommitSha = Objects.requireNonNullElse(retrospective.finalCommitSha(), entity.initialPrSha);
+            entity.firstCandidateSha = truncate(Objects.requireNonNullElse(retrospective.firstCandidateSha(), "HEAD"), 64);
+            entity.initialPrSha = truncate(Objects.requireNonNullElse(retrospective.initialPrSha(), entity.firstCandidateSha), 64);
+            entity.finalCommitSha = truncate(Objects.requireNonNullElse(retrospective.finalCommitSha(), entity.initialPrSha), 64);
             entity.internalReviewTurns = retrospective.internalReviewTurns();
             entity.remoteRemediationTurns = retrospective.remoteRemediationTurns();
             entity.generalizable = retrospective.generalizable();
-            entity.rootCauseCategory = Objects.requireNonNullElse(retrospective.rootCauseCategory(), "NONE");
+            entity.rootCauseCategory = truncate(Objects.requireNonNullElse(retrospective.rootCauseCategory(), "NONE"), 64);
             entity.triggerSource = truncate(retrospective.triggerSource(), 128);
             entity.affectedPaths = truncate(retrospective.affectedPaths(), 512);
-            entity.ruleOutcome = retrospective.ruleOutcome();
+            entity.ruleOutcome = Objects.requireNonNullElse(retrospective.ruleOutcome(), RuleOutcome.NO_RULE);
             entity.targetRuleSlug = truncate(retrospective.targetRuleSlug(), 255);
             entity.lessonMarkdownPath = truncate(retrospective.lessonMarkdownPath(), 512);
             entity.bm25RetrievalCount = retrospective.bm25RetrievalCount();
             entity.reviewedAt = retrospective.reviewedAt();
-            persistEntity(entity);
+            entity.persist();
             return toDomain(entity);
         } catch (IllegalStateException | NullPointerException e) {
             LOG.debugf(e, "Panache runtime uninitialized during saveRetrospective: %s", e.getMessage());
@@ -96,16 +96,12 @@ public class RetrospectivePersistenceService {
             entity.cacheHit = metricLog.cacheHit();
             entity.retrievedAdrs = metricLog.retrievedAdrs();
             entity.createdAt = Objects.requireNonNullElseGet(metricLog.createdAt(), Instant::now);
-            persistEntity(entity);
+            entity.persist();
             return toDomain(entity);
         } catch (IllegalStateException | NullPointerException e) {
             LOG.debugf(e, "Panache runtime uninitialized during saveMetricLog: %s", e.getMessage());
             return metricLog;
         }
-    }
-
-    void persistEntity(PanacheEntityBase entity) {
-        entity.persist();
     }
 
     private static LessonRetrospective toDomain(LessonRetrospectiveEntity entity) {

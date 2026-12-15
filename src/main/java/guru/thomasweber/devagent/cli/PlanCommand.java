@@ -22,6 +22,8 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.Callable;
 
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
@@ -33,7 +35,7 @@ import static java.util.Objects.nonNull;
     description = "Analyzes requirements and generates a phased implementation DAG",
     mixinStandardHelpOptions = true
 )
-public class PlanCommand extends BaseAgentCommand {
+public class PlanCommand extends BaseAgentCommand implements Callable<Integer> {
 
     @Parameters(index = "0", description = "The user story, requirement, or feature specification", arity = "0..1")
     private String story;
@@ -68,17 +70,42 @@ public class PlanCommand extends BaseAgentCommand {
 
     @Override
     public void run() {
+        call();
+    }
+
+    @Override
+    public Integer call() {
         PrintWriter out = getOut();
         if (isNull(story) || story.isBlank()) {
             out.println("[dev-agent] Please provide a requirement or story description to plan.");
-            return;
+            return 0;
         }
         out.println("[dev-agent] Generating phased plan for: " + story);
+        if (offline) {
+            String offlineMsg = "Offline mode enabled (--offline); restricting planning to local models/context.";
+            out.println("[dev-agent] " + offlineMsg);
+            uiEventPublisher.publish(DiagnosticEvent.builder()
+                .taskId("plan")
+                .phase(CognitivePhase.PLANNING.name())
+                .level(DiagnosticLevel.INFO)
+                .message(offlineMsg)
+                .timestamp(Instant.now())
+                .build());
+        }
         if (isNull(plannerAiService) || isNull(contextLoader)) {
-            return;
+            return 0;
         }
         Path repoRoot = getWorkspaceRoot();
         DevAgentConfig config = configLoader.loadForWorkspace(repoRoot);
+        if (offline && nonNull(config) && nonNull(config.models()) && nonNull(config.models().planner())) {
+            Optional<String> providerOpt = config.models().planner().provider();
+            if (providerOpt.isPresent() && !isLocalProvider(providerOpt.get())) {
+                getErr().println(
+                    "[dev-agent] Offline mode (--offline) forbids remote planner provider '" + providerOpt.get() + "'."
+                );
+                return 1;
+            }
+        }
         CognitiveContextLoader.CognitiveContext ctx = contextLoader.load(repoRoot, repoRoot, story, config);
         ImplementationPlan plan = plannerAiService.draftPlan(
             story,
@@ -97,6 +124,12 @@ public class PlanCommand extends BaseAgentCommand {
                 .build());
             confirmInteractive(out);
         }
+        return 0;
+    }
+
+    private static boolean isLocalProvider(String provider) {
+        String normalized = provider.trim().toLowerCase(Locale.ROOT);
+        return normalized.isEmpty() || "ollama".equals(normalized) || "local".equals(normalized);
     }
 
     private void renderPlan(PrintWriter out, ImplementationPlan plan) {

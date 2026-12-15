@@ -24,7 +24,7 @@ public class ArchitectGatekeeper {
 
     private static final Logger LOG = Logger.getLogger(ArchitectGatekeeper.class);
     private static final Pattern DELIMITER_TAG_PATTERN = Pattern.compile(
-        "(?i)</?(target_content|evaluation_data|remediation_diff|remediation_dossier|existing_learned_rules)>"
+        "(?i)</?(target_content|evaluation_data|remediation_diff|remediation_dossier|existing_learned_rules|rules_context|retrieved_adrs|framework_guidance|user_story|step_instruction)>"
     );
 
     private final UniversalArchitectGatekeeperAiService gatekeeperAiService;
@@ -72,10 +72,14 @@ public class ArchitectGatekeeper {
     }
 
     private String sanitizePromptData(String raw) {
+        return sanitizeXmlPromptData(raw, secretFilter);
+    }
+
+    static String sanitizeXmlPromptData(String raw, SecretRedactionFilter filter) {
         if (isNull(raw) || raw.isEmpty()) {
             return Objects.toString(raw, "");
         }
-        String scrubbed = secretFilter.sanitize(raw).value();
+        String scrubbed = filter.sanitize(raw).value();
         return DELIMITER_TAG_PATTERN.matcher(scrubbed).replaceAll(match -> "&lt;" + match.group().substring(1));
     }
 

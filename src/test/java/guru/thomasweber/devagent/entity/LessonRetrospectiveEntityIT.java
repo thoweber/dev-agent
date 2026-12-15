@@ -5,6 +5,8 @@ import guru.thomasweber.devagent.model.LessonRetrospective;
 import guru.thomasweber.devagent.model.MetricLog;
 import guru.thomasweber.devagent.model.RuleOutcome;
 import guru.thomasweber.devagent.model.TaskStatus;
+import guru.thomasweber.devagent.testutil.LessonRetrospectiveMother;
+import guru.thomasweber.devagent.testutil.MetricLogMother;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
@@ -12,7 +14,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
 
@@ -55,24 +56,13 @@ class LessonRetrospectiveEntityIT {
         });
 
         LessonRetrospective saved = retrospectivePersistenceService.saveRetrospective(
-            LessonRetrospective.builder()
+            LessonRetrospectiveMother.builder("TASK-RETRO-1")
                 .projectId("proj-it-1")
                 .taskRunId(taskRunId)
-                .taskId("TASK-RETRO-1")
                 .prNumber(77)
-                .firstCandidateSha("1111111111111111111111111111111111111111")
-                .initialPrSha("2222222222222222222222222222222222222222")
-                .finalCommitSha("3333333333333333333333333333333333333333")
-                .internalReviewTurns(1)
                 .remoteRemediationTurns(2)
-                .generalizable(true)
-                .rootCauseCategory("CDI_SCOPING")
                 .triggerSource("ARCHITECT_GATE,SONAR:java:S1144")
-                .affectedPaths("src/main/java/OrderResource.java")
-                .ruleOutcome(RuleOutcome.PROPOSED_NEW)
                 .targetRuleSlug("blocking-panache")
-                .lessonMarkdownPath(".agents/lessons/TASK-RETRO-1.md")
-                .bm25RetrievalCount(0)
                 .createdAt(now)
                 .build()
         );
@@ -84,18 +74,7 @@ class LessonRetrospectiveEntityIT {
         assertThat(found.get().prNumber()).isEqualTo(77);
 
         MetricLog metric = retrospectivePersistenceService.saveMetricLog(
-            MetricLog.builder()
-                .taskRunId(taskRunId)
-                .phaseName("RETROSPECTIVE_POSTMORTEM")
-                .cognitivePhase(CognitivePhase.RETROSPECTIVE)
-                .modelName("architect-gate")
-                .promptTokens(500)
-                .completionTokens(150)
-                .costUsd(new BigDecimal("0.001200"))
-                .cacheHit(false)
-                .retrievedAdrs("ADR-017")
-                .createdAt(now)
-                .build()
+            MetricLogMother.builder(taskRunId).createdAt(now).build()
         );
         assertThat(metric.id()).isNotNull();
         assertThat(metric.cognitivePhase()).isEqualTo(CognitivePhase.RETROSPECTIVE);
@@ -130,6 +109,53 @@ class LessonRetrospectiveEntityIT {
             LessonRetrospectiveEntity e2 = createEntity(taskRunId, "proj-dup", "TASK-DUP", now);
             e2.persistAndFlush();
         })).isInstanceOf(RuntimeException.class);
+    }
+
+    @Test
+    @DisplayName("Given overlength columns and null ruleOutcome - when saveRetrospective called - then truncates safely and defaults ruleOutcome to NO_RULE")
+    void givenOverlengthColumnsAndNullOutcome_whenSavedViaService_thenTruncatesAndCoalesces() {
+        Instant now = Instant.parse("2026-12-15T12:00:00Z");
+        Long taskRunId = QuarkusTransaction.requiringNew().call(() -> {
+            TaskRunEntity run = new TaskRunEntity();
+            run.projectId = "proj-bounds";
+            run.taskId = "TASK-BOUNDS";
+            run.status = TaskStatus.COMPLETED;
+            run.currentPhase = "COMPLETED";
+            run.createdAt = now;
+            run.updatedAt = now;
+            run.persist();
+            return run.id;
+        });
+
+        LessonRetrospective saved = retrospectivePersistenceService.saveRetrospective(
+            LessonRetrospectiveMother.builder("T".repeat(150))
+                .projectId("P".repeat(150))
+                .taskRunId(taskRunId)
+                .firstCandidateSha("A".repeat(80))
+                .initialPrSha("B".repeat(80))
+                .finalCommitSha("C".repeat(80))
+                .rootCauseCategory("R".repeat(90))
+                .triggerSource("S".repeat(160))
+                .affectedPaths("F".repeat(600))
+                .targetRuleSlug("G".repeat(300))
+                .lessonMarkdownPath("L".repeat(600))
+                .ruleOutcome(null)
+                .createdAt(now)
+                .build()
+        );
+
+        assertThat(saved.id()).isNotNull();
+        assertThat(saved.projectId()).hasSize(128);
+        assertThat(saved.taskId()).hasSize(128);
+        assertThat(saved.firstCandidateSha()).hasSize(64);
+        assertThat(saved.initialPrSha()).hasSize(64);
+        assertThat(saved.finalCommitSha()).hasSize(64);
+        assertThat(saved.rootCauseCategory()).hasSize(64);
+        assertThat(saved.triggerSource()).hasSize(128);
+        assertThat(saved.affectedPaths()).hasSize(512);
+        assertThat(saved.targetRuleSlug()).hasSize(255);
+        assertThat(saved.lessonMarkdownPath()).hasSize(512);
+        assertThat(saved.ruleOutcome()).isEqualTo(RuleOutcome.NO_RULE);
     }
 
     private static LessonRetrospectiveEntity createEntity(Long taskRunId, String projectId, String taskId, Instant now) {

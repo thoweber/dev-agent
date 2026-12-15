@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import static java.util.Objects.isNull;
@@ -97,7 +98,7 @@ public class QuarkusConvention implements BackendFrameworkConvention {
 
     @Override
     public List<String> getOpenApiExportFlags(Path targetDir) {
-        Path effectiveDir = isNull(targetDir) ? Path.of("target-agent") : targetDir;
+        Path effectiveDir = Objects.requireNonNullElse(targetDir, Path.of("target-agent"));
         String schemaDir = effectiveDir.resolve("openapi").toString();
         return List.of(
             "-Dquarkus.smallrye-openapi.store-schema-file=true",

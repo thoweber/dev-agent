@@ -2,8 +2,8 @@ package guru.thomasweber.devagent.cli;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import guru.thomasweber.devagent.cognitive.MarkdownParserService;
-import guru.thomasweber.devagent.cognitive.MarkdownParserService.ParsedMarkdown;
+import guru.thomasweber.devagent.workspace.MarkdownParserService;
+import guru.thomasweber.devagent.workspace.MarkdownParserService.ParsedMarkdown;
 import guru.thomasweber.devagent.model.StatusPayload;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeState;

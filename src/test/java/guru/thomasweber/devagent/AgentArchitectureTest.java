@@ -403,6 +403,24 @@ public class AgentArchitectureTest {
             .as("Cognitive services must emit typed UI events rather than writing directly to System.out/System.err (ADR-016)");
 
     @ArchTest
+    public static final ArchRule cognitiveCoreMustNotInvokeSystemConsole =
+        noClasses()
+            .that().resideInAPackage("guru.thomasweber.devagent.cognitive..")
+            .and().haveSimpleNameNotEndingWith("Test")
+            .and().haveSimpleNameNotEndingWith("IT")
+            .should().callMethod(System.class, "console")
+            .as("Cognitive services must delegate interactive confirmation to CLI adapters rather than calling System.console() (ADR-016)");
+
+    @ArchTest
+    public static final ArchRule workspaceAdaptersMustNotDependOnCognitiveCore =
+        noClasses()
+            .that().resideInAPackage("guru.thomasweber.devagent.workspace..")
+            .and().haveSimpleNameNotEndingWith("Test")
+            .and().haveSimpleNameNotEndingWith("IT")
+            .should().dependOnClassesThat().resideInAPackage("guru.thomasweber.devagent.cognitive..")
+            .as("Outbound workspace adapters must not depend on cognitive application core (ADR-015)");
+
+    @ArchTest
     public static final ArchRule uiEventsMustBeImmutableRecordsInModel =
         classes()
             .that().implement(UiEvent.class)

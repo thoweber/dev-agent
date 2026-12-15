@@ -386,6 +386,43 @@ class DevAgentConfigLoaderTest {
         assertThatThrownBy(() -> loader.loadForWorkspace(tempDir))
             .isInstanceOf(SecurityException.class)
             .hasMessageContaining("osv.api-base-url");
+
+        Files.writeString(agentsDir.resolve("dev-agent.yaml"), """
+            agent:
+              learning:
+                lessons-dir: ".agents/custom-lessons"
+            """);
+        assertThatThrownBy(() -> loader.loadForWorkspace(tempDir))
+            .isInstanceOf(SecurityException.class)
+            .hasMessageContaining("lessons-dir");
+
+        Files.writeString(agentsDir.resolve("dev-agent.yaml"), """
+            agent:
+              learning:
+                learned-rules-dir: ".github/workflows"
+            """);
+        assertThatThrownBy(() -> loader.loadForWorkspace(tempDir))
+            .isInstanceOf(SecurityException.class)
+            .hasMessageContaining("learned-rules-dir");
+
+        Files.writeString(agentsDir.resolve("dev-agent.yaml"), """
+            agent:
+              learning:
+                learned-rules-dir: ".agents/rules/custom"
+            """);
+        assertThatThrownBy(() -> loader.loadForWorkspace(tempDir))
+            .isInstanceOf(SecurityException.class)
+            .hasMessageContaining("learned-rules-dir");
+
+        Files.writeString(agentsDir.resolve("dev-agent.yaml"), """
+            agent:
+              learning:
+                lessons-dir: ".agents/lessons/team-a"
+                learned-rules-dir: ".agents/rules/learned/team-a"
+            """);
+        DevAgentConfig validSubdirs = loader.loadForWorkspace(tempDir);
+        assertThat(validSubdirs.learning().lessonsDir()).isEqualTo(".agents/lessons/team-a");
+        assertThat(validSubdirs.learning().learnedRulesDir()).isEqualTo(".agents/rules/learned/team-a");
     }
 
     @Test

@@ -65,7 +65,7 @@ public class CognitiveContextLoader {
         if (nonNull(config) && nonNull(config.knowledge()) && nonNull(config.knowledge().retrieval())) {
             maxAdrs = Math.max(1, config.knowledge().retrieval().maxAdrsPerPrompt());
         }
-        Path adrRoot = nonNull(executionRoot) ? executionRoot : repoRoot;
+        Path adrRoot = Objects.requireNonNullElse(executionRoot, repoRoot);
         List<ArchitecturalRecord> adrs = adrRetriever.retrieveTopAdrs(adrRoot, queryText, maxAdrs);
         String formattedAdrs = adrRetriever.formatAdrs(adrs);
         String frameworkGuidance = resolveFrameworkGuidance(adrRoot);

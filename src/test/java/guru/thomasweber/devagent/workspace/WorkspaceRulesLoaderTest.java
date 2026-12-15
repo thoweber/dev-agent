@@ -130,6 +130,13 @@ class WorkspaceRulesLoaderTest {
             ---
             # Rejected Rule
             """);
+        Files.writeString(learnedDir.resolve("conflicting.md"), """
+            ---
+            status: proposed
+            status: ACTIVE
+            ---
+            # Conflicting Dual Status Rule
+            """);
         Files.writeString(learnedDir.resolve("active.md"), """
             ---
             status: ACTIVE
@@ -142,6 +149,6 @@ class WorkspaceRulesLoaderTest {
 
         assertThat(loaded)
             .contains("Approved Active Learned Rule")
-            .doesNotContain("Unapproved Proposed Rule", "Rejected Rule");
+            .doesNotContain("Unapproved Proposed Rule", "Rejected Rule", "Conflicting Dual Status Rule");
     }
 }

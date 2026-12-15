@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.spi.build;
 
 import guru.thomasweber.devagent.model.ErrorProneSpec;
 import guru.thomasweber.devagent.workspace.PathGuard;
+import guru.thomasweber.devagent.workspace.TargetDir;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -53,21 +54,15 @@ final class MavenErrorPronePomSynthesizer {
             return Optional.empty();
         }
         try {
+            String effectiveTarget = TargetDir.of(targetDir).value();
             String rawXml = PathGuard.readRegularFileBounded(pomFile, PathGuard.DEFAULT_MAX_TEXT_FILE_BYTES);
             Document doc = parseXmlSafely(rawXml);
             Element project = doc.getDocumentElement();
             if (isNull(project)) {
                 return Optional.empty();
             }
-            String packaging = findDirectChildText(project, "packaging").orElse("jar").trim();
-            if ("pom".equalsIgnoreCase(packaging)) {
-                return Optional.empty();
-            }
 
-            adjustParentRelativePath(doc, project, moduleDir);
-            configureBuildAndCompilerPlugin(doc, project, targetDir, spec);
-
-            Path targetPath = moduleDir.resolve(targetDir);
+            Path targetPath = moduleDir.resolve(effectiveTarget);
             if (!Files.exists(targetPath, LinkOption.NOFOLLOW_LINKS)) {
                 Files.createDirectories(targetPath);
             }
@@ -75,6 +70,22 @@ final class MavenErrorPronePomSynthesizer {
                 return Optional.empty();
             }
             Path ephemeralPom = targetPath.resolve(ERRORPRONE_POM_FILENAME);
+            String relToModule = computeRelativePrefix(ephemeralPom.getParent(), moduleDir);
+
+            String packaging = findDirectChildText(project, "packaging").orElse("jar").trim();
+            if ("pom".equalsIgnoreCase(packaging)) {
+                if (!synthesizeReactorModules(doc, project, moduleDir, ephemeralPom.getParent(), effectiveTarget, spec)) {
+                    return Optional.empty();
+                }
+                adjustParentRelativePath(doc, project, moduleDir, relToModule);
+                Element build = ensureDirectChild(doc, project, "build");
+                setOrUpdateDirectory(doc, build, "directory", relToModule + effectiveTarget);
+                PathGuard.writeOwnerOnlyAtomically(ephemeralPom, serializeXml(doc));
+                return Optional.of(ephemeralPom);
+            }
+
+            adjustParentRelativePath(doc, project, moduleDir, relToModule);
+            configureBuildAndCompilerPlugin(doc, project, effectiveTarget, relToModule, spec);
             PathGuard.writeOwnerOnlyAtomically(ephemeralPom, serializeXml(doc));
             return Optional.of(ephemeralPom);
         } catch (IOException | ParserConfigurationException | SAXException | TransformerException | SecurityException _) {
@@ -82,7 +93,60 @@ final class MavenErrorPronePomSynthesizer {
         }
     }
 
-    private static void adjustParentRelativePath(Document doc, Element project, Path moduleDir) {
+    private static boolean synthesizeReactorModules(
+        Document doc,
+        Element project,
+        Path reactorRoot,
+        Path ephemeralDir,
+        String effectiveTarget,
+        ErrorProneSpec spec
+    ) {
+        Element modulesEl = findDirectChild(project, "modules");
+        if (isNull(modulesEl)) {
+            return false;
+        }
+        boolean synthesizedAny = false;
+        NodeList children = modulesEl.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child instanceof Element modEl && "module".equals(modEl.getTagName())) {
+                String modRaw = modEl.getTextContent().trim();
+                Optional<String> safeMod = BackendBuildSystem.normalizeModulePath(reactorRoot, modRaw);
+                if (safeMod.isEmpty()) {
+                    continue;
+                }
+                Path modDir = reactorRoot.resolve(safeMod.get());
+                Optional<Path> childEphemeral = synthesize(modDir, effectiveTarget, spec);
+                if (childEphemeral.isPresent()) {
+                    String relModulePom = ephemeralDir.relativize(childEphemeral.get()).toString().replace('\\', '/');
+                    modEl.setTextContent(relModulePom);
+                    synthesizedAny = true;
+                }
+            }
+        }
+        return synthesizedAny;
+    }
+
+    private static String computeRelativePrefix(Path ephemeralDir, Path moduleDir) {
+        String raw = ephemeralDir.toAbsolutePath().normalize()
+            .relativize(moduleDir.toAbsolutePath().normalize())
+            .toString()
+            .replace('\\', '/');
+        if (raw.isEmpty() || ".".equals(raw)) {
+            return "";
+        }
+        if (!raw.endsWith("/")) {
+            return raw + "/";
+        }
+        return raw;
+    }
+
+    private static void adjustParentRelativePath(
+        Document doc,
+        Element project,
+        Path moduleDir,
+        String relToModule
+    ) {
         Element parent = findDirectChild(project, "parent");
         if (isNull(parent)) {
             return;
@@ -91,13 +155,16 @@ final class MavenErrorPronePomSynthesizer {
         if (nonNull(relativePathEl)) {
             String rel = relativePathEl.getTextContent().trim();
             if (!rel.isEmpty() && !Path.of(rel).isAbsolute()) {
-                relativePathEl.setTextContent("../" + rel);
+                relativePathEl.setTextContent(relToModule + rel);
             }
             return;
         }
-        Path parentPom = nonNull(moduleDir.getParent()) ? moduleDir.getParent().resolve(MavenBuildSystem.POM_XML) : null;
+        Path parentPom = null;
+        if (nonNull(moduleDir.getParent())) {
+            parentPom = moduleDir.getParent().resolve(MavenBuildSystem.POM_XML);
+        }
         if (nonNull(parentPom) && Files.isRegularFile(parentPom, LinkOption.NOFOLLOW_LINKS)) {
-            appendTextElement(doc, parent, "relativePath", "../../pom.xml");
+            appendTextElement(doc, parent, "relativePath", relToModule + "../pom.xml");
         }
     }
 
@@ -105,14 +172,15 @@ final class MavenErrorPronePomSynthesizer {
         Document doc,
         Element project,
         String targetDir,
+        String relToModule,
         ErrorProneSpec spec
     ) {
         Element build = ensureDirectChild(doc, project, "build");
-        setOrUpdateDirectory(doc, build, "directory", "../" + targetDir);
-        prefixOrDefaultDirectory(doc, build, "sourceDirectory", "../src/main/java");
-        prefixOrDefaultDirectory(doc, build, "testSourceDirectory", "../src/test/java");
-        adjustResourceDirectories(doc, build, "resources", "resource", "../src/main/resources");
-        adjustResourceDirectories(doc, build, "testResources", "testResource", "../src/test/resources");
+        setOrUpdateDirectory(doc, build, "directory", relToModule + targetDir);
+        prefixOrDefaultDirectory(doc, build, "sourceDirectory", relToModule, relToModule + "src/main/java");
+        prefixOrDefaultDirectory(doc, build, "testSourceDirectory", relToModule, relToModule + "src/test/java");
+        adjustResourceDirectories(doc, build, "resources", "resource", relToModule, relToModule + "src/main/resources");
+        adjustResourceDirectories(doc, build, "testResources", "testResource", relToModule, relToModule + "src/test/resources");
 
         Element plugins = ensureDirectChild(doc, build, "plugins");
         Element compilerPlugin = findCompilerPlugin(plugins);
@@ -146,6 +214,7 @@ final class MavenErrorPronePomSynthesizer {
         Element build,
         String containerTag,
         String itemTag,
+        String relToModule,
         String defaultDir
     ) {
         Element container = findDirectChild(build, containerTag);
@@ -161,12 +230,18 @@ final class MavenErrorPronePomSynthesizer {
         for (int i = 0; i < children.getLength(); i++) {
             Node child = children.item(i);
             if (child instanceof Element item && itemTag.equals(item.getTagName())) {
-                prefixOrDefaultDirectory(doc, item, "directory", defaultDir);
+                prefixOrDefaultDirectory(doc, item, "directory", relToModule, defaultDir);
             }
         }
     }
 
-    private static void prefixOrDefaultDirectory(Document doc, Element parent, String tagName, String defaultDir) {
+    private static void prefixOrDefaultDirectory(
+        Document doc,
+        Element parent,
+        String tagName,
+        String relToModule,
+        String defaultDir
+    ) {
         Element existing = findDirectChild(parent, tagName);
         if (isNull(existing)) {
             appendTextElement(doc, parent, tagName, defaultDir);
@@ -174,7 +249,7 @@ final class MavenErrorPronePomSynthesizer {
         }
         String value = existing.getTextContent().trim();
         if (!value.isEmpty() && !value.startsWith("${") && !Path.of(value).isAbsolute()) {
-            existing.setTextContent("../" + value);
+            existing.setTextContent(relToModule + value);
         }
     }
 

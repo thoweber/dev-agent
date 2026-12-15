@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static java.util.Objects.isNull;
@@ -239,15 +240,75 @@ public class GitWorktreeService {
     }
 
     public String createCandidateSnapshot(Path worktreePath) {
-        ProcessResult stashCreate = subprocessExecutor.execute(
-            List.of("git", "stash", "create"),
+        String head = resolveHeadCommit(worktreePath);
+        ProcessResult status = subprocessExecutor.execute(
+            List.of("git", "status", "--porcelain"),
             worktreePath,
             GIT_TIMEOUT
         );
-        if (nonNull(stashCreate) && stashCreate.isSuccess() && nonNull(stashCreate.stdOut()) && !stashCreate.stdOut().isBlank()) {
-            return stashCreate.stdOut().trim();
+        if (isNull(status) || !status.isSuccess() || isNull(status.stdOut()) || status.stdOut().isBlank()) {
+            return head;
         }
-        return resolveHeadCommit(worktreePath);
+        Path tempIndex = null;
+        try {
+            tempIndex = Files.createTempFile("dev-agent-snapshot-", ".idx");
+            Files.deleteIfExists(tempIndex);
+            Map<String, String> indexEnv = Map.of("GIT_INDEX_FILE", tempIndex.toAbsolutePath().toString());
+            ProcessResult readTree = subprocessExecutor.execute(
+                List.of("git", "read-tree", head),
+                worktreePath,
+                GIT_TIMEOUT,
+                indexEnv
+            );
+            if (!readTree.isSuccess()) {
+                return head;
+            }
+            ProcessResult addAll = subprocessExecutor.execute(
+                List.of("git", "add", "-A"),
+                worktreePath,
+                GIT_TIMEOUT,
+                indexEnv
+            );
+            if (!addAll.isSuccess()) {
+                return head;
+            }
+            ProcessResult writeTree = subprocessExecutor.execute(
+                List.of("git", "write-tree"),
+                worktreePath,
+                GIT_TIMEOUT,
+                indexEnv
+            );
+            if (!writeTree.isSuccess() || isNull(writeTree.stdOut()) || writeTree.stdOut().isBlank()) {
+                return head;
+            }
+            String treeSha = writeTree.stdOut().trim();
+            Map<String, String> commitEnv = Map.of(
+                "GIT_AUTHOR_NAME", "dev-agent",
+                "GIT_AUTHOR_EMAIL", "dev-agent@local",
+                "GIT_COMMITTER_NAME", "dev-agent",
+                "GIT_COMMITTER_EMAIL", "dev-agent@local"
+            );
+            ProcessResult commitTree = subprocessExecutor.execute(
+                List.of("git", "commit-tree", treeSha, "-p", head, "-m", "dev-agent candidate snapshot"),
+                worktreePath,
+                GIT_TIMEOUT,
+                commitEnv
+            );
+            if (commitTree.isSuccess() && nonNull(commitTree.stdOut()) && !commitTree.stdOut().isBlank()) {
+                return commitTree.stdOut().trim();
+            }
+            return head;
+        } catch (IOException | RuntimeException _) {
+            return head;
+        } finally {
+            if (nonNull(tempIndex)) {
+                try {
+                    Files.deleteIfExists(tempIndex);
+                } catch (IOException _) {
+                    // Best-effort cleanup of ephemeral index file
+                }
+            }
+        }
     }
 
     public String computeDiffBetween(Path worktreePath, String fromSha, String toSha) {

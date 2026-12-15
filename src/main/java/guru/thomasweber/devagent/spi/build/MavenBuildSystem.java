@@ -140,6 +140,28 @@ public class MavenBuildSystem implements BackendBuildSystem {
         }
         String effectiveTargetDir = TargetDir.of(targetDir).value();
         Optional<String> safeModule = BackendBuildSystem.normalizeModulePath(projectRoot, modulePath);
+        if (safeModule.isPresent() && nonNull(projectRoot)) {
+            Optional<Path> reactorPom = MavenErrorPronePomSynthesizer.synthesize(projectRoot, effectiveTargetDir, errorProneSpec);
+            Path moduleDir = resolveModuleDir(projectRoot, safeModule);
+            Path childEphemeral = moduleDir.resolve(effectiveTargetDir).resolve("errorprone-pom.xml");
+            if (reactorPom.isPresent() && Files.isRegularFile(childEphemeral, LinkOption.NOFOLLOW_LINKS)) {
+                String moduleSelector = reactorPom.get().getParent().toAbsolutePath().normalize()
+                    .relativize(childEphemeral.toAbsolutePath().normalize())
+                    .toString()
+                    .replace('\\', '/');
+                List<String> command = new ArrayList<>();
+                command.add(resolveExecutable(projectRoot));
+                command.add("-B");
+                command.add("-Dproject.build.directory=" + effectiveTargetDir);
+                command.add("-f");
+                command.add(reactorPom.get().toString());
+                command.add("-pl");
+                command.add(moduleSelector);
+                command.add("-am");
+                command.add("test-compile");
+                return Collections.unmodifiableList(command);
+            }
+        }
         Path moduleDir = resolveModuleDir(projectRoot, safeModule);
         Optional<Path> ephemeralPom = MavenErrorPronePomSynthesizer.synthesize(moduleDir, effectiveTargetDir, errorProneSpec);
         if (ephemeralPom.isEmpty()) {
@@ -148,11 +170,18 @@ public class MavenBuildSystem implements BackendBuildSystem {
         List<String> command = new ArrayList<>();
         command.add(resolveExecutable(projectRoot));
         command.add("-B");
-        command.add("-Dproject.build.directory=" + moduleDir.resolve(effectiveTargetDir).toAbsolutePath().normalize());
+        command.add("-Dproject.build.directory=" + resolveBuildDirArg(moduleDir, effectiveTargetDir));
         command.add("-f");
         command.add(ephemeralPom.get().toString());
         command.add("test-compile");
         return Collections.unmodifiableList(command);
+    }
+
+    private static String resolveBuildDirArg(Path moduleDir, String effectiveTargetDir) {
+        if (isNull(moduleDir)) {
+            return effectiveTargetDir;
+        }
+        return moduleDir.resolve(effectiveTargetDir).toAbsolutePath().normalize().toString();
     }
 
     @Override

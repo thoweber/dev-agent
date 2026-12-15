@@ -17,6 +17,7 @@ import guru.thomasweber.devagent.model.RuleOutcome;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
 import guru.thomasweber.devagent.model.WorktreeState;
+import guru.thomasweber.devagent.orchestration.FeatureLifecycleCoordinator;
 import guru.thomasweber.devagent.testutil.GateVerdictMother;
 import guru.thomasweber.devagent.testutil.ImplementationPlanMother;
 import guru.thomasweber.devagent.testutil.PostMortemVerdictMother;
@@ -50,7 +51,7 @@ class CognitiveToRetrospectivePipelineIT {
     Path tempDir;
 
     @Inject
-    WorktreeTaskExecutor taskExecutor;
+    FeatureLifecycleCoordinator taskExecutor;
 
     @Inject
     GitWorktreeService gitWorktreeService;
@@ -118,7 +119,7 @@ class CognitiveToRetrospectivePipelineIT {
             .worktreePath(allocation.worktreePath().toString())
             .build();
 
-        WorktreeState terminal = taskExecutor.executeInWorktree(
+        WorktreeState terminal = taskExecutor.execute(
             WorktreeTaskExecutor.ExecutionRequest.builder()
                 .repoRoot(repoRoot)
                 .executionRoot(allocation.worktreePath())
@@ -174,7 +175,7 @@ class CognitiveToRetrospectivePipelineIT {
             .worktreePath(allocation.worktreePath().toString())
             .build();
 
-        WorktreeState terminal = taskExecutor.executeInWorktree(
+        WorktreeState terminal = taskExecutor.execute(
             WorktreeTaskExecutor.ExecutionRequest.builder()
                 .repoRoot(repoRoot)
                 .executionRoot(allocation.worktreePath())
@@ -218,6 +219,15 @@ class CognitiveToRetrospectivePipelineIT {
         assertThat(retro).isPresent();
         assertThat(retro.get().ruleOutcome()).isEqualTo(RuleOutcome.PROPOSED_NEW);
         assertThat(retro.get().internalReviewTurns()).isEqualTo(1);
+        assertThat(retro.get().firstCandidateSha()).isNotEqualTo(allocation.baseCommit());
+        String isolatedDelta = gitWorktreeService.computeDiffBetween(
+            allocation.worktreePath(),
+            retro.get().firstCandidateSha(),
+            retro.get().finalCommitSha()
+        );
+        assertThat(isolatedDelta)
+            .contains("/* @Blocking */")
+            .doesNotContain("+class Handler { void handle() {} }");
 
         long retroMetricsCount = QuarkusTransaction.requiringNew().call(() ->
             MetricLogEntity.count("cognitivePhase", CognitivePhase.RETROSPECTIVE)
