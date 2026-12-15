@@ -1,14 +1,12 @@
 package guru.thomasweber.devagent.workspace;
 
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
-import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
 import guru.thomasweber.devagent.model.WorktreeState;
-import guru.thomasweber.devagent.remote.RemoteDeliveryOrchestrator;
 import guru.thomasweber.devagent.spi.build.SanitizedLog;
-import guru.thomasweber.devagent.testutil.PullRequestRefMother;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.TaskRunMother;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import org.junit.jupiter.api.DisplayName;
@@ -26,7 +24,6 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -41,7 +38,7 @@ class WorktreeTaskExecutorTest {
     void givenPassingBuildAndExistingRun_whenExecuted_thenMergesNotifiesAndPrunes() throws IOException {
         Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-EX-1"));
         Files.writeString(worktreeDir.resolve("pom.xml"), "<project/>");
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         StateSyncService syncService = mock(StateSyncService.class);
         BackendBuildService buildService = mock(BackendBuildService.class);
         DesktopAlertService alertService = mock(DesktopAlertService.class);
@@ -118,7 +115,7 @@ class WorktreeTaskExecutorTest {
     void givenFailingBuildOrException_whenExecuted_thenMarksFailedAndRetainsWorktree() throws IOException {
         Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-EX-2"));
         Files.writeString(worktreeDir.resolve("build.gradle"), "// gradle");
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         StateSyncService syncService = mock(StateSyncService.class);
         BackendBuildService buildService = mock(BackendBuildService.class);
         DesktopAlertService alertService = mock(DesktopAlertService.class);
@@ -180,16 +177,10 @@ class WorktreeTaskExecutorTest {
     }
 
     @Test
-    @DisplayName("Given default executor construction - when constructed - then initializes cleanly")
-    void givenDefaultConstructor_whenConstructed_thenInitializes() {
-        assertThat(new WorktreeTaskExecutor()).isNotNull();
-    }
-
-    @Test
     @DisplayName("Given custom SPI build system without pom.xml and error-flagged log with zero exit code - fails verification cleanly")
     void givenCustomSpiBuildSystemWithErrors_whenExecuted_thenFailsVerification() throws IOException {
         Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-SPI-1"));
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         StateSyncService syncService = mock(StateSyncService.class);
         BackendBuildService buildService = mock(BackendBuildService.class);
         DesktopAlertService alertService = mock(DesktopAlertService.class);
@@ -272,132 +263,61 @@ class WorktreeTaskExecutorTest {
     }
 
     @Test
-    @DisplayName("Given RemoteDeliveryOrchestrator - when executeInWorktree runs online vs failed vs offline - then reflects remote delivery outcome")
-    void givenRemoteOrchestrator_whenExecuteInWorktree_thenReflectsOutcome() throws IOException {
-        Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-REM-1"));
-        StateSocketService socketService = new StateSocketService();
-        StateSyncService syncService = mock(StateSyncService.class);
-        BackendBuildService buildService = mock(BackendBuildService.class);
-        DesktopAlertService alertService = mock(DesktopAlertService.class);
-        TaskPersistenceService persistenceService = mock(TaskPersistenceService.class);
-        GitWorktreeService worktreeService = mock(GitWorktreeService.class);
-        RemoteDeliveryOrchestrator orchestrator = mock(RemoteDeliveryOrchestrator.class);
-
-        when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(false);
-        when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(orchestrator.deliver(any()))
-            .thenReturn(RemoteDeliveryOutcome.builder()
-                .executed(true)
-                .skipped(false)
-                .pullRequest(PullRequestRefMother.ready(99L))
-                .deliverySucceeded(true)
-                .promotedReady(true)
-                .summaryMessage("PR #99 ready for review")
-                .build())
-            .thenReturn(RemoteDeliveryOutcome.builder()
-                .executed(true)
-                .skipped(false)
-                .pullRequest(PullRequestRefMother.ready(101L))
-                .deliverySucceeded(true)
-                .promotedReady(false)
-                .summaryMessage("Non-draft PR #101 green")
-                .build())
-            .thenReturn(RemoteDeliveryOutcome.builder()
-                .executed(true)
-                .skipped(false)
-                .pullRequest(PullRequestRefMother.draft(100L))
-                .deliverySucceeded(false)
-                .promotedReady(false)
-                .summaryMessage("Remote CI failed")
-                .build());
-
+    @DisplayName("Given persisted baseCommit, request baseCommit, and fallback git/exception paths - when resolved - then returns expected commit or fallback")
+    void givenBaseCommitAndGitFallbacks_whenResolved_thenHandlesAllPaths() {
+        TaskPersistenceService persistence = mock(TaskPersistenceService.class);
+        GitWorktreeService gitService = mock(GitWorktreeService.class);
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
-            socketService, syncService, buildService, alertService, persistenceService, worktreeService, orchestrator
+            JacksonTestFixture.stateSocketService(),
+            mock(StateSyncService.class),
+            mock(BackendBuildService.class),
+            mock(DesktopAlertService.class),
+            persistence,
+            gitService
         );
-        WorktreeState initial = WorktreeStateMother.builder("TASK-REM-1").branch("feature/TASK-REM-1").build();
-        StringWriter out = new StringWriter();
+        WorktreeState state = WorktreeStateMother.builder("TASK-BASE").projectId("proj-b").build();
+        WorktreeAllocation allocWithBase = WorktreeAllocation.builder()
+            .taskId("TASK-BASE")
+            .branch("feature/TASK-BASE")
+            .worktreePath(tempDir)
+            .baseCommit("alloc-sha")
+            .build();
 
-        WorktreeState promoted = executor.executeInWorktree(
-            WorktreeTaskExecutor.ExecutionRequest.builder()
-                .repoRoot(tempDir)
-                .executionRoot(worktreeDir)
-                .initialState(initial)
-                .instruction("Ship feature")
-                .targetDir(TargetDir.DEFAULT)
-                .autoPruneOnComplete(true)
-                .offline(false)
-                .out(new PrintWriter(out))
-                .build()
-        );
-        assertThat(promoted.status()).isEqualTo(TaskStatus.COMPLETED);
-        assertThat(promoted.lastMessage()).contains("PR #99");
-        assertThat(out.toString()).contains("PR #99 ready for review");
-        verify(worktreeService).removeWorktree(tempDir, "TASK-REM-1", false, "feature/TASK-REM-1");
+        // request.baseCommit takes priority, then allocation.baseCommit, then persisted TaskRun, then Git HEAD
+        assertThat(executor.resolveEffectiveBaseCommit(
+            WorktreeTaskExecutor.ExecutionRequest.builder().baseCommit("req-sha").build(), state, tempDir
+        )).isEqualTo("req-sha");
+        assertThat(executor.resolveEffectiveBaseCommit(
+            WorktreeTaskExecutor.ExecutionRequest.builder().allocation(allocWithBase).build(), state, tempDir
+        )).isEqualTo("alloc-sha");
 
-        WorktreeState nonDraftSuccess = executor.executeInWorktree(
-            WorktreeTaskExecutor.ExecutionRequest.builder()
-                .repoRoot(tempDir)
-                .executionRoot(worktreeDir)
-                .initialState(initial)
-                .instruction("Ship non-draft PR")
-                .targetDir(TargetDir.DEFAULT)
-                .autoPruneOnComplete(false)
-                .offline(false)
-                .build()
-        );
-        assertThat(nonDraftSuccess.status()).isEqualTo(TaskStatus.COMPLETED);
-        assertThat(nonDraftSuccess.lastMessage()).contains("PR #101 green");
+        when(persistence.findByProjectAndTask("proj-b", "TASK-BASE"))
+            .thenReturn(Optional.of(TaskRunMother.builder("TASK-BASE").baseCommit("db-sha").build()))
+            .thenThrow(new IllegalStateException("db unavailable"))
+            .thenReturn(Optional.empty());
+        assertThat(executor.resolveEffectiveBaseCommit(
+            WorktreeTaskExecutor.ExecutionRequest.builder().baseCommit("  ").build(), state, tempDir
+        )).isEqualTo("db-sha");
 
-        WorktreeState failedRemote = executor.executeInWorktree(
-            WorktreeTaskExecutor.ExecutionRequest.builder()
-                .repoRoot(tempDir)
-                .executionRoot(worktreeDir)
-                .initialState(initial)
-                .instruction("Fail remote")
-                .targetDir(TargetDir.DEFAULT)
-                .autoPruneOnComplete(true)
-                .offline(false)
-                .build()
-        );
-        assertThat(failedRemote.status()).isEqualTo(TaskStatus.FAILED);
+        when(gitService.isGitRepository(tempDir)).thenReturn(true);
+        when(gitService.resolveCurrentCommit(tempDir))
+            .thenReturn("head-sha")
+            .thenReturn("   ")
+            .thenThrow(new IllegalStateException("git error"));
+        assertThat(executor.resolveBaseCommit("proj-b", "TASK-BASE", tempDir)).isEqualTo("head-sha");
+        assertThat(executor.resolveBaseCommit("proj-b", "TASK-BASE", tempDir)).isNull();
+        assertThat(executor.resolveBaseCommit(null, "TASK-BASE", tempDir)).isNull();
+        assertThat(executor.resolveBaseCommit("proj-b", "TASK-BASE", null)).isNull();
+        assertThat(executor.resolveCommitSafely(tempDir, "fallback-sha")).isEqualTo("fallback-sha");
 
-        WorktreeState offlineResult = executor.executeInWorktree(
-            WorktreeTaskExecutor.ExecutionRequest.builder()
-                .repoRoot(tempDir)
-                .executionRoot(worktreeDir)
-                .initialState(initial)
-                .instruction("Offline run")
-                .targetDir(TargetDir.DEFAULT)
-                .autoPruneOnComplete(false)
-                .offline(true)
-                .build()
-        );
-        assertThat(offlineResult.status()).isEqualTo(TaskStatus.COMPLETED);
-        verify(orchestrator, times(3)).deliver(any());
+        when(gitService.commitChanges(any(), any())).thenThrow(new IllegalStateException("nothing to commit"));
+        executor.commitPendingLocalChangesSafely(tempDir, "TASK-BASE");
 
-        // Null outcome or skipped outcome + null allocation
-        when(orchestrator.deliver(any()))
-            .thenReturn(null)
-            .thenReturn(RemoteDeliveryOutcome.builder().executed(false).skipped(true).deliverySucceeded(true).skipReason("no token").build());
-        WorktreeState nullOutcome = executor.executeInWorktree(
-            WorktreeTaskExecutor.ExecutionRequest.builder()
-                .repoRoot(tempDir)
-                .executionRoot(worktreeDir)
-                .initialState(initial)
-                .targetDir(TargetDir.DEFAULT)
-                .offline(false)
-                .build()
+        WorktreeTaskExecutor withoutGit = new WorktreeTaskExecutor(
+            JacksonTestFixture.stateSocketService(), null, null, null, null, null
         );
-        WorktreeState skippedOutcome = executor.executeInWorktree(
-            WorktreeTaskExecutor.ExecutionRequest.builder()
-                .repoRoot(tempDir)
-                .executionRoot(worktreeDir)
-                .initialState(initial)
-                .targetDir(TargetDir.DEFAULT)
-                .offline(false)
-                .build()
-        );
-        assertThat(nullOutcome.status()).isEqualTo(TaskStatus.COMPLETED);
-        assertThat(skippedOutcome.status()).isEqualTo(TaskStatus.COMPLETED);
+        withoutGit.commitPendingLocalChangesSafely(tempDir, "TASK-BASE");
+        assertThat(withoutGit.resolveCommitSafely(tempDir, "fallback-only")).isEqualTo("fallback-only");
+        assertThat(withoutGit.resolveBaseCommit("proj-b", "TASK-BASE", tempDir)).isNull();
     }
 }

@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.cognitive;
 
 import guru.thomasweber.devagent.model.ArchitecturalRecord;
 import guru.thomasweber.devagent.model.GateVerdict;
+import guru.thomasweber.devagent.model.PostMortemVerdict;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import io.quarkus.cache.CacheResult;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -22,7 +23,9 @@ import static java.util.Objects.nonNull;
 public class ArchitectGatekeeper {
 
     private static final Logger LOG = Logger.getLogger(ArchitectGatekeeper.class);
-    private static final Pattern DELIMITER_TAG_PATTERN = Pattern.compile("(?i)</?(target_content|evaluation_data)>");
+    private static final Pattern DELIMITER_TAG_PATTERN = Pattern.compile(
+        "(?i)</?(target_content|evaluation_data|remediation_diff|remediation_dossier|existing_learned_rules|rules_context|retrieved_adrs|framework_guidance|user_story|step_instruction)>"
+    );
 
     private final UniversalArchitectGatekeeperAiService gatekeeperAiService;
     private final SecretRedactionFilter secretFilter;
@@ -56,11 +59,27 @@ public class ArchitectGatekeeper {
         return gatekeeperAiService.evaluate(safeTarget, safeAdrs);
     }
 
+    public PostMortemVerdict conductPostMortem(
+        String remediationDiff,
+        String remediationDossier,
+        String existingLearnedRules
+    ) {
+        String safeDiff = sanitizePromptData(remediationDiff);
+        String safeDossier = sanitizePromptData(remediationDossier);
+        String safeExistingRules = sanitizePromptData(existingLearnedRules);
+        LOG.debugf("Conducting retrospective post-mortem (diffChars=%d, dossierChars=%d)", safeDiff.length(), safeDossier.length());
+        return gatekeeperAiService.conductPostMortem(safeDiff, safeDossier, safeExistingRules);
+    }
+
     private String sanitizePromptData(String raw) {
+        return sanitizeXmlPromptData(raw, secretFilter);
+    }
+
+    static String sanitizeXmlPromptData(String raw, SecretRedactionFilter filter) {
         if (isNull(raw) || raw.isEmpty()) {
             return Objects.toString(raw, "");
         }
-        String scrubbed = secretFilter.sanitize(raw).value();
+        String scrubbed = filter.sanitize(raw).value();
         return DELIMITER_TAG_PATTERN.matcher(scrubbed).replaceAll(match -> "&lt;" + match.group().substring(1));
     }
 

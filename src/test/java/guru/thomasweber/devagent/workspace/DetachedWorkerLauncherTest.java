@@ -1,5 +1,6 @@
 package guru.thomasweber.devagent.workspace;
 
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,7 +22,7 @@ class DetachedWorkerLauncherTest {
     @Test
     @DisplayName("Given valid repoRoot and taskId - when buildWorkerCommand called - then constructs hidden worker CLI invocation")
     void givenRepoRootAndTaskId_whenBuildWorkerCommand_thenBuildsWorkerInvocation() {
-        DetachedWorkerLauncher launcher = new DetachedWorkerLauncher();
+        DetachedWorkerLauncher launcher = JacksonTestFixture.detachedWorkerLauncher();
         List<String> command = launcher.buildWorkerCommand(tempDir, "TASK-701", "Add metrics");
 
         assertThat(command)
@@ -32,7 +33,7 @@ class DetachedWorkerLauncherTest {
     @Test
     @DisplayName("Given valid command and worker.log target - when launchCommand executed - then spawns detached process and captures log output")
     void givenCommandAndLogFile_whenLaunchCommand_thenSpawnsProcessAndWritesLog() {
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         DetachedWorkerLauncher launcher = new DetachedWorkerLauncher(socketService);
         Path logFile = socketService.resolveWorkerLogFile(tempDir, "TASK-702");
 
@@ -48,7 +49,7 @@ class DetachedWorkerLauncherTest {
     @Test
     @DisplayName("Given invalid executable or null arguments - when launchCommand or launchWorker called - then throws WorkspaceException or SecurityException")
     void givenInvalidArguments_whenCalled_thenThrowsExpectedException() {
-        DetachedWorkerLauncher launcher = new DetachedWorkerLauncher();
+        DetachedWorkerLauncher launcher = JacksonTestFixture.detachedWorkerLauncher();
 
         assertThatThrownBy(() -> launcher.launchWorker(tempDir, "../bad", "story"))
             .isInstanceOf(SecurityException.class);
@@ -70,7 +71,7 @@ class DetachedWorkerLauncherTest {
     @Test
     @DisplayName("Given jar classpath or null workingDir/logFile - when buildWorkerCommand and launchCommand called - then resolves cleanly")
     void givenJarClasspathAndNullOptionalPaths_whenInvoked_thenResolvesCleanly() {
-        DetachedWorkerLauncher launcher = new DetachedWorkerLauncher();
+        DetachedWorkerLauncher launcher = JacksonTestFixture.detachedWorkerLauncher();
         String originalClasspath = System.getProperty("java.class.path");
         String originalSunCmd = System.getProperty("sun.java.command");
         try {
@@ -112,7 +113,7 @@ class DetachedWorkerLauncherTest {
     @Test
     @DisplayName("Given dash-prefixed instruction - when buildWorkerCommand called - then encodes as --instruction=value")
     void givenDashPrefixedInstruction_whenBuildWorkerCommand_thenUsesEqualsOptionForm() {
-        DetachedWorkerLauncher launcher = new DetachedWorkerLauncher();
+        DetachedWorkerLauncher launcher = JacksonTestFixture.detachedWorkerLauncher();
         List<String> command = launcher.buildWorkerCommand(tempDir, "TASK-DASH", "- fix login bug");
         assertThat(command).contains("--instruction=- fix login bug");
     }
@@ -121,7 +122,7 @@ class DetachedWorkerLauncherTest {
     @DisplayName("Given existing worktree directory - when launchWorker invoked - then sets working directory to worktreeDir")
     void givenExistingWorktreeDir_whenLaunchWorker_thenUsesWorktreeAsWorkingDir() throws Exception {
         Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-CWD"));
-        DetachedWorkerLauncher spyLauncher = new DetachedWorkerLauncher() {
+        DetachedWorkerLauncher spyLauncher = new DetachedWorkerLauncher(JacksonTestFixture.stateSocketService()) {
             @Override
             public List<String> buildWorkerCommand(
                 Path repoRoot,
@@ -136,7 +137,7 @@ class DetachedWorkerLauncherTest {
 
         long pid = spyLauncher.launchWorker(tempDir, "TASK-CWD", "cwd test");
         assertThat(pid).isPositive();
-        Path logFile = new StateSocketService().resolveWorkerLogFile(tempDir, "TASK-CWD");
+        Path logFile = JacksonTestFixture.stateSocketService().resolveWorkerLogFile(tempDir, "TASK-CWD");
         Path expectedWorktree = worktreeDir.toRealPath();
         Awaitility.await().atMost(Duration.ofSeconds(3)).untilAsserted(() ->
             assertThat(Files.readString(logFile).trim()).isEqualTo(expectedWorktree.toString())
@@ -146,7 +147,7 @@ class DetachedWorkerLauncherTest {
     @Test
     @DisplayName("Given verbosity counts 0 through 5 - when buildWorkerCommand called - then propagates clamped -v flags before worker")
     void givenVerbosityCount_whenBuildWorkerCommand_thenPropagatesClampedFlags() {
-        DetachedWorkerLauncher launcher = new DetachedWorkerLauncher();
+        DetachedWorkerLauncher launcher = JacksonTestFixture.detachedWorkerLauncher();
 
         List<String> silentCmd = launcher.buildWorkerCommand(tempDir, "TASK-V0", "story", 0);
         assertThat(silentCmd).noneMatch(arg -> arg.startsWith("-v"));
@@ -163,7 +164,7 @@ class DetachedWorkerLauncherTest {
         List<String> allCmd = launcher.buildWorkerCommand(tempDir, "TASK-V9", "story", 9);
         assertThat(allCmd).containsSequence("-vvvv", "worker");
 
-        DetachedWorkerLauncher verboseSpy = new DetachedWorkerLauncher() {
+        DetachedWorkerLauncher verboseSpy = new DetachedWorkerLauncher(JacksonTestFixture.stateSocketService()) {
             @Override
             public List<String> buildWorkerCommand(
                 Path repoRoot,
@@ -177,7 +178,7 @@ class DetachedWorkerLauncherTest {
         };
         long pid = verboseSpy.launchWorker(tempDir, "TASK-V-RUN", "story", 3);
         assertThat(pid).isPositive();
-        Path logFile = new StateSocketService().resolveWorkerLogFile(tempDir, "TASK-V-RUN");
+        Path logFile = JacksonTestFixture.stateSocketService().resolveWorkerLogFile(tempDir, "TASK-V-RUN");
         Awaitility.await().atMost(Duration.ofSeconds(3)).untilAsserted(() ->
             assertThat(Files.readString(logFile).trim()).isEqualTo("v=3")
         );

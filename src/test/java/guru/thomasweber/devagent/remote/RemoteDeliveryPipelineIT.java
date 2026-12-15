@@ -14,6 +14,8 @@ import guru.thomasweber.devagent.model.PullRequestRef;
 import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
 import guru.thomasweber.devagent.model.ReviewTriageAction;
 import guru.thomasweber.devagent.model.ReviewTriageDecision;
+import guru.thomasweber.devagent.model.TokenDeltaEvent;
+import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.testutil.PullRequestRefMother;
@@ -22,9 +24,11 @@ import guru.thomasweber.devagent.tool.CodeWorkspaceTools;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.ProcessResult;
 import guru.thomasweber.devagent.workspace.SubprocessExecutor;
+import guru.thomasweber.devagent.workspace.UiEventDispatcher;
 import guru.thomasweber.devagent.workspace.WorktreeExecutionContext;
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.junit.QuarkusTest;
+import jakarta.enterprise.event.Event;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,6 +47,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -79,6 +84,15 @@ class RemoteDeliveryPipelineIT {
     @Inject
     RemoteClientFactory remoteClientFactory;
 
+    @Inject
+    ObjectMapper mapper;
+
+    @Inject
+    Event<UiEvent> uiEvents;
+
+    @Inject
+    UiEventDispatcher uiEventDispatcher;
+
     @InjectMock
     GitHubRemoteResolver remoteResolver;
 
@@ -93,7 +107,6 @@ class RemoteDeliveryPipelineIT {
 
     private HttpServer server;
     private int port;
-    private final ObjectMapper mapper = new ObjectMapper();
 
     @BeforeEach
     void startMockRemoteServer() throws IOException {
@@ -471,5 +484,26 @@ class RemoteDeliveryPipelineIT {
         cmd.addAll(List.of(args));
         ProcessResult result = subprocessExecutor.execute(cmd, dir, Duration.ofSeconds(10));
         assertThat(result.isSuccess()).as("git %s failed: %s", String.join(" ", args), result.stdErr()).isTrue();
+    }
+
+    @Test
+    @DisplayName("Given Quarkus CDI Event<UiEvent> - when fired with raw credential - then UiEventDispatcher @Observes scrubs before sink delivery")
+    void givenQuarkusCdiUiEvent_whenFired_thenDispatcherObservesAndScrubs() {
+        List<UiEvent> observed = new CopyOnWriteArrayList<>();
+        Consumer<UiEvent> sink = observed::add;
+        uiEventDispatcher.registerSink(sink);
+        try {
+            uiEvents.fire(UiEvent.tokenDelta(
+                "TASK-CDI-1", "CODER", "qwen", "token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234"
+            ));
+            assertThat(observed)
+                .singleElement()
+                .isInstanceOfSatisfying(TokenDeltaEvent.class, token -> {
+                    assertThat(token.taskId()).isEqualTo("TASK-CDI-1");
+                    assertThat(token.deltaText()).contains("***REDACTED").doesNotContain("ghp_1234567890");
+                });
+        } finally {
+            uiEventDispatcher.unregisterSink(sink);
+        }
     }
 }

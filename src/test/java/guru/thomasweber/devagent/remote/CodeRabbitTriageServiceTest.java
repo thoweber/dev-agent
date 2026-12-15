@@ -12,6 +12,7 @@ import guru.thomasweber.devagent.model.ReviewTriageAction;
 import guru.thomasweber.devagent.model.ReviewTriageDecision;
 import guru.thomasweber.devagent.testutil.ArchitecturalRecordMother;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.PullRequestRefMother;
 import guru.thomasweber.devagent.testutil.ReviewThreadMother;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
@@ -49,7 +50,7 @@ class CodeRabbitTriageServiceTest {
     Path tempDir;
 
     private final DevAgentConfigLoader configLoader = new DevAgentConfigLoader();
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = JacksonTestFixture.objectMapper();
 
     @Test
     @DisplayName("Given disabled CodeRabbit config - when triageReviews called - then skips cleanly")

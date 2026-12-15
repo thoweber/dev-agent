@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.model;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -17,7 +18,7 @@ class TaskIdTest {
         assertThat(id.idString()).isEqualTo("TASK-401.rc_1");
         assertThat(id).hasToString("TASK-401.rc_1");
 
-        ObjectMapper mapper = new ObjectMapper();
+        ObjectMapper mapper = JacksonTestFixture.objectMapper();
         String json = mapper.writeValueAsString(id);
         assertThat(json).isEqualTo("\"TASK-401.rc_1\"");
         assertThat(mapper.readValue(json, TaskId.class)).isEqualTo(id);

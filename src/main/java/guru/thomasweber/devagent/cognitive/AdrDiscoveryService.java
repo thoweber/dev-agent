@@ -95,7 +95,19 @@ public class AdrDiscoveryService {
 
         return markdownFiles.stream()
             .map(adrParser::parseRecord)
+            .filter(AdrDiscoveryService::isApprovedForRetrieval)
             .toList();
+    }
+
+    private static boolean isApprovedForRetrieval(ArchitecturalRecord adr) {
+        if (Objects.isNull(adr) || Objects.isNull(adr.path())) {
+            return false;
+        }
+        String relative = adr.path().relativize().toString().replace('\\', '/');
+        if (relative.startsWith(".agents/rules/learned/") || relative.contains("/.agents/rules/learned/")) {
+            return "ACTIVE".equalsIgnoreCase(adr.status());
+        }
+        return true;
     }
 
     public List<TextSegment> parseAdrDocument(Path filePath, String rawContent) {
@@ -119,6 +131,7 @@ public class AdrDiscoveryService {
         }
         RepoPath repoConfig = RepoPath.of(configFile, root);
         DevAgentConfig config = configLoader.load(repoConfig.toPath());
+        DevAgentConfigLoader.validateWorkspaceLearningPolicy(config.learning());
         return config.knowledge().rulesPaths().orElse(Collections.emptyList());
     }
 }

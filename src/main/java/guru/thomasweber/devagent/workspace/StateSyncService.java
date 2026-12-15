@@ -1,7 +1,6 @@
 package guru.thomasweber.devagent.workspace;
 
-import guru.thomasweber.devagent.cognitive.MarkdownParserService;
-import guru.thomasweber.devagent.cognitive.MarkdownParserService.ParsedMarkdown;
+import guru.thomasweber.devagent.workspace.MarkdownParserService.ParsedMarkdown;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.StepAudit;
 import guru.thomasweber.devagent.model.TaskId;
@@ -59,38 +58,7 @@ public class StateSyncService {
         this.persistenceService = persistenceService;
         this.markdownParserService = markdownParserService;
         this.registryInstance = registryInstance;
-        this.stateSocketService = stateSocketService;
-    }
-
-    public StateSyncService(
-        WorkspaceContextResolver workspaceResolver,
-        SecretRedactionFilter secretFilter,
-        TaskPersistenceService persistenceService,
-        MarkdownParserService markdownParserService,
-        Instance<TransactionSynchronizationRegistry> registryInstance
-    ) {
-        this(workspaceResolver, secretFilter, persistenceService, markdownParserService, registryInstance, new StateSocketService(secretFilter, workspaceResolver));
-    }
-
-    public StateSyncService(
-        WorkspaceContextResolver workspaceResolver,
-        SecretRedactionFilter secretFilter,
-        TaskPersistenceService persistenceService,
-        Instance<TransactionSynchronizationRegistry> registryInstance
-    ) {
-        this(workspaceResolver, secretFilter, persistenceService, new MarkdownParserService(), registryInstance, new StateSocketService(secretFilter, workspaceResolver));
-    }
-
-    public StateSyncService(
-        WorkspaceContextResolver workspaceResolver,
-        SecretRedactionFilter secretFilter,
-        TaskPersistenceService persistenceService
-    ) {
-        this(workspaceResolver, secretFilter, persistenceService, new MarkdownParserService(), null, new StateSocketService(secretFilter, workspaceResolver));
-    }
-
-    public StateSyncService() {
-        this(new WorkspaceContextResolver(), new SecretRedactionFilter(), new TaskPersistenceService(), new MarkdownParserService(), null, new StateSocketService());
+        this.stateSocketService = Objects.requireNonNull(stateSocketService, "stateSocketService must not be null");
     }
 
     @Transactional

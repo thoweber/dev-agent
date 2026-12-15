@@ -5,6 +5,7 @@ import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.model.LogVerbosity;
 import guru.thomasweber.devagent.model.SessionLoggingHandle;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import io.quarkus.runtime.ShutdownEvent;
 import org.jboss.logmanager.LogContext;
@@ -69,7 +70,7 @@ class SessionLoggingLifecycleTest {
     @DisplayName("Given -vvv on subcommand parse result - when onParseResult triggered - then opens per-session log and closes on shutdown")
     void givenVerboseSubcommandParseResult_whenOnParseResultAndShutdown_thenActivatesAndClosesCleanly() {
         DevAgentCommand root = new DevAgentCommand();
-        CommandLine cmd = new CommandLine(root);
+        CommandLine cmd = new CommandLine(root, JacksonTestFixture.cliCommandFactory());
         ParseResult parseResult = cmd.parseArgs("--dir=" + tempDir.toString(), "status", "-vvv");
 
         lifecycle.onParseResult(parseResult);
@@ -98,7 +99,7 @@ class SessionLoggingLifecycleTest {
             """);
 
         DevAgentCommand root = new DevAgentCommand();
-        CommandLine cmd = new CommandLine(root);
+        CommandLine cmd = new CommandLine(root, JacksonTestFixture.cliCommandFactory());
         ParseResult parseResult = cmd.parseArgs("--dir=" + tempDir.toString(), "status");
 
         lifecycle.onParseResult(parseResult);
@@ -142,7 +143,7 @@ class SessionLoggingLifecycleTest {
         lifecycleJulLogger.addHandler(captureHandler);
         try {
             DevAgentCommand root = new DevAgentCommand();
-            CommandLine cmd = new CommandLine(root);
+            CommandLine cmd = new CommandLine(root, JacksonTestFixture.cliCommandFactory());
             ParseResult parseResult = cmd.parseArgs("-v", "--dir=" + tempDir.toString());
 
             lifecycle.onParseResult(parseResult);
@@ -185,7 +186,7 @@ class SessionLoggingLifecycleTest {
         Path externalYaml = Files.writeString(tempDir.resolve("external.yaml"), "agent:\n  logging:\n    enabled: true\n");
         Files.createSymbolicLink(agentsDir.resolve("dev-agent.yaml"), externalYaml);
         DevAgentCommand root = new DevAgentCommand();
-        ParseResult symlinkParse = new CommandLine(root).parseArgs("-v", "--dir=" + tempDir.toString());
+        ParseResult symlinkParse = new CommandLine(root, JacksonTestFixture.cliCommandFactory()).parseArgs("-v", "--dir=" + tempDir.toString());
         assertThatThrownBy(() -> lifecycle.onParseResult(symlinkParse))
             .isInstanceOf(SecurityException.class);
     }

@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -35,12 +36,8 @@ public class LocalWorkerLimiter {
 
     @Inject
     public LocalWorkerLimiter(StateSocketService socketService, DevAgentConfigLoader configLoader) {
-        this.socketService = socketService;
+        this.socketService = Objects.requireNonNull(socketService, "socketService must not be null");
         this.configLoader = configLoader;
-    }
-
-    public LocalWorkerLimiter() {
-        this(new StateSocketService(), new DevAgentConfigLoader());
     }
 
     public PermitGate openGate(int maxConcurrentWorkers) {

@@ -8,6 +8,7 @@ import io.quarkus.runtime.LaunchMode;
 import jakarta.enterprise.inject.Instance;
 
 import java.util.Objects;
+import java.util.function.Function;
 
 import static java.util.Objects.nonNull;
 
@@ -25,27 +26,36 @@ final class FallbackChatModelFactory {
         String testModeResponse,
         String normalModeResponse
     ) {
-        if (nonNull(chatModelInstance) && chatModelInstance.isResolvable()) {
-            return chatModelInstance.get();
-        }
-        LaunchMode effectiveMode = Objects.requireNonNullElseGet(launchMode, LaunchMode::current);
-        String response;
-        if (effectiveMode == LaunchMode.TEST) {
-            response = testModeResponse;
-        } else {
-            response = normalModeResponse;
-        }
-        return fixedResponseModel(response);
+        return resolveOrDispatch(
+            chatModelInstance,
+            launchMode,
+            _ -> testModeResponse,
+            _ -> normalModeResponse
+        );
     }
 
-    private static ChatModel fixedResponseModel(String responseText) {
-        return new ChatModel() {
+    static ChatModel resolveOrDispatch(
+        Instance<ChatModel> chatModelInstance,
+        LaunchMode launchMode,
+        Function<ChatRequest, String> testResponseFn,
+        Function<ChatRequest, String> normalResponseFn
+    ) {
+        if (nonNull(chatModelInstance) && chatModelInstance.isResolvable()) {
+            return LlmTelemetryRecorder.wrap(chatModelInstance.get());
+        }
+        LaunchMode effectiveMode = Objects.requireNonNullElseGet(launchMode, LaunchMode::current);
+        Function<ChatRequest, String> selector = normalResponseFn;
+        if (effectiveMode == LaunchMode.TEST) {
+            selector = testResponseFn;
+        }
+        Function<ChatRequest, String> activeSelector = selector;
+        return LlmTelemetryRecorder.wrap(new ChatModel() {
             @Override
             public ChatResponse doChat(ChatRequest request) {
                 return ChatResponse.builder()
-                    .aiMessage(AiMessage.from(responseText))
+                    .aiMessage(AiMessage.from(activeSelector.apply(request)))
                     .build();
             }
-        };
+        });
     }
 }

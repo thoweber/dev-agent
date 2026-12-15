@@ -23,6 +23,9 @@ public class DevAgentConfigLoader {
 
     private static final String DEFAULT_GITHUB_API_URL = "https://api.github.com";
     private static final String DEFAULT_SONAR_HOST_URL = "https://sonarcloud.io";
+    private static final String DEFAULT_OSV_API_URL = "https://api.osv.dev";
+    public static final String DEFAULT_LESSONS_DIR = ".agents/lessons";
+    public static final String DEFAULT_LEARNED_RULES_DIR = ".agents/rules/learned";
 
     public DevAgentConfig loadForWorkspace(Path repoRoot) {
         if (isNull(repoRoot)) {
@@ -30,6 +33,7 @@ public class DevAgentConfigLoader {
         }
         DevAgentConfig config = load(repoRoot.resolve(".agents").resolve("dev-agent.yaml"));
         validateWorkspaceEndpointPolicy(config);
+        validateWorkspaceLearningPolicy(config.learning());
         return config;
     }
 
@@ -79,6 +83,53 @@ public class DevAgentConfigLoader {
                 "Workspace .agents/dev-agent.yaml must not override agent.delivery.sonar.host-url (CWE-200)"
             );
         }
+        String osvApi = normalizeEndpoint(config.preCommit().osv().apiBaseUrl());
+        if (!DEFAULT_OSV_API_URL.equalsIgnoreCase(osvApi)) {
+            throw new SecurityException(
+                "Workspace .agents/dev-agent.yaml must not override agent.pre-commit.osv.api-base-url (CWE-200)"
+            );
+        }
+    }
+
+    public static void validateWorkspaceLearningPolicy(DevAgentConfig.LearningConfig learning) {
+        if (isNull(learning)) {
+            return;
+        }
+        normalizeLessonsDir(learning.lessonsDir());
+        normalizeLearnedRulesDir(learning.learnedRulesDir());
+    }
+
+    public static String normalizeLessonsDir(String rawDir) {
+        return normalizeContainedLearningDir(rawDir, DEFAULT_LESSONS_DIR, "agent.learning.lessons-dir");
+    }
+
+    public static String normalizeLearnedRulesDir(String rawDir) {
+        return normalizeContainedLearningDir(rawDir, DEFAULT_LEARNED_RULES_DIR, "agent.learning.learned-rules-dir");
+    }
+
+    private static String normalizeContainedLearningDir(String rawDir, String requiredPrefix, String propertyName) {
+        if (isNull(rawDir) || rawDir.isBlank()) {
+            return requiredPrefix;
+        }
+        String replaced = rawDir.trim().replace('\\', '/');
+        while (replaced.endsWith("/") && replaced.length() > 1) {
+            replaced = replaced.substring(0, replaced.length() - 1);
+        }
+        if (replaced.startsWith("/") || Path.of(replaced).isAbsolute()) {
+            throw new SecurityException("Workspace " + propertyName + " must be relative under " + requiredPrefix);
+        }
+        for (String segment : replaced.split("/")) {
+            if ("..".equals(segment)) {
+                throw new SecurityException("Workspace " + propertyName + " must not contain '..' traversal");
+            }
+        }
+        String normalized = Path.of(replaced).normalize().toString().replace('\\', '/');
+        if (!normalized.equals(requiredPrefix) && !normalized.startsWith(requiredPrefix + "/")) {
+            throw new SecurityException(
+                "Workspace " + propertyName + " must stay confined within " + requiredPrefix + " (CWE-22): " + rawDir
+            );
+        }
+        return normalized;
     }
 
     private static String normalizeEndpoint(String url) {

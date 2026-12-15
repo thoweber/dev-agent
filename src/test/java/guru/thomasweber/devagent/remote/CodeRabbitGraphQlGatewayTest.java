@@ -3,6 +3,7 @@ package guru.thomasweber.devagent.remote;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -91,7 +92,7 @@ class CodeRabbitGraphQlGatewayTest {
         assertThat(gateway.inspectPresence(GitHubCoordinateMother.githubCom(), "tok", 42L, "sha-1"))
             .isEqualTo(CodeRabbitGraphQlGateway.CodeRabbitPresenceState.COMPLETED);
 
-        ObjectMapper mapper = new ObjectMapper();
+        ObjectMapper mapper = JacksonTestFixture.objectMapper();
         ObjectNode resp1 = mapper.createObjectNode();
         ObjectNode conn1 = resp1.putObject("data").putObject("repository").putObject("pullRequest").putObject("reviewThreads");
         conn1.putObject("pageInfo").put("hasNextPage", true).put("endCursor", "CUR_DUP");

@@ -1,11 +1,15 @@
 package guru.thomasweber.devagent;
 
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaCall;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaConstructor;
+import com.tngtech.archunit.core.domain.JavaConstructorCall;
 import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.core.domain.properties.HasName;
 import com.tngtech.archunit.junit.AnalyzeClasses;
@@ -18,6 +22,8 @@ import dev.langchain4j.agent.tool.Tool;
 import guru.thomasweber.devagent.cli.LogsCommand;
 import guru.thomasweber.devagent.cli.MetricsCommand;
 import guru.thomasweber.devagent.cli.StatusCommand;
+import guru.thomasweber.devagent.cognitive.CognitiveTddPipeline;
+import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.remote.GitHubJobLogDownloader;
 import guru.thomasweber.devagent.remote.RemoteClientFactory;
 import guru.thomasweber.devagent.remote.RemoteDeliveryOrchestrator;
@@ -27,6 +33,7 @@ import guru.thomasweber.devagent.spi.build.FrontendBuildSystem;
 import guru.thomasweber.devagent.spi.build.MavenOutputParser;
 import guru.thomasweber.devagent.spi.framework.BackendFrameworkConvention;
 import guru.thomasweber.devagent.spi.framework.FrontendFrameworkConvention;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.workspace.DetachedWorkerLauncher;
 import guru.thomasweber.devagent.workspace.DigestUtils;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
@@ -390,4 +397,93 @@ public class AgentArchitectureTest {
                 }
             )
             .as("Production classes outside spi/ must depend solely on SPI interfaces, never concrete build/framework implementations (ADR-002)");
+
+    @ArchTest
+    public static final ArchRule cognitiveCoreMustNotInvokeSystemOutOrSystemErr =
+        noClasses()
+            .that().resideInAPackage("guru.thomasweber.devagent.cognitive..")
+            .and().haveSimpleNameNotEndingWith("Test")
+            .and().haveSimpleNameNotEndingWith("IT")
+            .should().accessField(System.class, "out")
+            .orShould().accessField(System.class, "err")
+            .as("Cognitive services must emit typed UI events rather than writing directly to System.out/System.err (ADR-016)");
+
+    @ArchTest
+    public static final ArchRule cognitiveCoreMustNotInvokeSystemConsole =
+        noClasses()
+            .that().resideInAPackage("guru.thomasweber.devagent.cognitive..")
+            .and().haveSimpleNameNotEndingWith("Test")
+            .and().haveSimpleNameNotEndingWith("IT")
+            .should().callMethod(System.class, "console")
+            .as("Cognitive services must delegate interactive confirmation to CLI adapters rather than calling System.console() (ADR-016)");
+
+    @ArchTest
+    public static final ArchRule workspaceAdaptersMustNotDependOnCognitiveCore =
+        noClasses()
+            .that().resideInAPackage("guru.thomasweber.devagent.workspace..")
+            .and().haveSimpleNameNotEndingWith("Test")
+            .and().haveSimpleNameNotEndingWith("IT")
+            .should().dependOnClassesThat().resideInAPackage("guru.thomasweber.devagent.cognitive..")
+            .as("Outbound workspace adapters must not depend on cognitive application core (ADR-015)");
+
+    @ArchTest
+    public static final ArchRule uiEventsMustBeImmutableRecordsInModel =
+        classes()
+            .that().implement(UiEvent.class)
+            .should().resideInAPackage("guru.thomasweber.devagent.model")
+            .andShould().beRecords()
+            .andShould().beAnnotatedWith(RegisterForReflection.class)
+            .as("Typed UI events must be immutable @RegisterForReflection records in model/ (ADR-016)");
+
+    private static final DescribedPredicate<JavaConstructorCall> OBJECT_MAPPER_CONSTRUCTOR =
+        new DescribedPredicate<>("call ObjectMapper or subclass constructor") {
+            @Override
+            public boolean test(JavaConstructorCall call) {
+                return call.getTargetOwner().isAssignableTo(ObjectMapper.class);
+            }
+        };
+
+    @ArchTest
+    public static final ArchRule productionAndIntegrationClassesMustInjectObjectMapper =
+        noClasses()
+            .that().resideInAPackage("guru.thomasweber.devagent..")
+            .and().haveNameNotMatching(".*(Test|Mother|Fixture|Assert)(\\$.*)?$")
+            .should().callConstructorWhere(OBJECT_MAPPER_CONSTRUCTOR)
+            .orShould().callMethod(JsonMapper.class, "builder")
+            .orShould().callMethod(JsonMapper.class, "builder", JsonFactory.class)
+            .as("Production beans and @QuarkusTest *IT suites must inject CDI ObjectMapper rather than instantiating ObjectMapper/JsonMapper directly");
+
+    @ArchTest
+    public static final ArchRule unitTestsMustReuseJacksonTestFixture =
+        noClasses()
+            .that().resideInAPackage("guru.thomasweber.devagent..")
+            .and().doNotHaveFullyQualifiedName(JacksonTestFixture.class.getName())
+            .should().callConstructorWhere(OBJECT_MAPPER_CONSTRUCTOR)
+            .orShould().callMethod(JsonMapper.class, "builder")
+            .orShould().callMethod(JsonMapper.class, "builder", JsonFactory.class)
+            .as("Non-CDI unit tests must obtain configured ObjectMapper instances from JacksonTestFixture rather than calling new ObjectMapper()");
+
+    @ArchTest
+    public static final ArchRule uiEventProducersMustFireCdiEventsDirectly =
+        noClasses()
+            .that().resideInAPackage("guru.thomasweber.devagent..")
+            .and().haveNameNotMatching(".*(Test|IT|Fixture)(\\$.*)?$")
+            .and().haveNameNotMatching(".*UiEvent(Publisher|Dispatcher)(\\$.*)?$")
+            .and().resideOutsideOfPackage("guru.thomasweber.devagent.gui..")
+            .should().dependOnClassesThat(
+                HasName.Predicates.nameEndingWith("UiEventPublisher")
+                    .or(HasName.Predicates.nameEndingWith("UiEventDispatcher"))
+            )
+            .as("Event producers must fire CDI Event<UiEvent> directly rather than depending on a UiEventPublisher/UiEventDispatcher wrapper (ADR-016)");
+
+    @ArchTest
+    public static final ArchRule cognitiveOrchestratorMustDelegateWorkspaceAndPlanningPlumbing =
+        noClasses()
+            .that().areAssignableTo(CognitiveTddPipeline.class)
+            .should().dependOnClassesThat().resideInAnyPackage("com.fasterxml.jackson..")
+            .orShould().dependOnClassesThat().haveSimpleNameEndingWith("BackendBuildService")
+            .orShould().dependOnClassesThat().haveSimpleNameEndingWith("GitWorktreeService")
+            .orShould().dependOnClassesThat().haveSimpleNameEndingWith("PreCommitGateService")
+            .orShould().dependOnClassesThat().haveSimpleNameEndingWith("CognitiveContextLoader")
+            .as("CognitiveTddPipeline must consume pre-loaded CognitiveContext in PipelineRequest and delegate planning/build/git plumbing (ADR-015)");
 }

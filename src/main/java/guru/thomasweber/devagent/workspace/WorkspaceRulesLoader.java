@@ -16,6 +16,7 @@ import java.util.Locale;
 import java.util.Objects;
 
 import static java.util.Objects.isNull;
+import static java.util.Objects.nonNull;
 
 /**
  * Loads declarative project Markdown guidelines configured in {@code knowledge.rules-paths}
@@ -32,20 +33,31 @@ public class WorkspaceRulesLoader {
     private final DevAgentConfigLoader configLoader;
     private final WorkspaceFileScanner fileScanner;
     private final SecretRedactionFilter secretFilter;
+    private final MarkdownParserService markdownParserService;
 
     @Inject
     public WorkspaceRulesLoader(
         DevAgentConfigLoader configLoader,
         WorkspaceFileScanner fileScanner,
-        SecretRedactionFilter secretFilter
+        SecretRedactionFilter secretFilter,
+        MarkdownParserService markdownParserService
     ) {
         this.configLoader = Objects.requireNonNullElseGet(configLoader, DevAgentConfigLoader::new);
         this.fileScanner = Objects.requireNonNullElseGet(fileScanner, NioWorkspaceFileScanner::new);
         this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
+        this.markdownParserService = Objects.requireNonNullElseGet(markdownParserService, MarkdownParserService::new);
+    }
+
+    public WorkspaceRulesLoader(
+        DevAgentConfigLoader configLoader,
+        WorkspaceFileScanner fileScanner,
+        SecretRedactionFilter secretFilter
+    ) {
+        this(configLoader, fileScanner, secretFilter, new MarkdownParserService());
     }
 
     public WorkspaceRulesLoader() {
-        this(new DevAgentConfigLoader(), new NioWorkspaceFileScanner(), new SecretRedactionFilter());
+        this(new DevAgentConfigLoader(), new NioWorkspaceFileScanner(), new SecretRedactionFilter(), new MarkdownParserService());
     }
 
     public String loadRulesContext(Path repoRoot) {
@@ -70,15 +82,17 @@ public class WorkspaceRulesLoader {
         for (RepoPath ruleFile : matchedFiles) {
             try {
                 String raw = PathGuard.readRegularFileBounded(ruleFile.toPath(), PathGuard.DEFAULT_MAX_TEXT_FILE_BYTES);
-                String content = secretFilter.sanitize(raw).value();
-                if (sb.length() + content.length() > MAX_RULES_CONTEXT_CHARS) {
-                    int remaining = MAX_RULES_CONTEXT_CHARS - sb.length();
-                    if (remaining > 0) {
-                        sb.append(content, 0, Math.min(remaining, content.length()));
+                if (isApprovedForPrompt(ruleFile, raw)) {
+                    String content = secretFilter.sanitize(raw).value();
+                    if (sb.length() + content.length() > MAX_RULES_CONTEXT_CHARS) {
+                        int remaining = MAX_RULES_CONTEXT_CHARS - sb.length();
+                        if (remaining > 0) {
+                            sb.append(content, 0, Math.min(remaining, content.length()));
+                        }
+                        break;
                     }
-                    break;
+                    sb.append(content).append('\n');
                 }
-                sb.append(content).append('\n');
             } catch (IOException e) {
                 LOG.debugf("Could not read rule file: %s", secretFilter.sanitize(e.getMessage()).value());
             }
@@ -98,5 +112,18 @@ public class WorkspaceRulesLoader {
             return DEFAULT_RULE_PATTERNS;
         }
         return configured;
+    }
+
+    private boolean isApprovedForPrompt(RepoPath ruleFile, String rawContent) {
+        String rel = ruleFile.relativize().toString().replace('\\', '/');
+        if (!rel.startsWith(".agents/rules/learned/") && !rel.contains("/.agents/rules/learned/")) {
+            return true;
+        }
+        List<String> statuses = markdownParserService.parse(rawContent).metadata().get("status");
+        if (isNull(statuses) || statuses.size() != 1) {
+            return false;
+        }
+        String single = statuses.getFirst();
+        return nonNull(single) && "ACTIVE".equalsIgnoreCase(single.trim());
     }
 }

@@ -1,0 +1,58 @@
+package guru.thomasweber.devagent.testutil;
+
+import guru.thomasweber.devagent.model.LessonRetrospective;
+import guru.thomasweber.devagent.model.RuleOutcome;
+
+import java.time.Instant;
+
+/**
+ * Canonical test data mother for {@link LessonRetrospective} records.
+ */
+public final class LessonRetrospectiveMother {
+
+    private LessonRetrospectiveMother() {
+    }
+
+    public static LessonRetrospective.LessonRetrospectiveBuilder builder(String taskId) {
+        return LessonRetrospective.builder()
+            .projectId("proj-1")
+            .taskRunId(1L)
+            .taskId(taskId)
+            .prNumber(42)
+            .firstCandidateSha("1111111111111111111111111111111111111111")
+            .initialPrSha("2222222222222222222222222222222222222222")
+            .finalCommitSha("3333333333333333333333333333333333333333")
+            .internalReviewTurns(1)
+            .remoteRemediationTurns(1)
+            .generalizable(true)
+            .rootCauseCategory("CDI_SCOPING")
+            .triggerSource("ARCHITECT_GATE,REMOTE_CI")
+            .affectedPaths("src/main/java/OrderResource.java")
+            .ruleOutcome(RuleOutcome.PROPOSED_NEW)
+            .targetRuleSlug("blocking-panache-handler")
+            .lessonMarkdownPath(".agents/lessons/" + taskId + ".md")
+            .bm25RetrievalCount(0)
+            .createdAt(Instant.parse("2026-12-15T12:00:00Z"))
+            .reviewedAt(null);
+    }
+
+    public static LessonRetrospective proposed(String taskId) {
+        return builder(taskId).build();
+    }
+
+    public static LessonRetrospective cleanRun(String taskId) {
+        return builder(taskId)
+            .initialPrSha("1111111111111111111111111111111111111111")
+            .finalCommitSha("1111111111111111111111111111111111111111")
+            .internalReviewTurns(0)
+            .remoteRemediationTurns(0)
+            .generalizable(false)
+            .rootCauseCategory("NONE")
+            .triggerSource(null)
+            .affectedPaths("")
+            .ruleOutcome(RuleOutcome.NO_RULE)
+            .targetRuleSlug(null)
+            .lessonMarkdownPath(null)
+            .build();
+    }
+}

@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static java.util.Objects.nonNull;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -494,6 +495,130 @@ class GitWorktreeServiceTest {
         when(mocked.execute(eq(List.of("git", "diff", "--no-index", "--", "/dev/null", "empty.txt")), eq(edgeRepo), any(Duration.class)))
             .thenReturn(ProcessResultMother.success(""));
         assertThat(service.computeDiffAgainstBase(edgeRepo, "head-1")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Given real Git repo with tracked and untracked files - when createCandidateSnapshot called - then captures both without mutating working tree or index")
+    void givenTrackedAndUntrackedFiles_whenCreateCandidateSnapshot_thenCapturesBothWithoutMutatingStatus(@TempDir Path snapRepo) throws Exception {
+        SubprocessExecutor realExecutor = new SubprocessExecutor();
+        initGitRepo(realExecutor, snapRepo);
+        Files.writeString(snapRepo.resolve("Tracked.java"), "class Tracked { int v = 1; }\n");
+        Files.writeString(snapRepo.resolve(".gitignore"), "ignored.log\n");
+        runGit(realExecutor, snapRepo, "add", "Tracked.java", ".gitignore");
+        runGit(realExecutor, snapRepo, "commit", "-m", "initial");
+        String baseHead = realExecutor.execute(List.of("git", "rev-parse", "HEAD"), snapRepo, Duration.ofSeconds(5)).stdOut().trim();
+
+        // Create both a tracked modification, a new untracked file, and a gitignored file
+        Files.writeString(snapRepo.resolve("Tracked.java"), "class Tracked { int v = 2; }\n");
+        Files.writeString(snapRepo.resolve("NewFeature.java"), "class NewFeature {}\n");
+        Files.writeString(snapRepo.resolve("ignored.log"), "secret ignored\n");
+
+        GitWorktreeService service = new GitWorktreeService(realExecutor, new GitExcludeManager());
+        String snapshotSha = service.createCandidateSnapshot(snapRepo);
+
+        assertThat(snapshotSha).isNotBlank().isNotEqualTo(baseHead);
+        // Working tree and index must remain untouched (NewFeature.java still untracked, Tracked.java still unstaged modified)
+        String porcelain = realExecutor.execute(List.of("git", "status", "--porcelain"), snapRepo, Duration.ofSeconds(5)).stdOut();
+        assertThat(porcelain)
+            .contains(" M Tracked.java")
+            .contains("?? NewFeature.java");
+        assertThat(service.listChangedFilesBetween(snapRepo, baseHead, snapshotSha))
+            .containsExactlyInAnyOrder("Tracked.java", "NewFeature.java")
+            .doesNotContain("ignored.log");
+        assertThat(service.computeDiffBetween(snapRepo, baseHead, snapshotSha))
+            .contains("int v = 2")
+            .contains("class NewFeature {}");
+
+        // Clean working tree returns HEAD
+        runGit(realExecutor, snapRepo, "add", "-A");
+        runGit(realExecutor, snapRepo, "commit", "-m", "commit all");
+        String cleanHead = service.resolveCurrentCommit(snapRepo);
+        assertThat(service.createCandidateSnapshot(snapRepo)).isEqualTo(cleanHead);
+    }
+
+    @Test
+    @DisplayName("Given computeDiffBetween and listChangedFilesBetween - when invoked - then handle refs and subprocess results")
+    void givenComputeDiffBetweenAndListChangedFiles_whenInvoked_thenHandlesAllPaths(@TempDir Path snapRepo) {
+        SubprocessExecutor mocked = mock(SubprocessExecutor.class);
+        GitWorktreeService service = new GitWorktreeService(mocked, new GitExcludeManager());
+
+        when(mocked.execute(eq(List.of("git", "diff", "a..b")), eq(snapRepo), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("+line"))
+            .thenReturn(ProcessResultMother.failure(1, "", "err"));
+        assertThat(service.computeDiffBetween(snapRepo, "a", "b")).isEqualTo("+line");
+        assertThat(service.computeDiffBetween(snapRepo, "a", "b")).isEmpty();
+
+        when(mocked.execute(eq(List.of("git", "diff", "--name-only", "a..b")), eq(snapRepo), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("A.java\n\nB.java\n"))
+            .thenReturn(ProcessResultMother.failure(1, "", "err"));
+        assertThat(service.listChangedFilesBetween(snapRepo, "a", "b")).containsExactly("A.java", "B.java");
+        assertThat(service.listChangedFilesBetween(snapRepo, "a", "b")).isEmpty();
+
+        assertThatThrownBy(() -> service.computeDiffBetween(snapRepo, null, "b")).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> service.computeDiffBetween(snapRepo, "a", "-b")).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> service.listChangedFilesBetween(snapRepo, " ", "b")).isInstanceOf(SecurityException.class);
+    }
+
+    @Test
+    @DisplayName("Given failing git subprocess steps during createCandidateSnapshot - when invoked - then falls back cleanly to HEAD")
+    void givenSnapshotStepFailures_whenCreateCandidateSnapshot_thenFallsBackToHead(@TempDir Path snapDir) {
+        SubprocessExecutor mocked = mock(SubprocessExecutor.class);
+        GitWorktreeService service = new GitWorktreeService(mocked, new GitExcludeManager());
+
+        when(mocked.execute(eq(List.of("git", "rev-parse", "HEAD")), eq(snapDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("head-sha"));
+
+        // 1) git rev-parse --git-dir fails -> falls back to HEAD
+        when(mocked.execute(eq(List.of("git", "status", "--porcelain")), eq(snapDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("?? New.java\n"));
+        when(mocked.execute(eq(List.of("git", "rev-parse", "--git-dir")), eq(snapDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.failure(1, "", "no git dir"));
+        assertThat(service.createCandidateSnapshot(snapDir)).isEqualTo("head-sha");
+
+        // 2) read-tree fails, add fails, write-tree fails, commit-tree fails -> all fall back to HEAD
+        when(mocked.execute(eq(List.of("git", "rev-parse", "--git-dir")), eq(snapDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success(".git\n"));
+        when(mocked.execute(eq(List.of("git", "read-tree", "head-sha")), eq(snapDir), any(Duration.class), any(Map.class)))
+            .thenReturn(ProcessResultMother.failure(1, "", "read-tree err"))
+            .thenReturn(ProcessResultMother.success(""));
+        assertThat(service.createCandidateSnapshot(snapDir)).isEqualTo("head-sha");
+
+        when(mocked.execute(eq(List.of("git", "add", "-A")), eq(snapDir), any(Duration.class), any(Map.class)))
+            .thenReturn(ProcessResultMother.failure(1, "", "add err"))
+            .thenReturn(ProcessResultMother.success(""));
+        assertThat(service.createCandidateSnapshot(snapDir)).isEqualTo("head-sha");
+
+        when(mocked.execute(eq(List.of("git", "write-tree")), eq(snapDir), any(Duration.class), any(Map.class)))
+            .thenReturn(ProcessResultMother.success("   "))
+            .thenReturn(ProcessResultMother.success("tree-sha\n"));
+        assertThat(service.createCandidateSnapshot(snapDir)).isEqualTo("head-sha");
+
+        when(mocked.execute(
+            eq(List.of("git", "commit-tree", "tree-sha", "-p", "head-sha", "-m", "dev-agent candidate snapshot")),
+            eq(snapDir),
+            any(Duration.class),
+            any(Map.class)
+        )).thenReturn(ProcessResultMother.failure(1, "", "commit-tree err"));
+        assertThat(service.createCandidateSnapshot(snapDir)).isEqualTo("head-sha");
+
+        // 3) commitChanges rejects null/blank messages and returns false on clean status
+        assertThatThrownBy(() -> service.commitChanges(snapDir, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.commitChanges(snapDir, "   ")).isInstanceOf(IllegalArgumentException.class);
+        when(mocked.execute(eq(List.of("git", "status", "--porcelain")), eq(snapDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("   "));
+        assertThat(service.commitChanges(snapDir, "chore: noop")).isFalse();
+        assertThat(service.isGitRepository(null)).isFalse();
+
+        // 4) resolveSnapshotIndexPath handles blank git-dir, absolute git-dir, and RuntimeException
+        when(mocked.execute(eq(List.of("git", "status", "--porcelain")), eq(snapDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success(" M App.java\n"));
+        when(mocked.execute(eq(List.of("git", "rev-parse", "--git-dir")), eq(snapDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("   "))
+            .thenReturn(ProcessResultMother.success(snapDir.resolve(".git").toAbsolutePath().toString() + "\n"));
+        assertThat(service.createCandidateSnapshot(snapDir)).isEqualTo("head-sha");
+        when(mocked.execute(eq(List.of("git", "read-tree", "head-sha")), eq(snapDir), any(Duration.class), any(Map.class)))
+            .thenThrow(new IllegalStateException("index error"));
+        assertThat(service.createCandidateSnapshot(snapDir)).isEqualTo("head-sha");
     }
 
     private static void initGitRepo(SubprocessExecutor executor, Path dir) {

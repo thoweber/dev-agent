@@ -35,13 +35,9 @@ public class RemotePhaseTracker {
         TaskPersistenceService persistenceService,
         SecretRedactionFilter secretFilter
     ) {
-        this.socketService = Objects.requireNonNullElseGet(socketService, StateSocketService::new);
+        this.socketService = Objects.requireNonNull(socketService, "socketService must not be null");
         this.persistenceService = persistenceService;
         this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
-    }
-
-    public RemotePhaseTracker() {
-        this(new StateSocketService(), null, new SecretRedactionFilter());
     }
 
     public void emitPhase(Path repoRoot, WorktreeState state, String phase, String message) {

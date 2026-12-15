@@ -57,10 +57,6 @@ public class LogsCommand extends BaseTaskCommand {
         this(socketService, new SecretRedactionFilter());
     }
 
-    public LogsCommand() {
-        this(new StateSocketService(), new SecretRedactionFilter());
-    }
-
     @Override
     public void run() {
         PrintWriter out = getOut();

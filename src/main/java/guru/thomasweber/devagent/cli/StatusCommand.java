@@ -2,8 +2,8 @@ package guru.thomasweber.devagent.cli;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import guru.thomasweber.devagent.cognitive.MarkdownParserService;
-import guru.thomasweber.devagent.cognitive.MarkdownParserService.ParsedMarkdown;
+import guru.thomasweber.devagent.workspace.MarkdownParserService;
+import guru.thomasweber.devagent.workspace.MarkdownParserService.ParsedMarkdown;
 import guru.thomasweber.devagent.model.StatusPayload;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeState;
@@ -65,17 +65,12 @@ public class StatusCommand extends BaseAgentCommand {
         MarkdownParserService markdownParserService,
         ObjectMapper objectMapper
     ) {
-        this.socketService = socketService;
-        this.markdownParserService = markdownParserService;
-        this.objectMapper = Objects.requireNonNullElseGet(objectMapper, StateSocketService::createDefaultObjectMapper);
-    }
-
-    public StatusCommand(StateSocketService socketService, MarkdownParserService markdownParserService) {
-        this(socketService, markdownParserService, StateSocketService.createDefaultObjectMapper());
-    }
-
-    public StatusCommand() {
-        this(new StateSocketService(), new MarkdownParserService(), StateSocketService.createDefaultObjectMapper());
+        this.socketService = Objects.requireNonNull(socketService, "socketService must not be null");
+        this.markdownParserService = Objects.requireNonNull(
+            markdownParserService,
+            "markdownParserService must not be null"
+        );
+        this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper must not be null");
     }
 
     @Override
@@ -236,15 +231,13 @@ public class StatusCommand extends BaseAgentCommand {
         try {
             out.println(objectMapper.writeValueAsString(payload));
         } catch (JsonProcessingException e) {
-            StatusPayload errorPayload = new StatusPayload(
-                List.of(),
-                "Serialization error: " + Objects.toString(e.getMessage(), "Unknown error")
-            );
-            try {
-                out.println(StateSocketService.createDefaultObjectMapper().writeValueAsString(errorPayload));
-            } catch (JsonProcessingException _) {
-                out.println("{\"activeTasks\":[],\"message\":\"Serialization error\"}");
-            }
+            String message = ("Serialization error: " + Objects.toString(e.getMessage(), "Unknown error"))
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t");
+            out.println("{\"activeTasks\":[],\"message\":\"" + message + "\"}");
         }
     }
 

@@ -1,4 +1,4 @@
-package guru.thomasweber.devagent.cognitive;
+package guru.thomasweber.devagent.workspace;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

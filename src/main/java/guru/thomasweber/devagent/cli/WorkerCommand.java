@@ -7,6 +7,7 @@ import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorkerProcess;
 import guru.thomasweber.devagent.model.WorktreeState;
+import guru.thomasweber.devagent.orchestration.FeatureLifecycleCoordinator;
 import guru.thomasweber.devagent.workspace.ProjectIdResolver;
 import guru.thomasweber.devagent.workspace.StateSocketService;
 import guru.thomasweber.devagent.workspace.TargetDir;
@@ -51,27 +52,32 @@ public class WorkerCommand extends BaseAgentCommand implements Callable<Integer>
     private final StateSocketService socketService;
     private final ProjectIdResolver projectResolver;
     private final DevAgentConfigLoader configLoader;
-    private final WorktreeTaskExecutor taskExecutor;
+    private final FeatureLifecycleCoordinator lifecycleCoordinator;
 
     @Inject
     public WorkerCommand(
         StateSocketService socketService,
         ProjectIdResolver projectResolver,
         DevAgentConfigLoader configLoader,
-        WorktreeTaskExecutor taskExecutor
+        FeatureLifecycleCoordinator lifecycleCoordinator
     ) {
         this.socketService = socketService;
         this.projectResolver = projectResolver;
         this.configLoader = configLoader;
-        this.taskExecutor = taskExecutor;
+        this.lifecycleCoordinator = lifecycleCoordinator;
     }
 
-    public WorkerCommand() {
+    public WorkerCommand(
+        StateSocketService socketService,
+        ProjectIdResolver projectResolver,
+        DevAgentConfigLoader configLoader,
+        WorktreeTaskExecutor taskExecutor
+    ) {
         this(
-            new StateSocketService(),
-            new ProjectIdResolver(),
-            new DevAgentConfigLoader(),
-            new WorktreeTaskExecutor()
+            socketService,
+            projectResolver,
+            configLoader,
+            new FeatureLifecycleCoordinator(taskExecutor)
         );
     }
 
@@ -127,15 +133,19 @@ public class WorkerCommand extends BaseAgentCommand implements Callable<Integer>
         socketService.writeHeartbeat(repoRoot, runningState);
         out.println("[dev-agent] Worker started for task " + taskId + " (PID " + currentProcess.pid() + ")");
 
-        WorktreeState terminalState = taskExecutor.executeInWorktree(
+        String baseCommit = lifecycleCoordinator.resolveBaseCommit(projectId, taskId, executionRoot);
+        WorktreeState terminalState = lifecycleCoordinator.execute(
             WorktreeTaskExecutor.ExecutionRequest.builder()
                 .repoRoot(repoRoot)
                 .executionRoot(executionRoot)
                 .initialState(runningState)
+                .baseCommit(baseCommit)
                 .instruction(instruction)
                 .targetDir(TargetDir.of(config.build().backend().targetDir()))
                 .autoPruneOnComplete(config.isolation().autoPruneOnComplete())
+                .autoApprove(true)
                 .offline(offline)
+                .config(config)
                 .out(out)
                 .err(err)
                 .build()

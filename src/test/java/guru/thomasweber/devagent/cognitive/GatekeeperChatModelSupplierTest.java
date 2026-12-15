@@ -1,5 +1,6 @@
 package guru.thomasweber.devagent.cognitive;
 
+import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
@@ -8,9 +9,12 @@ import io.quarkus.runtime.LaunchMode;
 import jakarta.enterprise.inject.Instance;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class GatekeeperChatModelSupplierTest {
@@ -50,18 +54,29 @@ class GatekeeperChatModelSupplierTest {
     }
 
     @Test
-    @DisplayName("Given GatekeeperChatModelSupplier with resolvable bean - when calling get - then delegates to resolvable bean")
+    @DisplayName("Given GatekeeperChatModelSupplier with resolvable bean - when chatting - then delegates to bean and enforces 0.0 temp on post-mortem")
     @SuppressWarnings("unchecked")
     void givenSupplierWithResolvableBean_whenGetting_thenDelegatesToBean() {
         Instance<ChatModel> mockInstance = mock(Instance.class);
         ChatModel mockModel = mock(ChatModel.class);
+        ChatResponse expectedResponse = ChatResponse.builder().aiMessage(AiMessage.from("{\"approved\":true}")).build();
+        when(mockModel.chat(any(ChatRequest.class))).thenReturn(expectedResponse);
         when(mockInstance.isResolvable()).thenReturn(true);
         when(mockInstance.get()).thenReturn(mockModel);
 
         GatekeeperChatModelSupplier supplier = new GatekeeperChatModelSupplier(mockInstance);
         ChatModel resolved = supplier.get();
+        ChatRequest postMortemReq = ChatRequest.builder()
+            .messages(UserMessage.from("<remediation_diff>+ fix</remediation_diff>"))
+            .temperature(0.7)
+            .build();
 
-        assertThat(resolved).isSameAs(mockModel);
+        ChatResponse actual = resolved.doChat(postMortemReq);
+
+        assertThat(actual).isSameAs(expectedResponse);
+        ArgumentCaptor<ChatRequest> captor = ArgumentCaptor.forClass(ChatRequest.class);
+        verify(mockModel).chat(captor.capture());
+        assertThat(captor.getValue().temperature()).isZero();
     }
 
     @Test

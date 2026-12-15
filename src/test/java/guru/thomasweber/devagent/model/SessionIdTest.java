@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.model;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -96,7 +97,7 @@ class SessionIdTest {
     @Test
     @DisplayName("Given SessionId - when serialized and deserialized with Jackson - then round-trips as plain string")
     void testJsonRoundTrip() throws Exception {
-        ObjectMapper mapper = new ObjectMapper();
+        ObjectMapper mapper = JacksonTestFixture.objectMapper();
         SessionId original = SessionId.of("session-xyz");
 
         String json = mapper.writeValueAsString(original);

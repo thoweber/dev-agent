@@ -26,16 +26,19 @@ This skill governs native compilation, CI automation, artifact packaging, and in
 
 ## 2. GitHub Actions CI Pipeline
 
-* Workflows under `.github/workflows/ci.yml`.
-* Runs on `ubuntu-latest` with Java 25 LTS (Temurin).
-* Steps:
-  1. Checkout with full history.
-  2. Setup JDK 25.
-  3. Validate code formatting: `./mvnw spotless:check`.
+* Workflows live under [`.github/workflows/ci.yml`](../../../.github/workflows/ci.yml) and [`.github/workflows/cache-warmup.yml`](../../../.github/workflows/cache-warmup.yml).
+* Runs on `ubuntu-latest` with Java 25 LTS (Temurin) via `actions/setup-java@v6` without implicit `cache: 'maven'` (which skips saving on job failure and lacks `restore-keys`).
+* Uses explicit two-phase caching (`actions/cache/restore@v6` + `actions/cache/save@v6` guarded by `if: ${{ !cancelled() && steps.*.outputs.cache-hit != 'true' }}`) with `maven-${{ runner.os }}-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}` (`restore-keys: maven-${{ runner.os }}-`) and `sonar-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}` (`restore-keys: sonar-${{ runner.os }}-`), pruning `guru/thomasweber` and `*.lastUpdated` before saving.
+* `cache-warmup.yml` runs on a 4-day schedule (`0 3 */4 * *`) and `workflow_dispatch` on `main` to keep baseline caches inside GitHub's 7-day retention window.
+* Steps in `ci.yml`:
+  1. Checkout with full history (`actions/checkout@v7`).
+  2. Setup JDK 25 + restore Maven & Sonar caches.
+  3. Validate code formatting: `./mvnw --batch-mode spotless:check`.
   4. Run Python automation unit tests: `python3 -m unittest discover -s tests/scripts`.
-  5. Build and verify: `./mvnw clean verify`.
-  6. Enforce coverage quality gates: `./scripts/parse_jacoco.py --threshold 95.0 --fail-under-gates`.
-  7. Upload JaCoCo test coverage report.
+  5. Verify Markdown links and import hygiene.
+  6. Build and verify: `./mvnw --batch-mode clean verify`.
+  7. Enforce coverage quality gates: `./scripts/parse_jacoco.py --threshold 95.0 --fail-under-gates`.
+  8. Run SonarCloud analysis, persist caches on `!cancelled()`, and upload JaCoCo artifact.
 
 ---
 

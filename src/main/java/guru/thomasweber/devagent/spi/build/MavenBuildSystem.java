@@ -1,5 +1,7 @@
 package guru.thomasweber.devagent.spi.build;
 
+import guru.thomasweber.devagent.model.DependencyCoordinate;
+import guru.thomasweber.devagent.model.ErrorProneSpec;
 import guru.thomasweber.devagent.workspace.PathGuard;
 import guru.thomasweber.devagent.workspace.TargetDir;
 import io.quarkus.runtime.annotations.RegisterForReflection;
@@ -20,6 +22,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static java.util.Objects.isNull;
+import static java.util.Objects.nonNull;
 
 /**
  * Axis 1 SPI implementation for Maven backend build tooling execution, command synthesis,
@@ -37,6 +40,8 @@ public class MavenBuildSystem implements BackendBuildSystem {
     private static final String MVNW_WIN = "mvnw.cmd";
     private static final String MVNW_BAT = "mvnw.bat";
     private static final String MVN_FALLBACK = "mvn";
+    private static final String BUILD_DIR_PROPERTY = "-Dproject.build.directory=";
+    private static final String GOAL_TEST_COMPILE = "test-compile";
     private static final Pattern POM_SONAR_KEY = Pattern.compile("<sonar\\.projectKey>([^<]+)</sonar\\.projectKey>");
 
     private final MavenOutputParser outputParser;
@@ -112,7 +117,7 @@ public class MavenBuildSystem implements BackendBuildSystem {
         command.add("-B");
 
         String effectiveTargetDir = TargetDir.of(targetDir).value();
-        command.add("-Dproject.build.directory=" + effectiveTargetDir);
+        command.add(BUILD_DIR_PROPERTY + effectiveTargetDir);
 
         Optional<String> safeModule = BackendBuildSystem.normalizeModulePath(projectRoot, modulePath);
         if (safeModule.isPresent()) {
@@ -121,8 +126,76 @@ public class MavenBuildSystem implements BackendBuildSystem {
             command.add("-am");
         }
 
-        command.add("test-compile");
+        command.add(GOAL_TEST_COMPILE);
         return Collections.unmodifiableList(command);
+    }
+
+    @Override
+    public List<String> buildCompileCommand(
+        Path projectRoot,
+        String modulePath,
+        String targetDir,
+        ErrorProneSpec errorProneSpec
+    ) {
+        if (isNull(errorProneSpec) || !errorProneSpec.enabled()) {
+            return buildCompileCommand(projectRoot, modulePath, targetDir);
+        }
+        String effectiveTargetDir = TargetDir.of(targetDir).value();
+        Optional<String> safeModule = BackendBuildSystem.normalizeModulePath(projectRoot, modulePath);
+        if (safeModule.isPresent() && nonNull(projectRoot)) {
+            Optional<Path> reactorPom = MavenErrorPronePomSynthesizer.synthesize(projectRoot, effectiveTargetDir, errorProneSpec);
+            Path moduleDir = resolveModuleDir(projectRoot, safeModule);
+            Path childEphemeral = moduleDir.resolve(effectiveTargetDir).resolve("errorprone-pom.xml");
+            if (reactorPom.isPresent() && Files.isRegularFile(childEphemeral, LinkOption.NOFOLLOW_LINKS)) {
+                String moduleSelector = reactorPom.get().getParent().toAbsolutePath().normalize()
+                    .relativize(childEphemeral.toAbsolutePath().normalize())
+                    .toString()
+                    .replace('\\', '/');
+                List<String> command = new ArrayList<>();
+                command.add(resolveExecutable(projectRoot));
+                command.add("-B");
+                command.add(BUILD_DIR_PROPERTY + effectiveTargetDir);
+                command.add("-f");
+                command.add(reactorPom.get().toString());
+                command.add("-pl");
+                command.add(moduleSelector);
+                command.add("-am");
+                command.add(GOAL_TEST_COMPILE);
+                return Collections.unmodifiableList(command);
+            }
+        }
+        Path moduleDir = resolveModuleDir(projectRoot, safeModule);
+        Optional<Path> ephemeralPom = MavenErrorPronePomSynthesizer.synthesize(moduleDir, effectiveTargetDir, errorProneSpec);
+        if (ephemeralPom.isEmpty()) {
+            return buildCompileCommand(projectRoot, modulePath, targetDir);
+        }
+        List<String> command = new ArrayList<>();
+        command.add(resolveExecutable(projectRoot));
+        command.add("-B");
+        command.add(BUILD_DIR_PROPERTY + resolveBuildDirArg(moduleDir, effectiveTargetDir));
+        command.add("-f");
+        command.add(ephemeralPom.get().toString());
+        command.add(GOAL_TEST_COMPILE);
+        return Collections.unmodifiableList(command);
+    }
+
+    private static String resolveBuildDirArg(Path moduleDir, String effectiveTargetDir) {
+        if (isNull(moduleDir)) {
+            return effectiveTargetDir;
+        }
+        return moduleDir.resolve(effectiveTargetDir).toAbsolutePath().normalize().toString();
+    }
+
+    @Override
+    public List<DependencyCoordinate> extractChangedDependencies(String unifiedDiff, Path projectRoot) {
+        return MavenPomDependencyExtractor.extractChangedDependencies(unifiedDiff, projectRoot);
+    }
+
+    private static Path resolveModuleDir(Path projectRoot, Optional<String> safeModule) {
+        if (nonNull(projectRoot) && safeModule.isPresent()) {
+            return projectRoot.resolve(safeModule.get());
+        }
+        return projectRoot;
     }
 
     @Override
@@ -132,7 +205,7 @@ public class MavenBuildSystem implements BackendBuildSystem {
         command.add("-B");
 
         String effectiveTargetDir = TargetDir.of(targetDir).value();
-        command.add("-Dproject.build.directory=" + effectiveTargetDir);
+        command.add(BUILD_DIR_PROPERTY + effectiveTargetDir);
         command.add(SUREFIRE_MEMORY_ARGS);
 
         Optional<String> safeModule = BackendBuildSystem.normalizeModulePath(projectRoot, modulePath);

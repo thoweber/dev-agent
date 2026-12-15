@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.model;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -85,7 +86,7 @@ class ProjectIdTest {
     @Test
     @DisplayName("Given ProjectId - when serialized and deserialized with Jackson - then round-trips as plain UUID string")
     void testJsonRoundTrip() throws Exception {
-        ObjectMapper mapper = new ObjectMapper();
+        ObjectMapper mapper = JacksonTestFixture.objectMapper();
         ProjectId original = ProjectId.fromCoordinate("github.com/thoweber/dev-agent");
 
         String json = mapper.writeValueAsString(original);

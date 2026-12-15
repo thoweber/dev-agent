@@ -60,16 +60,6 @@ public class AbortCommand extends BaseTaskCommand implements Callable<Integer> {
         this.stateSyncService = stateSyncService;
     }
 
-    public AbortCommand() {
-        this(
-            new StateSocketService(),
-            new GitWorktreeService(),
-            new TaskPersistenceService(),
-            new ProjectIdResolver(),
-            new StateSyncService()
-        );
-    }
-
     @Override
     public void run() {
         call();

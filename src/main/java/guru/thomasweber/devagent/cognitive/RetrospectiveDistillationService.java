@@ -1,0 +1,401 @@
+package guru.thomasweber.devagent.cognitive;
+
+import guru.thomasweber.devagent.config.DevAgentConfig;
+import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.LessonRetrospective;
+import guru.thomasweber.devagent.model.PostMortemVerdict;
+import guru.thomasweber.devagent.model.RuleOutcome;
+import guru.thomasweber.devagent.model.TaskId;
+import guru.thomasweber.devagent.workspace.GitWorktreeService;
+import guru.thomasweber.devagent.workspace.RetrospectiveArtifactStore;
+import io.quarkus.runtime.annotations.RegisterForReflection;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import lombok.Builder;
+
+import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.regex.Pattern;
+
+import static java.util.Objects.isNull;
+import static java.util.Objects.nonNull;
+
+/**
+ * Executes the unified pre-push + post-push retrospective learning pipeline (ADR-017):
+ * enforces the $0.00 clean-run fast skip, writes Markdown lessons to {@code .agents/lessons/},
+ * and emits deduplicated {@code status: proposed} candidate rules to {@code .agents/rules/learned/}.
+ */
+@ApplicationScoped
+@RegisterForReflection
+public class RetrospectiveDistillationService {
+
+    private static final String DEFAULT_LESSONS_DIR = ".agents/lessons";
+    private static final String DEFAULT_LEARNED_RULES_DIR = ".agents/rules/learned";
+    private static final String DEFAULT_ROOT_CAUSE = "OTHER";
+    private static final Pattern NON_SLUG_CHARS = Pattern.compile("[^a-z0-9]+");
+    private static final int MAX_SLUG_LENGTH = 64;
+
+    private final ArchitectGatekeeper architectGatekeeper;
+    private final GitWorktreeService gitWorktreeService;
+    private final RetrospectiveArtifactStore artifactStore;
+
+    @Inject
+    public RetrospectiveDistillationService(
+        ArchitectGatekeeper architectGatekeeper,
+        GitWorktreeService gitWorktreeService,
+        RetrospectiveArtifactStore artifactStore
+    ) {
+        this.architectGatekeeper = architectGatekeeper;
+        this.gitWorktreeService = Objects.requireNonNullElseGet(gitWorktreeService, GitWorktreeService::new);
+        this.artifactStore = Objects.requireNonNullElseGet(artifactStore, RetrospectiveArtifactStore::new);
+    }
+
+    public RetrospectiveDistillationService(
+        ArchitectGatekeeper architectGatekeeper,
+        GitWorktreeService gitWorktreeService
+    ) {
+        this(architectGatekeeper, gitWorktreeService, new RetrospectiveArtifactStore());
+    }
+
+    @RegisterForReflection
+    @Builder(toBuilder = true)
+    public record DistillationRequest(
+        Path repoRoot,
+        Path worktreePath,
+        String projectId,
+        Long taskRunId,
+        String taskId,
+        Integer prNumber,
+        String firstCandidateSha,
+        String initialPrSha,
+        String finalCommitSha,
+        int internalReviewTurns,
+        int remoteRemediationTurns,
+        List<String> triggerSources,
+        List<String> remediationNotes,
+        DevAgentConfig.LearningConfig config
+    ) {
+        public DistillationRequest {
+            triggerSources = List.copyOf(Objects.requireNonNullElse(triggerSources, List.of()));
+            remediationNotes = List.copyOf(Objects.requireNonNullElse(remediationNotes, List.of()));
+        }
+    }
+
+    @RegisterForReflection
+    @Builder(toBuilder = true)
+    public record DistillationOutcome(
+        boolean llmInvoked,
+        LessonRetrospective retrospective,
+        String modelName,
+        int promptTokens,
+        int completionTokens,
+        BigDecimal costUsd
+    ) {
+        public DistillationOutcome {
+            if (isNull(modelName) || modelName.isBlank()) {
+                modelName = "architect-gate";
+            }
+            costUsd = Objects.requireNonNullElse(costUsd, BigDecimal.ZERO);
+        }
+    }
+
+    public DistillationOutcome distill(DistillationRequest request) {
+        DevAgentConfigLoader.validateWorkspaceLearningPolicy(request.config());
+        Instant now = Instant.now();
+        String firstSha = Objects.requireNonNullElse(request.firstCandidateSha(), "HEAD");
+        String initialPrSha = Objects.requireNonNullElse(request.initialPrSha(), firstSha);
+        String finalSha = Objects.requireNonNullElse(request.finalCommitSha(), initialPrSha);
+        boolean cleanRunSkipEnabled = isNull(request.config()) || request.config().cleanRunFastSkip();
+        boolean learningEnabled = isNull(request.config()) || request.config().enabled();
+
+        boolean zeroTurns = request.internalReviewTurns() == 0 && request.remoteRemediationTurns() == 0;
+        if (!learningEnabled || (cleanRunSkipEnabled && (zeroTurns || firstSha.equals(finalSha)))) {
+            return DistillationOutcome.builder()
+                .llmInvoked(false)
+                .retrospective(LessonRetrospective.builder()
+                    .projectId(request.projectId())
+                    .taskRunId(request.taskRunId())
+                    .taskId(request.taskId())
+                    .prNumber(request.prNumber())
+                    .firstCandidateSha(firstSha)
+                    .initialPrSha(initialPrSha)
+                    .finalCommitSha(finalSha)
+                    .internalReviewTurns(request.internalReviewTurns())
+                    .remoteRemediationTurns(request.remoteRemediationTurns())
+                    .generalizable(false)
+                    .rootCauseCategory("NONE")
+                    .triggerSource(String.join(",", request.triggerSources()))
+                    .affectedPaths("")
+                    .ruleOutcome(RuleOutcome.NO_RULE)
+                    .bm25RetrievalCount(0)
+                    .createdAt(now)
+                    .build())
+                .build();
+        }
+
+        Path diffRoot = Objects.requireNonNullElse(request.worktreePath(), request.repoRoot());
+        String diff = gitWorktreeService.computeDiffBetween(diffRoot, firstSha, finalSha);
+        List<String> changedFiles = gitWorktreeService.listChangedFilesBetween(diffRoot, firstSha, finalSha);
+        String dossier = buildDossier(request, changedFiles);
+        String learnedDirRel = resolveLearnedRulesDir(request.config());
+        String lessonsDirRel = resolveLessonsDir(request.config());
+        String existingLearnedRules = artifactStore.readExistingLearnedRules(request.repoRoot(), learnedDirRel);
+
+        LlmTelemetryRecorder.startCapture();
+        PostMortemVerdict rawVerdict;
+        LlmTelemetryRecorder.TokenTelemetry telemetry;
+        try {
+            rawVerdict = architectGatekeeper.conductPostMortem(diff, dossier, existingLearnedRules);
+            telemetry = LlmTelemetryRecorder.consumeCapture();
+        } finally {
+            LlmTelemetryRecorder.clear();
+        }
+        PostMortemVerdict verdict = Objects.requireNonNullElseGet(
+            rawVerdict,
+            () -> PostMortemVerdict.builder()
+                .generalizable(false)
+                .rootCauseCategory("UNKNOWN")
+                .ruleOutcome(RuleOutcome.NO_RULE)
+                .lessonTitle("Retrospective for " + request.taskId())
+                .lessonMarkdown(dossier)
+                .build()
+        );
+
+        String lessonRelPath = writeLessonMarkdown(request.repoRoot(), lessonsDirRel, request.taskId(), verdict, dossier);
+        RuleOutcome effectiveOutcome = normalizeRuleOutcome(verdict);
+        String sanitizedSlug = null;
+        if (verdict.generalizable()
+            && (effectiveOutcome == RuleOutcome.PROPOSED_NEW || effectiveOutcome == RuleOutcome.AMENDED_EXISTING)) {
+            sanitizedSlug = normalizeSlug(verdict.targetRuleSlug(), request.taskId());
+            writeProposedLearnedRule(request.repoRoot(), learnedDirRel, sanitizedSlug, request, verdict);
+        } else {
+            effectiveOutcome = RuleOutcome.NO_RULE;
+        }
+
+        LessonRetrospective retro = LessonRetrospective.builder()
+            .projectId(request.projectId())
+            .taskRunId(request.taskRunId())
+            .taskId(request.taskId())
+            .prNumber(request.prNumber())
+            .firstCandidateSha(firstSha)
+            .initialPrSha(initialPrSha)
+            .finalCommitSha(finalSha)
+            .internalReviewTurns(request.internalReviewTurns())
+            .remoteRemediationTurns(request.remoteRemediationTurns())
+            .generalizable(verdict.generalizable())
+            .rootCauseCategory(Objects.requireNonNullElse(verdict.rootCauseCategory(), DEFAULT_ROOT_CAUSE))
+            .triggerSource(String.join(",", request.triggerSources()))
+            .affectedPaths(String.join(",", changedFiles))
+            .ruleOutcome(effectiveOutcome)
+            .targetRuleSlug(sanitizedSlug)
+            .lessonMarkdownPath(lessonRelPath)
+            .bm25RetrievalCount(0)
+            .createdAt(now)
+            .build();
+
+        String capturedModel = "architect-gate";
+        int promptTokens = 0;
+        int completionTokens = 0;
+        if (nonNull(telemetry)) {
+            if (nonNull(telemetry.modelName()) && !telemetry.modelName().isBlank()) {
+                capturedModel = telemetry.modelName();
+            }
+            promptTokens = telemetry.promptTokens();
+            completionTokens = telemetry.completionTokens();
+        }
+
+        return DistillationOutcome.builder()
+            .llmInvoked(true)
+            .retrospective(retro)
+            .modelName(capturedModel)
+            .promptTokens(promptTokens)
+            .completionTokens(completionTokens)
+            .costUsd(BigDecimal.ZERO)
+            .build();
+    }
+
+    private String writeLessonMarkdown(
+        Path repoRoot,
+        String lessonsDirRel,
+        String taskId,
+        PostMortemVerdict verdict,
+        String dossier
+    ) {
+        if (isNull(repoRoot)) {
+            return null;
+        }
+        String safeTaskId = TaskId.of(taskId).value();
+        String title = sanitizeSingleLineHeading(Objects.requireNonNullElse(verdict.lessonTitle(), "Retrospective " + safeTaskId));
+        String body = Objects.requireNonNullElse(verdict.lessonMarkdown(), dossier);
+        String markdown = """
+            ---
+            task_id: "%s"
+            root_cause_category: "%s"
+            rule_outcome: "%s"
+            generalizable: %s
+            ---
+
+            # %s
+
+            %s
+            """.formatted(
+            sanitizeYamlScalar(safeTaskId),
+            sanitizeYamlScalar(Objects.requireNonNullElse(verdict.rootCauseCategory(), DEFAULT_ROOT_CAUSE)),
+            sanitizeYamlScalar(normalizeRuleOutcome(verdict).name()),
+            verdict.generalizable(),
+            title,
+            body
+        );
+        return artifactStore.writeLessonMarkdown(repoRoot, lessonsDirRel, safeTaskId, markdown);
+    }
+
+    private void writeProposedLearnedRule(
+        Path repoRoot,
+        String learnedDirRel,
+        String slug,
+        DistillationRequest request,
+        PostMortemVerdict verdict
+    ) {
+        if (isNull(repoRoot) || isNull(slug)) {
+            return;
+        }
+        String rawTitle = Objects.requireNonNullElse(verdict.ruleTitle(), slug);
+        String headingTitle = sanitizeSingleLineHeading(rawTitle);
+        String summary = Objects.requireNonNullElse(verdict.ruleSummary(), headingTitle);
+        String body = Objects.requireNonNullElse(verdict.ruleBody(), Objects.requireNonNullElse(verdict.lessonMarkdown(), ""));
+        String markdown = """
+            ---
+            status: proposed
+            id: "LEARNED-%s"
+            title: "%s"
+            source_task: "%s"
+            root_cause_category: "%s"
+            trigger_source: "%s"
+            ---
+
+            # %s
+
+            ## Summary
+            %s
+
+            ## Rule
+            %s
+            """.formatted(
+            sanitizeYamlScalar(slug),
+            sanitizeYamlScalar(rawTitle),
+            sanitizeYamlScalar(TaskId.of(request.taskId()).value()),
+            sanitizeYamlScalar(Objects.requireNonNullElse(verdict.rootCauseCategory(), DEFAULT_ROOT_CAUSE)),
+            sanitizeYamlScalar(String.join(",", request.triggerSources())),
+            headingTitle,
+            summary,
+            body
+        );
+        artifactStore.writeProposedLearnedRule(repoRoot, learnedDirRel, slug, markdown);
+    }
+
+    private static String buildDossier(DistillationRequest request, List<String> changedFiles) {
+        String notesBlock = "- None recorded";
+        if (!request.remediationNotes().isEmpty()) {
+            notesBlock = "- " + String.join("\n- ", request.remediationNotes());
+        }
+        return """
+            Task ID: %s
+            Internal review turns: %d
+            Remote remediation turns: %d
+            Trigger sources: %s
+            Affected paths: %s
+            Remediation notes:
+            %s
+            """.formatted(
+            request.taskId(),
+            request.internalReviewTurns(),
+            request.remoteRemediationTurns(),
+            String.join(", ", request.triggerSources()),
+            String.join(", ", changedFiles),
+            notesBlock
+        );
+    }
+
+    private static RuleOutcome normalizeRuleOutcome(PostMortemVerdict verdict) {
+        if (isNull(verdict) || isNull(verdict.ruleOutcome())) {
+            return RuleOutcome.NO_RULE;
+        }
+        return verdict.ruleOutcome();
+    }
+
+    static String normalizeSlug(String rawSlug, String taskId) {
+        String candidate = "lesson-" + taskId;
+        if (nonNull(rawSlug) && !rawSlug.isBlank()) {
+            candidate = rawSlug;
+        }
+        String stripped = candidate.trim().toLowerCase(Locale.ROOT);
+        String slug = NON_SLUG_CHARS.matcher(stripped).replaceAll("-");
+        while (slug.startsWith("-")) {
+            slug = slug.substring(1);
+        }
+        while (slug.endsWith("-")) {
+            slug = slug.substring(0, slug.length() - 1);
+        }
+        if (slug.isEmpty()) {
+            slug = "lesson-" + TaskId.of(taskId).value().toLowerCase(Locale.ROOT);
+        }
+        if (slug.length() > MAX_SLUG_LENGTH) {
+            slug = slug.substring(0, MAX_SLUG_LENGTH);
+        }
+        return slug;
+    }
+
+    private static String resolveLessonsDir(DevAgentConfig.LearningConfig config) {
+        if (nonNull(config)) {
+            return DevAgentConfigLoader.normalizeLessonsDir(config.lessonsDir());
+        }
+        return DEFAULT_LESSONS_DIR;
+    }
+
+    private static String resolveLearnedRulesDir(DevAgentConfig.LearningConfig config) {
+        if (nonNull(config)) {
+            return DevAgentConfigLoader.normalizeLearnedRulesDir(config.learnedRulesDir());
+        }
+        return DEFAULT_LEARNED_RULES_DIR;
+    }
+
+    static String sanitizeYamlScalar(String raw) {
+        if (isNull(raw)) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            if (ch == '\r' || ch == '\n' || ch == '\t' || ch < 0x20 || ch == 0x7F) {
+                sb.append(' ');
+            } else if (ch == '\\') {
+                sb.append("\\\\");
+            } else if (ch == '"') {
+                sb.append("\\\"");
+            } else {
+                sb.append(ch);
+            }
+        }
+        return sb.toString().replace("---", "-").trim();
+    }
+
+    private static String sanitizeSingleLineHeading(String raw) {
+        if (isNull(raw)) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            if (ch == '\r' || ch == '\n' || ch == '\t' || ch < 0x20 || ch == 0x7F) {
+                sb.append(' ');
+            } else {
+                sb.append(ch);
+            }
+        }
+        return sb.toString().replace("---", "-").trim();
+    }
+}

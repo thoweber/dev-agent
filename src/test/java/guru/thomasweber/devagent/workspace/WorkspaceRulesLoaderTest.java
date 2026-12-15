@@ -113,4 +113,42 @@ class WorkspaceRulesLoaderTest {
         );
         assertThat(mockScannerLoader.loadRulesContext(edgeDir)).isEmpty();
     }
+
+    @Test
+    @DisplayName("Given .agents/rules/learned files with proposed, rejected, and ACTIVE status - when loadRulesContext called - then excludes unapproved learned rules")
+    void givenLearnedRules_whenLoadRulesContext_thenExcludesProposedAndRejected(@TempDir Path learnedRoot) throws IOException {
+        Path learnedDir = Files.createDirectories(learnedRoot.resolve(".agents/rules/learned"));
+        Files.writeString(learnedDir.resolve("proposed.md"), """
+            ---
+            status: proposed
+            ---
+            # Unapproved Proposed Rule
+            """);
+        Files.writeString(learnedDir.resolve("rejected.md"), """
+            ---
+            status: REJECTED
+            ---
+            # Rejected Rule
+            """);
+        Files.writeString(learnedDir.resolve("conflicting.md"), """
+            ---
+            status: proposed
+            status: ACTIVE
+            ---
+            # Conflicting Dual Status Rule
+            """);
+        Files.writeString(learnedDir.resolve("active.md"), """
+            ---
+            status: ACTIVE
+            ---
+            # Approved Active Learned Rule
+            """);
+
+        WorkspaceRulesLoader loader = new WorkspaceRulesLoader();
+        String loaded = loader.loadRulesContext(learnedRoot);
+
+        assertThat(loaded)
+            .contains("Approved Active Learned Rule")
+            .doesNotContain("Unapproved Proposed Rule", "Rejected Rule", "Conflicting Dual Status Rule");
+    }
 }
