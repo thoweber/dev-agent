@@ -80,5 +80,20 @@ class PreCommitSecretScannerTest {
         assertThat(scanner.scanDiff("   ")).isEmpty();
         assertThat(PreCommitSecretScanner.shannonEntropy(null)).isZero();
         assertThat(PreCommitSecretScanner.shannonEntropy("")).isZero();
+        assertThat(PreCommitSecretScanner.shannonEntropy("aaaa")).isZero();
+    }
+
+    @Test
+    @DisplayName("Given default constructor and edge diff headers - when scanned - then handles gracefully")
+    void givenDefaultConstructorAndEdgeHeaders_whenScanned_thenHandlesGracefully() {
+        PreCommitSecretScanner defaultScanner = new PreCommitSecretScanner();
+        String secret = "ghp_1234567890abcdefghijklmnopqrstuvwxyz1234";
+        String diff = " context before hunk\n+++\n+++   \n+++ config.yml\n+token=" + secret + "\n";
+
+        List<SecretScanFinding> findings = defaultScanner.scanDiff(diff);
+        assertThat(findings).singleElement().satisfies(f -> {
+            assertThat(f.filePath()).isEqualTo("config.yml");
+            assertThat(f.lineNumber()).isEqualTo(1);
+        });
     }
 }

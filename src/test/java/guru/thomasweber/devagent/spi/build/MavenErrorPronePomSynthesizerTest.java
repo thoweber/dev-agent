@@ -254,4 +254,79 @@ class MavenErrorPronePomSynthesizerTest {
         assertThat(MavenErrorPronePomSynthesizer.synthesize(symTargetMod, "target-sym", defaultSpec())).isEmpty();
         assertThat(MavenErrorPronePomSynthesizer.synthesize(symTargetMod, "target-agent", defaultSpec())).isPresent();
     }
+
+    @Test
+    @DisplayName("Given pom with non-compiler plugin preceding compiler plugin - when synthesized - then locates existing compiler plugin")
+    void givenNonCompilerPluginFirst_whenSynthesize_thenFindsCompilerPlugin(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"), """
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.example</groupId>
+              <artifactId>app</artifactId>
+              <version>1.0.0</version>
+              <build>
+                <plugins>
+                  <plugin>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                  </plugin>
+                  <plugin>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                  </plugin>
+                </plugins>
+              </build>
+            </project>
+            """);
+
+        Optional<Path> generated = MavenErrorPronePomSynthesizer.synthesize(tempDir, "target-agent", defaultSpec());
+
+        assertThat(generated).isPresent();
+        String xml = Files.readString(generated.get());
+        assertThat(xml).contains("<compilerArgs combine.children=\"append\">");
+    }
+
+    @Test
+    @DisplayName("Given reactor with invalid, missing, and valid modules - when synthesized - then skips invalid/missing and synthesizes valid")
+    void givenReactorWithMixedModules_whenSynthesize_thenSkipsInvalidModules(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"), """
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.example</groupId>
+              <artifactId>reactor</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <modules>
+                <module>   </module>
+                <module>missing-mod</module>
+                <module>valid-mod</module>
+                <ignored/>
+              </modules>
+            </project>
+            """);
+        Path validMod = Files.createDirectories(tempDir.resolve("valid-mod"));
+        Files.writeString(validMod.resolve("pom.xml"), """
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+              <modelVersion>4.0.0</modelVersion>
+              <parent><groupId>org.example</groupId><artifactId>reactor</artifactId><version>1.0.0</version></parent>
+              <artifactId>valid-mod</artifactId>
+            </project>
+            """);
+
+        Optional<Path> reactorEp = MavenErrorPronePomSynthesizer.synthesize(tempDir, "target-agent", defaultSpec());
+        assertThat(reactorEp).isPresent();
+        assertThat(Files.readString(reactorEp.get())).contains("valid-mod/target-agent/errorprone-pom.xml");
+
+        // Escape module triggers SecurityException and fails closed to empty
+        Path escapeReactor = Files.createDirectories(tempDir.resolve("escape-reactor"));
+        Files.writeString(escapeReactor.resolve("pom.xml"), """
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.example</groupId>
+              <artifactId>esc</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <modules><module>../valid-mod</module></modules>
+            </project>
+            """);
+        assertThat(MavenErrorPronePomSynthesizer.synthesize(escapeReactor, "target-agent", defaultSpec())).isEmpty();
+    }
 }

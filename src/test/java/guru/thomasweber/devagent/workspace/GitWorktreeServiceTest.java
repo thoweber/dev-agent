@@ -600,6 +600,14 @@ class GitWorktreeServiceTest {
             any(Map.class)
         )).thenReturn(ProcessResultMother.failure(1, "", "commit-tree err"));
         assertThat(service.createCandidateSnapshot(snapDir)).isEqualTo("head-sha");
+
+        // 3) commitChanges rejects null/blank messages and returns false on clean status
+        assertThatThrownBy(() -> service.commitChanges(snapDir, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.commitChanges(snapDir, "   ")).isInstanceOf(IllegalArgumentException.class);
+        when(mocked.execute(eq(List.of("git", "status", "--porcelain")), eq(snapDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("   "));
+        assertThat(service.commitChanges(snapDir, "chore: noop")).isFalse();
+        assertThat(service.isGitRepository(null)).isFalse();
     }
 
     private static void initGitRepo(SubprocessExecutor executor, Path dir) {

@@ -252,33 +252,15 @@ public class CognitiveTddPipeline {
         for (int attempt = 0; attempt <= maxRetries; attempt++) {
             String diff = computeDiff(request.worktreePath(), request.baseCommit());
             if (diff.isBlank()) {
-                return CognitiveExecutionResult.builder()
-                    .succeeded(true)
-                    .approvedPlanJson(approvedPlanJson)
-                    .firstCandidateSha(firstCandidateSha)
-                    .internalReviewTurns(internalTurns)
-                    .triggerSources(List.copyOf(triggers))
-                    .remediationNotes(List.copyOf(notes))
-                    .summaryMessage("Cognitive TDD pipeline completed cleanly")
-                    .build();
+                return buildReviewApprovedResult(approvedPlanJson, firstCandidateSha, internalTurns, triggers, notes, "Cognitive TDD pipeline completed cleanly");
             }
 
             GateVerdict verdict = architectGatekeeper.evaluate(diff, ctx.adrs());
             if (isNull(verdict) || verdict.approved()) {
                 circuitBreaker.recordSuccess(taskId);
-                String approvalSummary = "Approved by ArchitectGatekeeper";
-                if (nonNull(verdict)) {
-                    approvalSummary = verdict.summary();
-                }
-                return CognitiveExecutionResult.builder()
-                    .succeeded(true)
-                    .approvedPlanJson(approvedPlanJson)
-                    .firstCandidateSha(firstCandidateSha)
-                    .internalReviewTurns(internalTurns)
-                    .triggerSources(List.copyOf(triggers))
-                    .remediationNotes(List.copyOf(notes))
-                    .summaryMessage(approvalSummary)
-                    .build();
+                return buildReviewApprovedResult(
+                    approvedPlanJson, firstCandidateSha, internalTurns, triggers, notes, resolveApprovalSummary(verdict)
+                );
             }
 
             internalTurns++;
@@ -287,47 +269,12 @@ public class CognitiveTddPipeline {
             notes.add("ArchitectGatekeeper rejection #" + internalTurns + ": " + rejectionDetail);
             emitDiagnostic(taskId, CognitivePhase.GATEKEEPER.name(), DiagnosticLevel.WARN, rejectionDetail);
 
-            if (attempt == maxRetries) {
-                return CognitiveExecutionResult.builder()
-                    .succeeded(false)
-                    .approvedPlanJson(approvedPlanJson)
-                    .firstCandidateSha(firstCandidateSha)
-                    .internalReviewTurns(internalTurns)
-                    .triggerSources(List.copyOf(triggers))
-                    .remediationNotes(List.copyOf(notes))
-                    .summaryMessage("ArchitectGatekeeper rejected diff after " + internalTurns + " turn(s): " + verdict.summary())
-                    .build();
-            }
-
-            LoopAction action = circuitBreaker.recordFailure(taskId, rejectionDetail, request.worktreePath());
-            if (action == LoopAction.TRIP_AND_HALT) {
-                return CognitiveExecutionResult.builder()
-                    .succeeded(false)
-                    .approvedPlanJson(approvedPlanJson)
-                    .firstCandidateSha(firstCandidateSha)
-                    .internalReviewTurns(internalTurns)
-                    .triggerSources(List.copyOf(triggers))
-                    .remediationNotes(List.copyOf(notes))
-                    .summaryMessage("ArchitectGatekeeper remediation halted by circuit breaker")
-                    .build();
-            }
-
-            String fixPrompt = "Resolve the following Architectural Gatekeeper violations:\n"
-                + rejectionDetail
-                + buildLoopFeedback(action, "");
-            invokeCoderStep(taskId, fixPrompt, ctx);
-
-            String buildError = verifyCompileAndTest(taskId, request.worktreePath(), request.targetDir());
-            String buildHaltedReason = healPostGatekeeperBuild(taskId, request, ctx, maxRetries, buildError, notes);
-            if (nonNull(buildHaltedReason)) {
+            String remediationHalt = remediateGatekeeperRejection(
+                taskId, request, ctx, maxRetries, attempt, verdict, rejectionDetail, notes
+            );
+            if (nonNull(remediationHalt)) {
                 return buildFailedResult(
-                    approvedPlanJson, firstCandidateSha, internalTurns, triggers, notes, buildHaltedReason
-                );
-            }
-            String preCommitError = runPreCommitGate(taskId, request);
-            if (nonNull(preCommitError)) {
-                return buildFailedResult(
-                    approvedPlanJson, firstCandidateSha, internalTurns, triggers, notes, preCommitError
+                    approvedPlanJson, firstCandidateSha, internalTurns, triggers, notes, remediationHalt
                 );
             }
         }
@@ -340,6 +287,62 @@ public class CognitiveTddPipeline {
             notes,
             "ArchitectGatekeeper remediation exhausted"
         );
+    }
+
+    private String remediateGatekeeperRejection(
+        String taskId,
+        PipelineRequest request,
+        CognitiveContextLoader.CognitiveContext ctx,
+        int maxRetries,
+        int attempt,
+        GateVerdict verdict,
+        String rejectionDetail,
+        List<String> notes
+    ) {
+        if (attempt == maxRetries) {
+            return "ArchitectGatekeeper rejected diff after " + (attempt + 1) + " turn(s): " + verdict.summary();
+        }
+        LoopAction action = circuitBreaker.recordFailure(taskId, rejectionDetail, request.worktreePath());
+        if (action == LoopAction.TRIP_AND_HALT) {
+            return "ArchitectGatekeeper remediation halted by circuit breaker";
+        }
+        String fixPrompt = "Resolve the following Architectural Gatekeeper violations:\n"
+            + rejectionDetail
+            + buildLoopFeedback(action, "");
+        invokeCoderStep(taskId, fixPrompt, ctx);
+
+        String buildError = verifyCompileAndTest(taskId, request.worktreePath(), request.targetDir());
+        String buildHaltedReason = healPostGatekeeperBuild(taskId, request, ctx, maxRetries, buildError, notes);
+        if (nonNull(buildHaltedReason)) {
+            return buildHaltedReason;
+        }
+        return runPreCommitGate(taskId, request);
+    }
+
+    private static String resolveApprovalSummary(GateVerdict verdict) {
+        if (nonNull(verdict)) {
+            return verdict.summary();
+        }
+        return "Approved by ArchitectGatekeeper";
+    }
+
+    private static CognitiveExecutionResult buildReviewApprovedResult(
+        String approvedPlanJson,
+        String firstCandidateSha,
+        int internalTurns,
+        Set<String> triggers,
+        List<String> notes,
+        String summaryMessage
+    ) {
+        return CognitiveExecutionResult.builder()
+            .succeeded(true)
+            .approvedPlanJson(approvedPlanJson)
+            .firstCandidateSha(firstCandidateSha)
+            .internalReviewTurns(internalTurns)
+            .triggerSources(List.copyOf(triggers))
+            .remediationNotes(List.copyOf(notes))
+            .summaryMessage(summaryMessage)
+            .build();
     }
 
     private String healPostGatekeeperBuild(

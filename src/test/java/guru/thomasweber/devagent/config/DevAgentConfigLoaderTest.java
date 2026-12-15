@@ -467,4 +467,17 @@ class DevAgentConfigLoaderTest {
         assertThat(custom.learning().learnedRulesDir()).isEqualTo(".agents/rules/custom-learned");
         assertThat(custom.learning().cleanRunFastSkip()).isFalse();
     }
+
+    @Test
+    @DisplayName("Given learning path normalization edge cases - when normalized or validated - then enforces containment cleanly")
+    void givenLearningPathEdgeCases_whenNormalizedOrValidated_thenEnforcesContainment() {
+        DevAgentConfigLoader.validateWorkspaceLearningPolicy(null);
+        assertThat(DevAgentConfigLoader.normalizeLessonsDir(null)).isEqualTo(".agents/lessons");
+        assertThat(DevAgentConfigLoader.normalizeLessonsDir("   ")).isEqualTo(".agents/lessons");
+        assertThat(DevAgentConfigLoader.normalizeLessonsDir(".agents\\lessons\\team-b/")).isEqualTo(".agents/lessons/team-b");
+        assertThatThrownBy(() -> DevAgentConfigLoader.normalizeLearnedRulesDir("/"))
+            .isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> DevAgentConfigLoader.normalizeLessonsDir(".agents/lessons/../secrets"))
+            .isInstanceOf(SecurityException.class);
+    }
 }
