@@ -19,8 +19,8 @@ class DevAgentConfigLoaderTest {
     private final DevAgentConfigLoader loader = new DevAgentConfigLoader();
 
     @Test
-    @DisplayName("Given null or non-existent file - when load - then returns default configuration")
-    void givenMissingFile_whenLoad_thenReturnsDefaults() {
+    @DisplayName("Given null or non-existent file - when load - then returns workspace, isolation, and logging defaults")
+    void givenMissingFile_whenLoad_thenReturnsWorkspaceAndRuntimeDefaults() {
         DevAgentConfig config1 = loader.load(null);
         DevAgentConfig config2 = loader.load(Path.of("non-existent-file.yaml"));
 
@@ -42,6 +42,16 @@ class DevAgentConfigLoaderTest {
         assertThat(config1.logging().consoleEnabled()).isFalse();
         assertThat(config1.logging().dir()).isEmpty();
         assertThat(config1.logging().maxFiles()).isEqualTo(50);
+
+        assertThat(config2).isNotNull();
+        assertThat(config2.workspace().backendRoot()).isEqualTo(".");
+    }
+
+    @Test
+    @DisplayName("Given null path - when load - then returns budget, delivery, Error Prone, pre-commit, and learning defaults")
+    void givenMissingFile_whenLoad_thenReturnsQualityAndLearningDefaults() {
+        DevAgentConfig config1 = loader.load(null);
+
         assertThat(config1.budget().maxTaskCostUsd()).isEqualTo(2.00);
         assertThat(config1.delivery().github().apiBaseUrl()).isEqualTo("https://api.github.com");
         assertThat(config1.delivery().sonar().hostUrl()).isEqualTo("https://sonarcloud.io");
@@ -55,9 +65,6 @@ class DevAgentConfigLoaderTest {
         assertThat(config1.learning().lessonsDir()).isEqualTo(".agents/lessons");
         assertThat(config1.learning().learnedRulesDir()).isEqualTo(".agents/rules/learned");
         assertThat(config1.learning().cleanRunFastSkip()).isTrue();
-
-        assertThat(config2).isNotNull();
-        assertThat(config2.workspace().backendRoot()).isEqualTo(".");
     }
 
     @Test

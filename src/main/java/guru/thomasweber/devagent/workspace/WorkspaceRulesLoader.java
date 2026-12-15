@@ -82,18 +82,17 @@ public class WorkspaceRulesLoader {
         for (RepoPath ruleFile : matchedFiles) {
             try {
                 String raw = PathGuard.readRegularFileBounded(ruleFile.toPath(), PathGuard.DEFAULT_MAX_TEXT_FILE_BYTES);
-                if (!isApprovedForPrompt(ruleFile, raw)) {
-                    continue;
-                }
-                String content = secretFilter.sanitize(raw).value();
-                if (sb.length() + content.length() > MAX_RULES_CONTEXT_CHARS) {
-                    int remaining = MAX_RULES_CONTEXT_CHARS - sb.length();
-                    if (remaining > 0) {
-                        sb.append(content, 0, Math.min(remaining, content.length()));
+                if (isApprovedForPrompt(ruleFile, raw)) {
+                    String content = secretFilter.sanitize(raw).value();
+                    if (sb.length() + content.length() > MAX_RULES_CONTEXT_CHARS) {
+                        int remaining = MAX_RULES_CONTEXT_CHARS - sb.length();
+                        if (remaining > 0) {
+                            sb.append(content, 0, Math.min(remaining, content.length()));
+                        }
+                        break;
                     }
-                    break;
+                    sb.append(content).append('\n');
                 }
-                sb.append(content).append('\n');
             } catch (IOException e) {
                 LOG.debugf("Could not read rule file: %s", secretFilter.sanitize(e.getMessage()).value());
             }

@@ -81,7 +81,7 @@ class RetrospectiveDistillationServiceTest {
 
         PostMortemVerdict verdict = PostMortemVerdictMother.proposedNew();
         when(gatekeeper.conductPostMortem(anyString(), anyString(), anyString())).thenAnswer(_ -> {
-            LlmTelemetryRecorder.record(ChatResponse.builder()
+            LlmTelemetryRecorder.capture(ChatResponse.builder()
                 .aiMessage(AiMessage.from("{}"))
                 .modelName("gpt-5.4")
                 .tokenUsage(new TokenUsage(410, 120))
@@ -345,7 +345,7 @@ class RetrospectiveDistillationServiceTest {
               learning:
                 lessons-dir: .agents/custom-lessons
             """);
-        assertThatThrownBy(() -> service.distill(
+        RetrospectiveDistillationService.DistillationRequest badLessonsReq =
             RetrospectiveDistillationService.DistillationRequest.builder()
                 .repoRoot(tempDir)
                 .worktreePath(tempDir)
@@ -355,8 +355,9 @@ class RetrospectiveDistillationServiceTest {
                 .finalCommitSha("sha-2")
                 .internalReviewTurns(1)
                 .config(escapingLessons.learning())
-                .build()
-        )).isInstanceOf(SecurityException.class)
+                .build();
+        assertThatThrownBy(() -> service.distill(badLessonsReq))
+            .isInstanceOf(SecurityException.class)
             .hasMessageContaining("lessons");
 
         DevAgentConfig escapingRules = configLoader.loadFromYaml("""
@@ -364,7 +365,7 @@ class RetrospectiveDistillationServiceTest {
               learning:
                 learned-rules-dir: .agents/rules/custom-active
             """);
-        assertThatThrownBy(() -> service.distill(
+        RetrospectiveDistillationService.DistillationRequest badRulesReq =
             RetrospectiveDistillationService.DistillationRequest.builder()
                 .repoRoot(tempDir)
                 .worktreePath(tempDir)
@@ -374,8 +375,9 @@ class RetrospectiveDistillationServiceTest {
                 .finalCommitSha("sha-2")
                 .internalReviewTurns(1)
                 .config(escapingRules.learning())
-                .build()
-        )).isInstanceOf(SecurityException.class)
+                .build();
+        assertThatThrownBy(() -> service.distill(badRulesReq))
+            .isInstanceOf(SecurityException.class)
             .hasMessageContaining("learned");
     }
 
@@ -415,14 +417,15 @@ class RetrospectiveDistillationServiceTest {
         Path writtenRule = tempDir.resolve(".agents/rules/learned/injected-rule.md");
         assertThat(writtenRule).exists();
         String content = Files.readString(writtenRule);
-        assertThat(content).contains("status: proposed");
-        assertThat(content).doesNotContain("\nstatus: ACTIVE");
+        assertThat(content)
+            .contains("status: proposed")
+            .doesNotContain("\nstatus: ACTIVE");
 
         WorkspaceRulesLoader rulesLoader = new WorkspaceRulesLoader();
         assertThat(rulesLoader.loadRulesContext(tempDir)).doesNotContain("Injected").doesNotContain("Avoid Evil");
 
         AdrDiscoveryService adrDiscoveryService = new AdrDiscoveryService(new WorkspaceContextResolver(tempDir));
         List<ArchitecturalRecord> records = adrDiscoveryService.discoverRecords(tempDir);
-        assertThat(records).extracting(ArchitecturalRecord::id).doesNotContain("LEARNED-injected-rule");
+        assertThat(records).isEmpty();
     }
 }

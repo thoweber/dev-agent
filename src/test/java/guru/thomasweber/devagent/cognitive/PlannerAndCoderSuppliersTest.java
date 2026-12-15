@@ -128,4 +128,21 @@ class PlannerAndCoderSuppliersTest {
         assertThat(reqCaptor.getAllValues().get(0).temperature()).isEqualTo(0.0);
         assertThat(reqCaptor.getAllValues().get(1).temperature()).isEqualTo(0.3);
     }
+
+    @Test
+    @DisplayName("Given default and CDI-injected constructors - when suppliers instantiated - then return non-null fallback models")
+    @SuppressWarnings("unchecked")
+    void givenConstructors_whenSuppliersInstantiated_thenReturnFallbackModels() {
+        Instance<ChatModel> unresolved = mock(Instance.class);
+        when(unresolved.isResolvable()).thenReturn(false);
+
+        assertThat(new PlannerChatModelSupplier().get().chat(ChatRequest.builder().messages(UserMessage.from("p")).build())
+            .aiMessage().text()).contains("No ChatModel bean registered");
+        assertThat(new PlannerChatModelSupplier(unresolved).get().chat(ChatRequest.builder().messages(UserMessage.from("p")).build())
+            .aiMessage().text()).contains("No ChatModel bean registered");
+        assertThat(new CoderChatModelSupplier().get().chat(ChatRequest.builder().messages(UserMessage.from("c")).build())
+            .aiMessage().text()).contains("No ChatModel bean registered");
+        assertThat(new CoderChatModelSupplier(unresolved).get().chat(ChatRequest.builder().messages(UserMessage.from("c")).build())
+            .aiMessage().text()).contains("No ChatModel bean registered");
+    }
 }

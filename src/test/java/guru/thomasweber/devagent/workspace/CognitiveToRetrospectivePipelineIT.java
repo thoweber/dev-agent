@@ -200,9 +200,7 @@ class CognitiveToRetrospectivePipelineIT {
 
         // Anti-poisoning isolation: proposed learned rule must NOT be indexed or loaded into prompts
         List<ArchitecturalRecord> discoveredWhileProposed = adrDiscoveryService.discoverRecords(repoRoot);
-        assertThat(discoveredWhileProposed)
-            .extracting(ArchitecturalRecord::id)
-            .doesNotContain("LEARNED-blocking-panache-handler");
+        assertThat(discoveredWhileProposed).isEmpty();
         assertThat(rulesLoader.loadRulesContext(repoRoot))
             .doesNotContain("Annotate blocking Panache endpoints with @Blocking");
 

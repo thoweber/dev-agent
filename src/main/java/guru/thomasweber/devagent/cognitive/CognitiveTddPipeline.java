@@ -318,35 +318,10 @@ public class CognitiveTddPipeline {
             invokeCoderStep(taskId, fixPrompt, ctx);
 
             String buildError = verifyCompileAndTest(taskId, request.worktreePath(), request.targetDir());
-            for (int buildAttempt = 0; buildAttempt < maxRetries && nonNull(buildError); buildAttempt++) {
-                notes.add("Post-gatekeeper build issue: " + buildError);
-                LoopAction buildAction = circuitBreaker.recordFailure(taskId, buildError, request.worktreePath());
-                if (buildAction == LoopAction.TRIP_AND_HALT) {
-                    return buildFailedResult(
-                        approvedPlanJson,
-                        firstCandidateSha,
-                        internalTurns,
-                        triggers,
-                        notes,
-                        "Post-gatekeeper build remediation halted by circuit breaker: " + buildError
-                    );
-                }
-                String buildFixPrompt = "Fix the following build/test failure introduced during architectural remediation:"
-                    + buildLoopFeedback(buildAction, buildError);
-                invokeCoderStep(taskId, buildFixPrompt, ctx);
-                buildError = verifyCompileAndTest(taskId, request.worktreePath(), request.targetDir());
-                if (isNull(buildError)) {
-                    circuitBreaker.recordSuccess(taskId);
-                }
-            }
-            if (nonNull(buildError)) {
+            String buildHaltedReason = healPostGatekeeperBuild(taskId, request, ctx, maxRetries, buildError, notes);
+            if (nonNull(buildHaltedReason)) {
                 return buildFailedResult(
-                    approvedPlanJson,
-                    firstCandidateSha,
-                    internalTurns,
-                    triggers,
-                    notes,
-                    "Post-gatekeeper build retries exhausted: " + buildError
+                    approvedPlanJson, firstCandidateSha, internalTurns, triggers, notes, buildHaltedReason
                 );
             }
             String preCommitError = runPreCommitGate(taskId, request);
@@ -365,6 +340,35 @@ public class CognitiveTddPipeline {
             notes,
             "ArchitectGatekeeper remediation exhausted"
         );
+    }
+
+    private String healPostGatekeeperBuild(
+        String taskId,
+        PipelineRequest request,
+        CognitiveContextLoader.CognitiveContext ctx,
+        int maxRetries,
+        String initialBuildError,
+        List<String> notes
+    ) {
+        String buildError = initialBuildError;
+        for (int buildAttempt = 0; buildAttempt < maxRetries && nonNull(buildError); buildAttempt++) {
+            notes.add("Post-gatekeeper build issue: " + buildError);
+            LoopAction buildAction = circuitBreaker.recordFailure(taskId, buildError, request.worktreePath());
+            if (buildAction == LoopAction.TRIP_AND_HALT) {
+                return "Post-gatekeeper build remediation halted by circuit breaker: " + buildError;
+            }
+            String buildFixPrompt = "Fix the following build/test failure introduced during architectural remediation:"
+                + buildLoopFeedback(buildAction, buildError);
+            invokeCoderStep(taskId, buildFixPrompt, ctx);
+            buildError = verifyCompileAndTest(taskId, request.worktreePath(), request.targetDir());
+            if (isNull(buildError)) {
+                circuitBreaker.recordSuccess(taskId);
+            }
+        }
+        if (nonNull(buildError)) {
+            return "Post-gatekeeper build retries exhausted: " + buildError;
+        }
+        return null;
     }
 
     private static CognitiveExecutionResult buildFailedResult(
@@ -410,9 +414,10 @@ public class CognitiveTddPipeline {
             LlmTelemetryRecorder.clear();
         }
         if (nonNull(telemetry)) {
-            String coderModel = Objects.requireNonNullElse(telemetry.modelName(), "coder");
+            String defaultCoder = "coder";
+            String coderModel = Objects.requireNonNullElse(telemetry.modelName(), defaultCoder);
             if (coderModel.isBlank()) {
-                coderModel = "coder";
+                coderModel = defaultCoder;
             }
             uiEventPublisher.publish(CostUpdatedEvent.builder()
                 .taskId(taskId)

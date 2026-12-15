@@ -40,6 +40,8 @@ public class MavenBuildSystem implements BackendBuildSystem {
     private static final String MVNW_WIN = "mvnw.cmd";
     private static final String MVNW_BAT = "mvnw.bat";
     private static final String MVN_FALLBACK = "mvn";
+    private static final String BUILD_DIR_PROPERTY = "-Dproject.build.directory=";
+    private static final String GOAL_TEST_COMPILE = "test-compile";
     private static final Pattern POM_SONAR_KEY = Pattern.compile("<sonar\\.projectKey>([^<]+)</sonar\\.projectKey>");
 
     private final MavenOutputParser outputParser;
@@ -115,7 +117,7 @@ public class MavenBuildSystem implements BackendBuildSystem {
         command.add("-B");
 
         String effectiveTargetDir = TargetDir.of(targetDir).value();
-        command.add("-Dproject.build.directory=" + effectiveTargetDir);
+        command.add(BUILD_DIR_PROPERTY + effectiveTargetDir);
 
         Optional<String> safeModule = BackendBuildSystem.normalizeModulePath(projectRoot, modulePath);
         if (safeModule.isPresent()) {
@@ -124,7 +126,7 @@ public class MavenBuildSystem implements BackendBuildSystem {
             command.add("-am");
         }
 
-        command.add("test-compile");
+        command.add(GOAL_TEST_COMPILE);
         return Collections.unmodifiableList(command);
     }
 
@@ -152,13 +154,13 @@ public class MavenBuildSystem implements BackendBuildSystem {
                 List<String> command = new ArrayList<>();
                 command.add(resolveExecutable(projectRoot));
                 command.add("-B");
-                command.add("-Dproject.build.directory=" + effectiveTargetDir);
+                command.add(BUILD_DIR_PROPERTY + effectiveTargetDir);
                 command.add("-f");
                 command.add(reactorPom.get().toString());
                 command.add("-pl");
                 command.add(moduleSelector);
                 command.add("-am");
-                command.add("test-compile");
+                command.add(GOAL_TEST_COMPILE);
                 return Collections.unmodifiableList(command);
             }
         }
@@ -170,10 +172,10 @@ public class MavenBuildSystem implements BackendBuildSystem {
         List<String> command = new ArrayList<>();
         command.add(resolveExecutable(projectRoot));
         command.add("-B");
-        command.add("-Dproject.build.directory=" + resolveBuildDirArg(moduleDir, effectiveTargetDir));
+        command.add(BUILD_DIR_PROPERTY + resolveBuildDirArg(moduleDir, effectiveTargetDir));
         command.add("-f");
         command.add(ephemeralPom.get().toString());
-        command.add("test-compile");
+        command.add(GOAL_TEST_COMPILE);
         return Collections.unmodifiableList(command);
     }
 
@@ -203,7 +205,7 @@ public class MavenBuildSystem implements BackendBuildSystem {
         command.add("-B");
 
         String effectiveTargetDir = TargetDir.of(targetDir).value();
-        command.add("-Dproject.build.directory=" + effectiveTargetDir);
+        command.add(BUILD_DIR_PROPERTY + effectiveTargetDir);
         command.add(SUREFIRE_MEMORY_ARGS);
 
         Optional<String> safeModule = BackendBuildSystem.normalizeModulePath(projectRoot, modulePath);

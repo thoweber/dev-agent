@@ -35,6 +35,7 @@ public class RetrospectiveDistillationService {
 
     private static final String DEFAULT_LESSONS_DIR = ".agents/lessons";
     private static final String DEFAULT_LEARNED_RULES_DIR = ".agents/rules/learned";
+    private static final String DEFAULT_ROOT_CAUSE = "OTHER";
     private static final Pattern NON_SLUG_CHARS = Pattern.compile("[^a-z0-9]+");
     private static final int MAX_SLUG_LENGTH = 64;
 
@@ -186,7 +187,7 @@ public class RetrospectiveDistillationService {
             .internalReviewTurns(request.internalReviewTurns())
             .remoteRemediationTurns(request.remoteRemediationTurns())
             .generalizable(verdict.generalizable())
-            .rootCauseCategory(Objects.requireNonNullElse(verdict.rootCauseCategory(), "OTHER"))
+            .rootCauseCategory(Objects.requireNonNullElse(verdict.rootCauseCategory(), DEFAULT_ROOT_CAUSE))
             .triggerSource(String.join(",", request.triggerSources()))
             .affectedPaths(String.join(",", changedFiles))
             .ruleOutcome(effectiveOutcome)
@@ -243,7 +244,7 @@ public class RetrospectiveDistillationService {
             %s
             """.formatted(
             sanitizeYamlScalar(safeTaskId),
-            sanitizeYamlScalar(Objects.requireNonNullElse(verdict.rootCauseCategory(), "OTHER")),
+            sanitizeYamlScalar(Objects.requireNonNullElse(verdict.rootCauseCategory(), DEFAULT_ROOT_CAUSE)),
             sanitizeYamlScalar(normalizeRuleOutcome(verdict).name()),
             verdict.generalizable(),
             title,
@@ -287,7 +288,7 @@ public class RetrospectiveDistillationService {
             sanitizeYamlScalar(slug),
             sanitizeYamlScalar(rawTitle),
             sanitizeYamlScalar(TaskId.of(request.taskId()).value()),
-            sanitizeYamlScalar(Objects.requireNonNullElse(verdict.rootCauseCategory(), "OTHER")),
+            sanitizeYamlScalar(Objects.requireNonNullElse(verdict.rootCauseCategory(), DEFAULT_ROOT_CAUSE)),
             sanitizeYamlScalar(String.join(",", request.triggerSources())),
             headingTitle,
             summary,
@@ -379,8 +380,7 @@ public class RetrospectiveDistillationService {
                 sb.append(ch);
             }
         }
-        String sanitized = sb.toString().replace("---", "-").trim();
-        return sanitized;
+        return sb.toString().replace("---", "-").trim();
     }
 
     private static String sanitizeSingleLineHeading(String raw) {

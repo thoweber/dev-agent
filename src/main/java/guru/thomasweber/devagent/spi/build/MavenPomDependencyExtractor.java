@@ -28,7 +28,6 @@ import static java.util.Objects.nonNull;
 final class MavenPomDependencyExtractor {
 
     private static final String MAVEN_ECOSYSTEM = "Maven";
-    private static final Pattern DIFF_HEADER_PATTERN = Pattern.compile("^\\+\\+\\+\\s+(?:b/)?(.+)$");
     private static final Pattern HUNK_HEADER_PATTERN = Pattern.compile("^@@\\s+-\\d+(?:,\\d+)?\\s+\\+(\\d+)(?:,(\\d+))?\\s+@@.*$");
     private static final Pattern DEPENDENCY_BLOCK_PATTERN = Pattern.compile("(?s)<dependency>(.*?)</dependency>");
     private static final Pattern GROUP_ID_PATTERN = Pattern.compile("<groupId>([^<]+)</groupId>");
@@ -163,45 +162,81 @@ final class MavenPomDependencyExtractor {
 
     private static Map<String, PomDiffChunk> collectPomDiffChunks(String unifiedDiff) {
         Map<String, PomDiffChunk> chunks = new LinkedHashMap<>();
-        PomDiffChunk current = null;
-        int currentNewLine = -1;
-
+        DiffScanState state = new DiffScanState(chunks);
         for (String line : unifiedDiff.lines().toList()) {
-            if (line.startsWith("diff --git ")) {
-                current = null;
-                currentNewLine = -1;
-                continue;
+            processDiffLine(state, line);
+        }
+        return chunks;
+    }
+
+    private static void processDiffLine(DiffScanState state, String line) {
+        if (line.startsWith("diff --git ")) {
+            state.resetChunk();
+            return;
+        }
+        String targetPath = extractDiffTargetPath(line);
+        if (nonNull(targetPath)) {
+            state.selectTargetPath(targetPath);
+            return;
+        }
+        if (isNull(state.current)) {
+            return;
+        }
+        Matcher hunkMatcher = HUNK_HEADER_PATTERN.matcher(line);
+        if (hunkMatcher.matches()) {
+            state.currentNewLine = Integer.parseInt(hunkMatcher.group(1));
+        } else if (line.startsWith("+") && !line.startsWith("+++")) {
+            state.recordAddedLine(line.substring(1));
+        } else if (line.startsWith(" ") && state.currentNewLine > 0) {
+            state.currentNewLine++;
+        }
+    }
+
+    private static String extractDiffTargetPath(String line) {
+        if (!line.startsWith("+++") || line.length() < 5 || !Character.isWhitespace(line.charAt(3))) {
+            return null;
+        }
+        String candidate = line.substring(4).trim();
+        if (candidate.startsWith("b/")) {
+            candidate = candidate.substring(2);
+        }
+        if (candidate.isEmpty()) {
+            return null;
+        }
+        return candidate;
+    }
+
+    private static final class DiffScanState {
+        private final Map<String, PomDiffChunk> chunks;
+        private PomDiffChunk current;
+        private int currentNewLine = -1;
+
+        private DiffScanState(Map<String, PomDiffChunk> chunks) {
+            this.chunks = chunks;
+        }
+
+        private void resetChunk() {
+            this.current = null;
+            this.currentNewLine = -1;
+        }
+
+        private void selectTargetPath(String path) {
+            boolean safeRel = !path.startsWith("/") && !path.contains("..");
+            if (safeRel && (path.equals(MavenBuildSystem.POM_XML) || path.endsWith("/" + MavenBuildSystem.POM_XML))) {
+                this.current = chunks.computeIfAbsent(path, _ -> new PomDiffChunk());
+            } else {
+                this.current = null;
             }
-            Matcher headerMatcher = DIFF_HEADER_PATTERN.matcher(line);
-            if (headerMatcher.matches()) {
-                String path = headerMatcher.group(1).trim();
-                if (path.equals("pom.xml") || path.endsWith("/pom.xml")) {
-                    current = chunks.computeIfAbsent(path, _ -> new PomDiffChunk());
-                } else {
-                    current = null;
-                }
-                currentNewLine = -1;
-                continue;
-            }
-            if (isNull(current)) {
-                continue;
-            }
-            Matcher hunkMatcher = HUNK_HEADER_PATTERN.matcher(line);
-            if (hunkMatcher.matches()) {
-                currentNewLine = Integer.parseInt(hunkMatcher.group(1));
-                continue;
-            }
-            if (line.startsWith("+") && !line.startsWith("+++")) {
-                current.addedLines().append(line.substring(1)).append('\n');
-                if (currentNewLine > 0) {
-                    current.changedNewLines().add(currentNewLine);
-                    currentNewLine++;
-                }
-            } else if (line.startsWith(" ") && currentNewLine > 0) {
+            this.currentNewLine = -1;
+        }
+
+        private void recordAddedLine(String content) {
+            current.addedLines().append(content).append('\n');
+            if (currentNewLine > 0) {
+                current.changedNewLines().add(currentNewLine);
                 currentNewLine++;
             }
         }
-        return chunks;
     }
 
     private static Path resolveSafePom(Path projectRoot, String relPath) {

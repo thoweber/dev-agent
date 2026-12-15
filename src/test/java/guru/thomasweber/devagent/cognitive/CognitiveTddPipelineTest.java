@@ -112,7 +112,7 @@ class CognitiveTddPipelineTest {
                 .frameworkGuidance("")
                 .build());
         when(planner.draftPlan(anyString(), anyString(), anyString(), anyString())).thenAnswer(_ -> {
-            LlmTelemetryRecorder.record(ChatResponse.builder()
+            LlmTelemetryRecorder.capture(ChatResponse.builder()
                 .aiMessage(AiMessage.from("{}"))
                 .modelName("claude-sonnet-4-6")
                 .tokenUsage(new TokenUsage(210, 65))
@@ -121,7 +121,7 @@ class CognitiveTddPipelineTest {
         });
         when(coder.executeImplementationStep(anyString(), anyString(), anyString(), anyString(), anyString()))
             .thenAnswer(_ -> {
-                LlmTelemetryRecorder.record(ChatResponse.builder()
+                LlmTelemetryRecorder.capture(ChatResponse.builder()
                     .aiMessage(AiMessage.from("ok"))
                     .modelName("qwen2.5-coder")
                     .tokenUsage(new TokenUsage(180, 90))

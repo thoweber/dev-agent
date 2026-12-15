@@ -28,8 +28,9 @@ class LearningAndCognitiveModelsTest {
             .build();
 
         phases.add("mutated");
-        assertThat(plan.phases()).containsExactly("1. Write failing test", "2. Implement service");
-        assertThatThrownBy(() -> plan.phases().add("x")).isInstanceOf(UnsupportedOperationException.class);
+        List<String> immutablePhases = plan.phases();
+        assertThat(immutablePhases).containsExactly("1. Write failing test", "2. Implement service");
+        assertThatThrownBy(() -> immutablePhases.add("x")).isInstanceOf(UnsupportedOperationException.class);
         assertThat(plan.toBuilder().summary("Updated").build().summary()).isEqualTo("Updated");
 
         CognitiveExecutionResult result = CognitiveExecutionResult.builder()

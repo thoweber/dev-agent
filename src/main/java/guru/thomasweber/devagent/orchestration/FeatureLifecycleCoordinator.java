@@ -90,42 +90,16 @@ public class FeatureLifecycleCoordinator {
         );
         String baseCommit = worktreeTaskExecutor.resolveEffectiveBaseCommit(request, initialState, executionRoot);
 
-        CognitiveExecutionResult cognitiveResult = null;
-        if (nonNull(cognitivePipeline)) {
-            WorktreeState codingState = initialState.toBuilder()
-                .status(TaskStatus.GREEN_PATCH)
-                .phase(TaskStatus.GREEN_PATCH.name())
+        CognitiveExecutionResult cognitiveResult = executeCognitiveStage(
+            request, repoRoot, executionRoot, initialState, targetDir, baseCommit, effectiveConfig
+        );
+        if (nonNull(cognitiveResult) && !cognitiveResult.succeeded()) {
+            return initialState.toBuilder()
+                .status(TaskStatus.FAILED)
+                .phase(TaskStatus.FAILED.name())
                 .updatedAt(Instant.now())
-                .lastMessage("Running cognitive planning and inner TDD loop")
+                .lastMessage(Objects.requireNonNullElse(cognitiveResult.summaryMessage(), "Cognitive TDD execution failed"))
                 .build();
-            worktreeTaskExecutor.writeHeartbeat(repoRoot, codingState);
-            cognitiveResult = cognitivePipeline.execute(
-                CognitiveTddPipeline.PipelineRequest.builder()
-                    .repoRoot(repoRoot)
-                    .worktreePath(executionRoot)
-                    .state(codingState)
-                    .instruction(request.instruction())
-                    .baseCommit(baseCommit)
-                    .targetDir(targetDir.value())
-                    .autoApprove(request.autoApprove())
-                    .offline(request.offline())
-                    .planApprovalHandler(request.planApprovalHandler())
-                    .config(effectiveConfig)
-                    .build()
-            );
-            if (nonNull(cognitiveResult) && nonNull(cognitiveResult.approvedPlanJson())) {
-                worktreeTaskExecutor.persistTaskRun(
-                    codingState, request.allocation(), request.instruction(), cognitiveResult.approvedPlanJson()
-                );
-            }
-            if (nonNull(cognitiveResult) && !cognitiveResult.succeeded()) {
-                return codingState.toBuilder()
-                    .status(TaskStatus.FAILED)
-                    .phase(TaskStatus.FAILED.name())
-                    .updatedAt(Instant.now())
-                    .lastMessage(Objects.requireNonNullElse(cognitiveResult.summaryMessage(), "Cognitive TDD execution failed"))
-                    .build();
-            }
         }
 
         WorktreeState buildOutcome = worktreeTaskExecutor.verifyWorkspaceBuild(
@@ -135,47 +109,109 @@ public class FeatureLifecycleCoordinator {
             return buildOutcome;
         }
 
-        RemoteDeliveryOutcome deliveryOutcome = null;
-        WorktreeState terminalOutcome = buildOutcome;
-        if (nonNull(remoteDeliveryOrchestrator) && !request.offline()) {
-            deliveryOutcome = remoteDeliveryOrchestrator.deliver(
-                RemoteDeliveryOrchestrator.DeliveryRequest.builder()
-                    .repoRoot(repoRoot)
-                    .worktreePath(executionRoot)
-                    .state(buildOutcome)
-                    .instruction(request.instruction())
-                    .baseCommit(baseCommit)
-                    .targetDir(targetDir.value())
-                    .offline(request.offline())
-                    .config(effectiveConfig)
-                    .build()
-            );
-            if (nonNull(deliveryOutcome) && !deliveryOutcome.skipped()) {
-                if (nonNull(request.out()) && nonNull(deliveryOutcome.summaryMessage())) {
-                    request.out().println("[dev-agent] " + deliveryOutcome.summaryMessage());
-                }
-                if (deliveryOutcome.executed() && !deliveryOutcome.deliverySucceeded()) {
-                    terminalOutcome = buildOutcome.toBuilder()
-                        .status(TaskStatus.FAILED)
-                        .phase(TaskStatus.FAILED.name())
-                        .updatedAt(Instant.now())
-                        .lastMessage(deliveryOutcome.summaryMessage())
-                        .build();
-                } else {
-                    terminalOutcome = buildOutcome.toBuilder()
-                        .status(TaskStatus.COMPLETED)
-                        .phase(TaskStatus.COMPLETED.name())
-                        .updatedAt(Instant.now())
-                        .lastMessage(Objects.requireNonNullElse(deliveryOutcome.summaryMessage(), buildOutcome.lastMessage()))
-                        .build();
-                }
-            }
-        }
+        RemoteDeliveryOutcome deliveryOutcome = executeRemoteDeliveryIfOnline(
+            request, repoRoot, executionRoot, buildOutcome, baseCommit, targetDir, effectiveConfig
+        );
+        WorktreeState terminalOutcome = applyRemoteDeliveryOutcome(request, buildOutcome, deliveryOutcome);
 
         runRetrospectiveIfConfigured(
             request, repoRoot, executionRoot, terminalOutcome, effectiveConfig, cognitiveResult, deliveryOutcome
         );
         return terminalOutcome;
+    }
+
+    private CognitiveExecutionResult executeCognitiveStage(
+        WorktreeTaskExecutor.ExecutionRequest request,
+        Path repoRoot,
+        Path executionRoot,
+        WorktreeState initialState,
+        TargetDir targetDir,
+        String baseCommit,
+        DevAgentConfig effectiveConfig
+    ) {
+        if (isNull(cognitivePipeline)) {
+            return null;
+        }
+        WorktreeState codingState = initialState.toBuilder()
+            .status(TaskStatus.GREEN_PATCH)
+            .phase(TaskStatus.GREEN_PATCH.name())
+            .updatedAt(Instant.now())
+            .lastMessage("Running cognitive planning and inner TDD loop")
+            .build();
+        worktreeTaskExecutor.writeHeartbeat(repoRoot, codingState);
+        CognitiveExecutionResult cognitiveResult = cognitivePipeline.execute(
+            CognitiveTddPipeline.PipelineRequest.builder()
+                .repoRoot(repoRoot)
+                .worktreePath(executionRoot)
+                .state(codingState)
+                .instruction(request.instruction())
+                .baseCommit(baseCommit)
+                .targetDir(targetDir.value())
+                .autoApprove(request.autoApprove())
+                .offline(request.offline())
+                .planApprovalHandler(request.planApprovalHandler())
+                .config(effectiveConfig)
+                .build()
+        );
+        if (nonNull(cognitiveResult) && nonNull(cognitiveResult.approvedPlanJson())) {
+            worktreeTaskExecutor.persistTaskRun(
+                codingState, request.allocation(), request.instruction(), cognitiveResult.approvedPlanJson()
+            );
+        }
+        return cognitiveResult;
+    }
+
+    private RemoteDeliveryOutcome executeRemoteDeliveryIfOnline(
+        WorktreeTaskExecutor.ExecutionRequest request,
+        Path repoRoot,
+        Path executionRoot,
+        WorktreeState buildOutcome,
+        String baseCommit,
+        TargetDir targetDir,
+        DevAgentConfig effectiveConfig
+    ) {
+        if (isNull(remoteDeliveryOrchestrator) || request.offline()) {
+            return null;
+        }
+        return remoteDeliveryOrchestrator.deliver(
+            RemoteDeliveryOrchestrator.DeliveryRequest.builder()
+                .repoRoot(repoRoot)
+                .worktreePath(executionRoot)
+                .state(buildOutcome)
+                .instruction(request.instruction())
+                .baseCommit(baseCommit)
+                .targetDir(targetDir.value())
+                .offline(request.offline())
+                .config(effectiveConfig)
+                .build()
+        );
+    }
+
+    private static WorktreeState applyRemoteDeliveryOutcome(
+        WorktreeTaskExecutor.ExecutionRequest request,
+        WorktreeState buildOutcome,
+        RemoteDeliveryOutcome deliveryOutcome
+    ) {
+        if (isNull(deliveryOutcome) || deliveryOutcome.skipped()) {
+            return buildOutcome;
+        }
+        if (nonNull(request.out()) && nonNull(deliveryOutcome.summaryMessage())) {
+            request.out().println("[dev-agent] " + deliveryOutcome.summaryMessage());
+        }
+        if (deliveryOutcome.executed() && !deliveryOutcome.deliverySucceeded()) {
+            return buildOutcome.toBuilder()
+                .status(TaskStatus.FAILED)
+                .phase(TaskStatus.FAILED.name())
+                .updatedAt(Instant.now())
+                .lastMessage(deliveryOutcome.summaryMessage())
+                .build();
+        }
+        return buildOutcome.toBuilder()
+            .status(TaskStatus.COMPLETED)
+            .phase(TaskStatus.COMPLETED.name())
+            .updatedAt(Instant.now())
+            .lastMessage(Objects.requireNonNullElse(deliveryOutcome.summaryMessage(), buildOutcome.lastMessage()))
+            .build();
     }
 
     private void runRetrospectiveIfConfigured(
@@ -190,46 +226,18 @@ public class FeatureLifecycleCoordinator {
         if (isNull(retrospectiveCoordinator) || isNull(cognitiveResult)) {
             return;
         }
-        String approvedPlan = cognitiveResult.approvedPlanJson();
         TaskRun savedRun = worktreeTaskExecutor.persistTaskRun(
-            terminalOutcome, request.allocation(), request.instruction(), approvedPlan
+            terminalOutcome, request.allocation(), request.instruction(), cognitiveResult.approvedPlanJson()
         );
-        Long taskRunId = null;
-        if (nonNull(savedRun)) {
-            taskRunId = savedRun.id();
-        }
-
+        Long taskRunId = extractTaskRunId(savedRun);
         if (isNull(deliveryOutcome) || deliveryOutcome.skipped()) {
             worktreeTaskExecutor.commitPendingLocalChangesSafely(executionRoot, terminalOutcome.taskId());
         }
-
         String firstCandidateSha = cognitiveResult.firstCandidateSha();
-        String initialPrSha = firstCandidateSha;
-        if (nonNull(deliveryOutcome) && nonNull(deliveryOutcome.initialPrSha())) {
-            initialPrSha = deliveryOutcome.initialPrSha();
-        }
-        String finalCommitSha = worktreeTaskExecutor.resolveCommitSafely(executionRoot, initialPrSha);
-        if (nonNull(deliveryOutcome) && nonNull(deliveryOutcome.finalCommitSha())) {
-            finalCommitSha = deliveryOutcome.finalCommitSha();
-        }
-
-        int remoteTurns = 0;
-        Integer prNumber = null;
-        if (nonNull(deliveryOutcome)) {
-            remoteTurns = deliveryOutcome.remoteRemediationTurns();
-            if (nonNull(deliveryOutcome.pullRequest())) {
-                prNumber = (int) deliveryOutcome.pullRequest().number();
-            }
-        }
-
-        Set<String> triggers = new LinkedHashSet<>(cognitiveResult.triggerSources());
-        if (nonNull(deliveryOutcome)) {
-            triggers.addAll(deliveryOutcome.triggerSources());
-        }
-        List<String> notes = new ArrayList<>(cognitiveResult.remediationNotes());
-        if (nonNull(deliveryOutcome) && !deliveryOutcome.skipped() && nonNull(deliveryOutcome.summaryMessage())) {
-            notes.add(deliveryOutcome.summaryMessage());
-        }
+        String initialPrSha = resolveInitialPrSha(firstCandidateSha, deliveryOutcome);
+        String finalCommitSha = resolveFinalCommitSha(executionRoot, initialPrSha, deliveryOutcome);
+        List<String> triggers = collectTriggers(cognitiveResult, deliveryOutcome);
+        List<String> notes = collectNotes(cognitiveResult, deliveryOutcome);
 
         try {
             retrospectiveCoordinator.recordAndDistill(
@@ -239,19 +247,76 @@ public class FeatureLifecycleCoordinator {
                     .projectId(terminalOutcome.projectId())
                     .taskRunId(taskRunId)
                     .taskId(terminalOutcome.taskId())
-                    .prNumber(prNumber)
+                    .prNumber(extractPrNumber(deliveryOutcome))
                     .firstCandidateSha(firstCandidateSha)
                     .initialPrSha(initialPrSha)
                     .finalCommitSha(finalCommitSha)
                     .internalReviewTurns(cognitiveResult.internalReviewTurns())
-                    .remoteRemediationTurns(remoteTurns)
-                    .triggerSources(List.copyOf(triggers))
-                    .remediationNotes(List.copyOf(notes))
+                    .remoteRemediationTurns(extractRemoteTurns(deliveryOutcome))
+                    .triggerSources(triggers)
+                    .remediationNotes(notes)
                     .config(config.learning())
                     .build()
             );
         } catch (RuntimeException _) {
             // Non-blocking fallback so retrospective I/O errors never mask task completion
         }
+    }
+
+    private static Long extractTaskRunId(TaskRun savedRun) {
+        if (nonNull(savedRun)) {
+            return savedRun.id();
+        }
+        return null;
+    }
+
+    private static String resolveInitialPrSha(String firstCandidateSha, RemoteDeliveryOutcome deliveryOutcome) {
+        if (nonNull(deliveryOutcome) && nonNull(deliveryOutcome.initialPrSha())) {
+            return deliveryOutcome.initialPrSha();
+        }
+        return firstCandidateSha;
+    }
+
+    private String resolveFinalCommitSha(Path executionRoot, String initialPrSha, RemoteDeliveryOutcome deliveryOutcome) {
+        if (nonNull(deliveryOutcome) && nonNull(deliveryOutcome.finalCommitSha())) {
+            return deliveryOutcome.finalCommitSha();
+        }
+        return worktreeTaskExecutor.resolveCommitSafely(executionRoot, initialPrSha);
+    }
+
+    private static Integer extractPrNumber(RemoteDeliveryOutcome deliveryOutcome) {
+        if (nonNull(deliveryOutcome) && nonNull(deliveryOutcome.pullRequest())) {
+            return (int) deliveryOutcome.pullRequest().number();
+        }
+        return null;
+    }
+
+    private static int extractRemoteTurns(RemoteDeliveryOutcome deliveryOutcome) {
+        if (nonNull(deliveryOutcome)) {
+            return deliveryOutcome.remoteRemediationTurns();
+        }
+        return 0;
+    }
+
+    private static List<String> collectTriggers(
+        CognitiveExecutionResult cognitiveResult,
+        RemoteDeliveryOutcome deliveryOutcome
+    ) {
+        Set<String> triggers = new LinkedHashSet<>(cognitiveResult.triggerSources());
+        if (nonNull(deliveryOutcome)) {
+            triggers.addAll(deliveryOutcome.triggerSources());
+        }
+        return List.copyOf(triggers);
+    }
+
+    private static List<String> collectNotes(
+        CognitiveExecutionResult cognitiveResult,
+        RemoteDeliveryOutcome deliveryOutcome
+    ) {
+        List<String> notes = new ArrayList<>(cognitiveResult.remediationNotes());
+        if (nonNull(deliveryOutcome) && !deliveryOutcome.skipped() && nonNull(deliveryOutcome.summaryMessage())) {
+            notes.add(deliveryOutcome.summaryMessage());
+        }
+        return List.copyOf(notes);
     }
 }

@@ -28,7 +28,7 @@ class LlmTelemetryRecorderTest {
         assertThat(LlmTelemetryRecorder.wrap(null)).isNull();
 
         LlmTelemetryRecorder.startCapture();
-        LlmTelemetryRecorder.record(null);
+        LlmTelemetryRecorder.capture(null);
         assertThat(LlmTelemetryRecorder.consumeCapture()).isNull();
     }
 
