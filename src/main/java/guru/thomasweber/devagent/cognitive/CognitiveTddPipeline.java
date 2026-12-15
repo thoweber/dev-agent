@@ -47,8 +47,6 @@ import static java.util.Objects.nonNull;
 @RegisterForReflection
 public class CognitiveTddPipeline {
 
-    private static final int DEFAULT_MAX_RETRIES = 3;
-
     private final FullStackPlannerAiService plannerAiService;
     private final FullStackCodeSynthesizerAiService coderAiService;
     private final ArchitectGatekeeper architectGatekeeper;
@@ -425,13 +423,6 @@ public class CognitiveTddPipeline {
         return false;
     }
 
-    private static int resolveMaxRetries(DevAgentConfig config) {
-        if (nonNull(config) && nonNull(config.budget())) {
-            return Math.max(0, config.budget().maxSelfHealingRetries());
-        }
-        return DEFAULT_MAX_RETRIES;
-    }
-
     private String serializePlan(ImplementationPlan plan) {
         try {
             return objectMapper.writeValueAsString(plan);
@@ -448,6 +439,8 @@ public class CognitiveTddPipeline {
     }
 
     private static final class ImplementationProgress {
+
+        private static final int DEFAULT_MAX_RETRIES = 3;
 
         private final String taskId;
         private final PipelineRequest request;
@@ -503,6 +496,13 @@ public class CognitiveTddPipeline {
                 .remediationNotes(List.copyOf(remediationNotes))
                 .summaryMessage(summaryMessage)
                 .build();
+        }
+
+        private static int resolveMaxRetries(DevAgentConfig config) {
+            if (nonNull(config) && nonNull(config.budget())) {
+                return Math.max(0, config.budget().maxSelfHealingRetries());
+            }
+            return DEFAULT_MAX_RETRIES;
         }
     }
 
