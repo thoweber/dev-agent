@@ -473,4 +473,46 @@ class RetrospectiveDistillationServiceTest {
         assertThat(Files.readString(tempDir.resolve(".agents/lessons/TASK-ESC.md")))
             .contains("PATH\\\\TO\\\"BUG\\\"");
     }
+
+    @Test
+    @DisplayName("Given PROPOSED_NEW verdict with null ruleTitle/ruleSummary/ruleBody and control chars - when distill runs - then uses fallbacks safely")
+    void givenProposedNewWithNullFieldsAndControlChars_whenDistillRuns_thenUsesFallbacks() throws IOException {
+        ArchitectGatekeeper gatekeeper = mock(ArchitectGatekeeper.class);
+        GitWorktreeService gitService = mock(GitWorktreeService.class);
+        when(gitService.computeDiffBetween(tempDir, "sha-1", "sha-2")).thenReturn("+ fix");
+        when(gitService.listChangedFilesBetween(tempDir, "sha-1", "sha-2")).thenReturn(List.of("App.java"));
+        when(gatekeeper.conductPostMortem(anyString(), anyString(), anyString())).thenReturn(
+            PostMortemVerdict.builder()
+                .generalizable(true)
+                .ruleOutcome(RuleOutcome.PROPOSED_NEW)
+                .targetRuleSlug("null-title-rule")
+                .rootCauseCategory("CTRL\u0001\u007F_CAT")
+                .lessonTitle("Lesson\u0001\u007FHeading\tOk\r\n")
+                .ruleTitle(null)
+                .ruleSummary(null)
+                .ruleBody(null)
+                .lessonMarkdown(null)
+                .build()
+        );
+
+        RetrospectiveDistillationService service = new RetrospectiveDistillationService(gatekeeper, gitService);
+        RetrospectiveDistillationService.DistillationOutcome outcome = service.distill(
+            RetrospectiveDistillationService.DistillationRequest.builder()
+                .repoRoot(tempDir)
+                .worktreePath(tempDir)
+                .projectId("proj-1")
+                .taskRunId(16L)
+                .taskId("TASK-NULL-RULE-FIELDS")
+                .firstCandidateSha("sha-1")
+                .finalCommitSha("sha-2")
+                .internalReviewTurns(1)
+                .config(configLoader.loadFromYaml("").learning())
+                .build()
+        );
+
+        assertThat(outcome.retrospective().ruleOutcome()).isEqualTo(RuleOutcome.PROPOSED_NEW);
+        Path ruleFile = tempDir.resolve(".agents/rules/learned/null-title-rule.md");
+        assertThat(ruleFile).exists();
+        assertThat(Files.readString(ruleFile)).contains("# null-title-rule");
+    }
 }

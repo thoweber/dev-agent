@@ -3,6 +3,7 @@ package guru.thomasweber.devagent.workspace;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorkerProcess;
 import guru.thomasweber.devagent.model.WorktreeState;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,7 +28,7 @@ class StateSocketServiceTest {
     @Test
     @DisplayName("Given WorktreeState with secret in message - when writeHeartbeat and readState called - then writes atomically and redacts credentials")
     void givenWorktreeStateWithSecret_whenWriteAndRead_thenWritesAtomicallyAndRedactsSecret() {
-        StateSocketService service = new StateSocketService();
+        StateSocketService service = JacksonTestFixture.stateSocketService();
         WorktreeState state = WorktreeStateMother.active("TASK-501", ProcessHandle.current().pid())
             .toBuilder()
             .lastMessage("Auth failed with token ghp_1234567890abcdefghijklmnopqrstuvwxyz1234")
@@ -50,7 +51,7 @@ class StateSocketServiceTest {
     @Test
     @DisplayName("Given multiple worktree state sockets - when readAllStates called - then returns sorted list descending by updatedAt")
     void givenMultipleWorktreeStates_whenReadAllStates_thenReturnsSortedDescending() throws IOException {
-        StateSocketService service = new StateSocketService();
+        StateSocketService service = JacksonTestFixture.stateSocketService();
         Instant older = Instant.parse("2026-11-16T10:00:00Z");
         Instant newer = Instant.parse("2026-11-16T12:00:00Z");
 
@@ -71,7 +72,7 @@ class StateSocketServiceTest {
     @Test
     @DisplayName("Given traversal taskId or symlinked state path - when accessed - then throws SecurityException")
     void givenTraversalOrSymlink_whenAccessed_thenThrowsSecurityException() throws IOException {
-        StateSocketService service = new StateSocketService();
+        StateSocketService service = JacksonTestFixture.stateSocketService();
 
         assertThatThrownBy(() -> service.resolveStateFile(tempDir, "../escape"))
             .isInstanceOf(SecurityException.class);
@@ -93,7 +94,7 @@ class StateSocketServiceTest {
     @Test
     @DisplayName("Given WorktreeState with dead or null PID - when isProcessAlive called - then returns false")
     void givenDeadOrNullPid_whenIsProcessAlive_thenReturnsFalse() {
-        StateSocketService service = new StateSocketService();
+        StateSocketService service = JacksonTestFixture.stateSocketService();
         assertThat(service.isProcessAlive(null)).isFalse();
         assertThat(service.isProcessAlive(WorktreeStateMother.queued("TASK-Q"))).isFalse();
         assertThat(service.isProcessAlive(WorktreeStateMother.crashed("TASK-C"))).isFalse();
@@ -104,7 +105,7 @@ class StateSocketServiceTest {
     @DisplayName("Given null state, blank message, null updatedAt, or directory named state.json - when invoked - then handles edge cases safely")
     void givenEdgeCases_whenInvoked_thenHandlesSafely() throws IOException {
         WorkspaceContextResolver resolver = new WorkspaceContextResolver(tempDir);
-        StateSocketService service = new StateSocketService(new SecretRedactionFilter(), resolver);
+        StateSocketService service = JacksonTestFixture.stateSocketService(new SecretRedactionFilter(), resolver);
 
         assertThatThrownBy(() -> service.writeHeartbeat(tempDir, null))
             .isInstanceOf(IllegalArgumentException.class);
@@ -128,7 +129,7 @@ class StateSocketServiceTest {
     @Test
     @DisplayName("Given dot taskId or symlinked .git root - when resolved - then throws SecurityException")
     void givenDotTaskIdOrDotGitSymlink_whenResolved_thenThrowsSecurityException() throws IOException {
-        StateSocketService service = new StateSocketService();
+        StateSocketService service = JacksonTestFixture.stateSocketService();
         assertThatThrownBy(() -> service.resolveStateFile(tempDir, "."))
             .isInstanceOf(SecurityException.class);
 
@@ -143,7 +144,7 @@ class StateSocketServiceTest {
     @Test
     @DisplayName("Given branch with secret and mismatched pidStartedAt - when writeHeartbeat or isProcessAlive called - then redacts branch and rejects recycled PID")
     void givenSecretBranchAndStalePidStart_whenInvoked_thenSanitizesAndDetectsReuse() throws IOException {
-        StateSocketService service = new StateSocketService();
+        StateSocketService service = JacksonTestFixture.stateSocketService();
         WorktreeState dirtyBranch = WorktreeStateMother.builder("TASK-REDACT-BR")
             .branch("feature/ghp_1234567890abcdef1234567890abcdef1234")
             .lastMessage("ok")

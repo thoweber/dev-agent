@@ -8,11 +8,11 @@ import guru.thomasweber.devagent.model.PullRequestRef;
 import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.PullRequestRefMother;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
-import guru.thomasweber.devagent.workspace.StateSocketService;
 import guru.thomasweber.devagent.workspace.WorkspaceRulesLoader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -398,7 +398,7 @@ class RemoteDeliveryOrchestratorTest {
 
         RemoteDeliveryOrchestrator orchestrator = new RemoteDeliveryOrchestrator(
             worktreeService, remoteResolver, mockCredentialsPreconditions(), prService, ciService, sonarService, crService,
-            rulesLoader, new RemotePhaseTracker(new StateSocketService(), failingPersistence, new SecretRedactionFilter()), configLoader
+            rulesLoader, new RemotePhaseTracker(JacksonTestFixture.stateSocketService(), failingPersistence, new SecretRedactionFilter()), configLoader
         );
 
         RemoteDeliveryOutcome outcome = orchestrator.deliver(createRequest(false, ""));
@@ -468,7 +468,7 @@ class RemoteDeliveryOrchestratorTest {
             sonarService,
             crService,
             rulesLoader,
-            new RemotePhaseTracker(new StateSocketService(), mock(TaskPersistenceService.class), new SecretRedactionFilter()),
+            new RemotePhaseTracker(JacksonTestFixture.stateSocketService(), mock(TaskPersistenceService.class), new SecretRedactionFilter()),
             configLoader
         );
     }

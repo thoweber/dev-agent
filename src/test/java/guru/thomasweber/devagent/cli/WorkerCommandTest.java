@@ -15,6 +15,7 @@ import guru.thomasweber.devagent.orchestration.FeatureLifecycleCoordinator;
 import guru.thomasweber.devagent.spi.build.SanitizedLog;
 import guru.thomasweber.devagent.testutil.GateVerdictMother;
 import guru.thomasweber.devagent.testutil.ImplementationPlanMother;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.TaskRunMother;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import guru.thomasweber.devagent.workspace.BackendBuildService;
@@ -60,7 +61,7 @@ class WorkerCommandTest {
     @DisplayName("Given worktree without build system - when WorkerCommand executed - then emits COMPLETED heartbeat and desktop alert")
     void givenWorktreeWithoutBuildSystem_whenWorkerExecuted_thenCompletesAndNotifies() throws IOException {
         Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-801"));
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         DesktopAlertService alertService = mock(DesktopAlertService.class);
         StateSyncService syncService = mock(StateSyncService.class);
         BackendBuildService buildService = mock(BackendBuildService.class);
@@ -93,7 +94,7 @@ class WorkerCommandTest {
         Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-802"));
         Files.writeString(worktreeDir.resolve("pom.xml"), "<project/>");
 
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         DesktopAlertService alertService = mock(DesktopAlertService.class);
         StateSyncService syncService = mock(StateSyncService.class);
         BackendBuildService buildService = mock(BackendBuildService.class);
@@ -135,7 +136,7 @@ class WorkerCommandTest {
                   target-dir: "target-custom"
             """);
 
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         socketService.writeHeartbeat(tempDir, WorktreeStateMother.queued("TASK-803"));
         DesktopAlertService alertService = mock(DesktopAlertService.class);
         StateSyncService syncService = mock(StateSyncService.class);
@@ -172,7 +173,7 @@ class WorkerCommandTest {
         Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-804"));
         Files.writeString(worktreeDir.resolve("pom.xml"), "<project/>");
 
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         DesktopAlertService alertService = mock(DesktopAlertService.class);
         StateSyncService syncService = mock(StateSyncService.class);
         BackendBuildService buildService = mock(BackendBuildService.class);
@@ -206,7 +207,7 @@ class WorkerCommandTest {
     @DisplayName("Given existing TaskRun in H2 and auto-prune enabled - when WorkerCommand completes - then preserves baseCommit and checkpointStash and prunes worktree")
     void givenExistingTaskRunAndAutoPrune_whenWorkerCompletes_thenPreservesMetadataAndPrunesWorktree() throws IOException {
         Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-805"));
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         socketService.writeHeartbeat(tempDir, WorktreeStateMother.builder("TASK-805")
             .branch("feature/TASK-805-keep")
             .build());
@@ -261,7 +262,7 @@ class WorkerCommandTest {
     @Test
     @DisplayName("Given missing worktree directory - when WorkerCommand executed - then refuses execution on primary repo and returns exit code 1")
     void givenMissingWorktree_whenWorkerExecuted_thenReturnsFailure() {
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         WorkerCommand command = new WorkerCommand(
             socketService,
             new ProjectIdResolver(new WorkspaceContextResolver(tempDir)),
@@ -290,7 +291,7 @@ class WorkerCommandTest {
     @DisplayName("Given --offline flag on WorkerCommand - when executed - then forwards offline=true to WorktreeTaskExecutor")
     void givenOfflineFlag_whenWorkerExecuted_thenForwardsOffline() throws IOException {
         Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-OFF"));
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         WorktreeTaskExecutor executor = mock(WorktreeTaskExecutor.class);
         when(executor.executeInWorktree(any())).thenReturn(WorktreeStateMother.completed("TASK-OFF"));
 
@@ -316,7 +317,7 @@ class WorkerCommandTest {
     @DisplayName("Given wired CognitiveTddPipeline and persisted TaskRun baseCommit - when WorkerCommand runs - then computes non-empty diff and invokes PreCommitGateService and ArchitectGatekeeper")
     void givenWiredCognitivePipeline_whenWorkerExecuted_thenPropagatesBaseCommitAndInvokesSecurityGates() throws IOException {
         Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-806"));
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         DesktopAlertService alertService = mock(DesktopAlertService.class);
         StateSyncService syncService = mock(StateSyncService.class);
         BackendBuildService buildService = mock(BackendBuildService.class);
@@ -362,7 +363,8 @@ class WorkerCommandTest {
             gitService,
             breaker,
             contextLoader,
-            new UiEventPublisher(null, new SecretRedactionFilter())
+            new UiEventPublisher(null, new SecretRedactionFilter()),
+            JacksonTestFixture.objectMapper()
         );
 
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(

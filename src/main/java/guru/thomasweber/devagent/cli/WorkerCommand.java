@@ -81,15 +81,6 @@ public class WorkerCommand extends BaseAgentCommand implements Callable<Integer>
         );
     }
 
-    public WorkerCommand() {
-        this(
-            new StateSocketService(),
-            new ProjectIdResolver(),
-            new DevAgentConfigLoader(),
-            new FeatureLifecycleCoordinator(new WorktreeTaskExecutor())
-        );
-    }
-
     @Override
     public void run() {
         call();

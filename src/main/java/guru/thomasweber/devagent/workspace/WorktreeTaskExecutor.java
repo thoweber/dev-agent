@@ -77,18 +77,6 @@ public class WorktreeTaskExecutor {
         );
     }
 
-    public WorktreeTaskExecutor() {
-        this(
-            new StateSocketService(),
-            new StateSyncService(),
-            new BackendBuildService(new WorkspaceContextResolver(), new SubprocessExecutor()),
-            new DesktopAlertService(),
-            new TaskPersistenceService(),
-            new GitWorktreeService(),
-            new SecretRedactionFilter()
-        );
-    }
-
     @RegisterForReflection
     @Builder(toBuilder = true)
     public record ExecutionRequest(

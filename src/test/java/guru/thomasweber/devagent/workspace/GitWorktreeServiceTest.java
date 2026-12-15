@@ -608,6 +608,17 @@ class GitWorktreeServiceTest {
             .thenReturn(ProcessResultMother.success("   "));
         assertThat(service.commitChanges(snapDir, "chore: noop")).isFalse();
         assertThat(service.isGitRepository(null)).isFalse();
+
+        // 4) resolveSnapshotIndexPath handles blank git-dir, absolute git-dir, and RuntimeException
+        when(mocked.execute(eq(List.of("git", "status", "--porcelain")), eq(snapDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success(" M App.java\n"));
+        when(mocked.execute(eq(List.of("git", "rev-parse", "--git-dir")), eq(snapDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("   "))
+            .thenReturn(ProcessResultMother.success(snapDir.resolve(".git").toAbsolutePath().toString() + "\n"));
+        assertThat(service.createCandidateSnapshot(snapDir)).isEqualTo("head-sha");
+        when(mocked.execute(eq(List.of("git", "read-tree", "head-sha")), eq(snapDir), any(Duration.class), any(Map.class)))
+            .thenThrow(new IllegalStateException("index error"));
+        assertThat(service.createCandidateSnapshot(snapDir)).isEqualTo("head-sha");
     }
 
     private static void initGitRepo(SubprocessExecutor executor, Path dir) {

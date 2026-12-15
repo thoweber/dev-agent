@@ -1,5 +1,7 @@
 package guru.thomasweber.devagent.cognitive;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.output.TokenUsage;
@@ -15,6 +17,7 @@ import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.spi.build.SanitizedLog;
 import guru.thomasweber.devagent.testutil.GateVerdictMother;
 import guru.thomasweber.devagent.testutil.ImplementationPlanMother;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import guru.thomasweber.devagent.workspace.BackendBuildService;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
@@ -140,7 +143,8 @@ class CognitiveTddPipelineTest {
         when(gatekeeper.evaluate(anyString(), anyList())).thenReturn(GateVerdictMother.approved());
 
         CognitiveTddPipeline pipeline = new CognitiveTddPipeline(
-            planner, coder, gatekeeper, preCommitGate, buildService, gitService, breaker, contextLoader, uiPublisher
+            planner, coder, gatekeeper, preCommitGate, buildService, gitService, breaker, contextLoader, uiPublisher,
+            JacksonTestFixture.objectMapper()
         );
 
         CognitiveExecutionResult result = pipeline.execute(
@@ -217,7 +221,8 @@ class CognitiveTddPipelineTest {
 
         CognitiveTddPipeline pipeline = new CognitiveTddPipeline(
             planner, coder, gatekeeper, preCommitGate, buildService, gitService,
-            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter())
+            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter()),
+            JacksonTestFixture.objectMapper()
         );
 
         CognitiveExecutionResult result = pipeline.execute(
@@ -270,7 +275,8 @@ class CognitiveTddPipelineTest {
 
         CognitiveTddPipeline pipeline = new CognitiveTddPipeline(
             planner, coder, gatekeeper, preCommitGate, buildService, gitService,
-            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter())
+            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter()),
+            JacksonTestFixture.objectMapper()
         );
 
         CognitiveExecutionResult result = pipeline.execute(
@@ -320,7 +326,8 @@ class CognitiveTddPipelineTest {
 
         CognitiveTddPipeline pipeline = new CognitiveTddPipeline(
             planner, coder, gatekeeper, preCommitGate, buildService, gitService,
-            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter())
+            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter()),
+            JacksonTestFixture.objectMapper()
         );
 
         CognitiveExecutionResult result = pipeline.execute(
@@ -345,7 +352,8 @@ class CognitiveTddPipelineTest {
         CognitiveTddPipeline pipeline = new CognitiveTddPipeline(
             planner, coder, mock(ArchitectGatekeeper.class), mock(PreCommitGateService.class),
             mock(BackendBuildService.class), mock(GitWorktreeService.class), mock(LoopCircuitBreaker.class),
-            contextLoader, new UiEventPublisher(null, new SecretRedactionFilter())
+            contextLoader, new UiEventPublisher(null, new SecretRedactionFilter()),
+            JacksonTestFixture.objectMapper()
         );
 
         CognitiveExecutionResult result = pipeline.execute(
@@ -386,7 +394,8 @@ class CognitiveTddPipelineTest {
 
         CognitiveTddPipeline pipeline = new CognitiveTddPipeline(
             planner, coder, gatekeeper, preCommitGate, buildService, gitService,
-            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter())
+            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter()),
+            JacksonTestFixture.objectMapper()
         );
 
         CognitiveExecutionResult declined = pipeline.execute(
@@ -436,7 +445,8 @@ class CognitiveTddPipelineTest {
         CognitiveTddPipeline pipeline = new CognitiveTddPipeline(
             planner, coder, mock(ArchitectGatekeeper.class), mock(PreCommitGateService.class),
             buildService, mock(GitWorktreeService.class), breaker,
-            contextLoader, new UiEventPublisher(null, new SecretRedactionFilter())
+            contextLoader, new UiEventPublisher(null, new SecretRedactionFilter()),
+            JacksonTestFixture.objectMapper()
         );
 
         CognitiveExecutionResult result = pipeline.execute(baseRequest("TASK-107", worktreeDir, configWithRetries(1)).build());
@@ -466,7 +476,8 @@ class CognitiveTddPipelineTest {
         CognitiveTddPipeline pipeline = new CognitiveTddPipeline(
             planner, coder, mock(ArchitectGatekeeper.class), mock(PreCommitGateService.class),
             buildService, mock(GitWorktreeService.class), breaker,
-            contextLoader, new UiEventPublisher(null, new SecretRedactionFilter())
+            contextLoader, new UiEventPublisher(null, new SecretRedactionFilter()),
+            JacksonTestFixture.objectMapper()
         );
 
         CognitiveExecutionResult result = pipeline.execute(baseRequest("TASK-108", worktreeDir, configWithRetries(2)).build());
@@ -498,7 +509,8 @@ class CognitiveTddPipelineTest {
 
         CognitiveTddPipeline pipeline = new CognitiveTddPipeline(
             planner, coder, gatekeeper, preCommitGate, buildService, gitService,
-            mock(LoopCircuitBreaker.class), contextLoader, new UiEventPublisher(null, new SecretRedactionFilter())
+            mock(LoopCircuitBreaker.class), contextLoader, new UiEventPublisher(null, new SecretRedactionFilter()),
+            JacksonTestFixture.objectMapper()
         );
 
         CognitiveExecutionResult result = pipeline.execute(baseRequest("TASK-109", worktreeDir, configWithRetries(1)).build());
@@ -538,7 +550,8 @@ class CognitiveTddPipelineTest {
 
         CognitiveTddPipeline pipeline = new CognitiveTddPipeline(
             planner, coder, gatekeeper, preCommitGate, buildService, gitService,
-            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter())
+            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter()),
+            JacksonTestFixture.objectMapper()
         );
 
         CognitiveExecutionResult exhausted = pipeline.execute(baseRequest("TASK-110", worktreeDir, configWithRetries(1)).build());
@@ -579,7 +592,8 @@ class CognitiveTddPipelineTest {
 
         CognitiveTddPipeline pipeline = new CognitiveTddPipeline(
             planner, coder, gatekeeper, preCommitGate, buildService, gitService,
-            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter())
+            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter()),
+            JacksonTestFixture.objectMapper()
         );
 
         CognitiveExecutionResult result = pipeline.execute(baseRequest("TASK-111", worktreeDir, configWithRetries(2)).build());
@@ -607,7 +621,8 @@ class CognitiveTddPipelineTest {
         when(gatekeeper.evaluate(anyString(), anyList())).thenReturn(null);
 
         CognitiveTddPipeline minimalPipeline = new CognitiveTddPipeline(
-            planner, coder, gatekeeper, null, null, null, breaker, contextLoader, null
+            planner, coder, gatekeeper, null, null, null, breaker, contextLoader, null,
+            JacksonTestFixture.objectMapper()
         );
         CognitiveExecutionResult nullExtrasResult = minimalPipeline.execute(
             baseRequest("TASK-112", null, null).baseCommit(null).offline(true).build()
@@ -627,7 +642,8 @@ class CognitiveTddPipelineTest {
         when(breaker.recordFailure(eq("TASK-112"), anyString(), eq(worktreeDir))).thenReturn(LoopAction.CONTINUE);
 
         CognitiveTddPipeline pipeline = new CognitiveTddPipeline(
-            planner, coder, gatekeeper, null, buildService, gitService, breaker, contextLoader, null
+            planner, coder, gatekeeper, null, buildService, gitService, breaker, contextLoader, null,
+            JacksonTestFixture.objectMapper()
         );
         assertThat(pipeline.execute(baseRequest("TASK-112", worktreeDir, configWithRetries(1)).build()).succeeded()).isTrue();
         assertThat(pipeline.execute(baseRequest("TASK-112", worktreeDir, configWithRetries(1)).build()).succeeded()).isFalse();
@@ -653,7 +669,8 @@ class CognitiveTddPipelineTest {
 
         CognitiveTddPipeline pipeline = new CognitiveTddPipeline(
             planner, coder, gatekeeper, preCommitGate, buildService, gitService,
-            mock(LoopCircuitBreaker.class), contextLoader, new UiEventPublisher(null, new SecretRedactionFilter())
+            mock(LoopCircuitBreaker.class), contextLoader, new UiEventPublisher(null, new SecretRedactionFilter()),
+            JacksonTestFixture.objectMapper()
         );
 
         CognitiveExecutionResult result = pipeline.execute(
@@ -710,7 +727,8 @@ class CognitiveTddPipelineTest {
 
         CognitiveTddPipeline pipeline = new CognitiveTddPipeline(
             planner, coder, gatekeeper, preCommitGate, buildService, gitService,
-            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter())
+            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter()),
+            JacksonTestFixture.objectMapper()
         );
 
         CognitiveExecutionResult result = pipeline.execute(
@@ -765,7 +783,8 @@ class CognitiveTddPipelineTest {
 
         CognitiveTddPipeline pipeline = new CognitiveTddPipeline(
             planner, coder, gatekeeper, null, null, gitService,
-            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter())
+            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter()),
+            JacksonTestFixture.objectMapper()
         );
 
         CognitiveExecutionResult result = pipeline.execute(
@@ -810,7 +829,8 @@ class CognitiveTddPipelineTest {
 
         CognitiveTddPipeline pipeline = new CognitiveTddPipeline(
             planner, coder, gatekeeper, null, buildService, gitService,
-            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter())
+            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter()),
+            JacksonTestFixture.objectMapper()
         );
 
         CognitiveExecutionResult result = pipeline.execute(
@@ -819,5 +839,76 @@ class CognitiveTddPipelineTest {
 
         assertThat(result.succeeded()).isFalse();
         assertThat(result.summaryMessage()).contains("Post-gatekeeper build remediation halted by circuit breaker");
+    }
+
+    @Test
+    @DisplayName("Given PreCommitGate blocks after gatekeeper remediation - when executing - then halts cleanly with secret/vuln failure")
+    void givenPreCommitGateBlocksAfterRemediation_whenExecuting_thenHaltsCleanly() throws IOException {
+        Path worktreeDir = Files.createDirectories(tempDir.resolve("wt-precommit-postgk"));
+        FullStackPlannerAiService planner = mock(FullStackPlannerAiService.class);
+        FullStackCodeSynthesizerAiService coder = mock(FullStackCodeSynthesizerAiService.class);
+        ArchitectGatekeeper gatekeeper = mock(ArchitectGatekeeper.class);
+        PreCommitGateService preCommitGate = mock(PreCommitGateService.class);
+        GitWorktreeService gitService = mock(GitWorktreeService.class);
+        LoopCircuitBreaker breaker = mock(LoopCircuitBreaker.class);
+        CognitiveContextLoader contextLoader = mock(CognitiveContextLoader.class);
+
+        when(contextLoader.load(any(), any(), anyString(), any()))
+            .thenReturn(CognitiveContextLoader.CognitiveContext.builder().rulesContext("r").adrs(List.of()).formattedAdrs("a").frameworkGuidance("g").build());
+        when(planner.draftPlan(anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(ImplementationPlanMother.simple().toBuilder().phases(List.of("1. Step")).build());
+        when(coder.executeImplementationStep(anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn("ok");
+        when(gitService.computeDiffAgainstBase(worktreeDir, "base-sha")).thenReturn("+ code");
+        when(gitService.createCandidateSnapshot(worktreeDir)).thenReturn("cand");
+        when(breaker.recordFailure(eq("TASK-116"), anyString(), eq(worktreeDir))).thenReturn(LoopAction.CONTINUE);
+        when(gatekeeper.evaluate(anyString(), anyList()))
+            .thenReturn(GateVerdictMother.rejected("violation", List.of("v1"), List.of("fix")));
+        when(preCommitGate.evaluate(eq("TASK-116"), eq(worktreeDir), anyString(), any(), eq(false)))
+            .thenReturn(PreCommitGateService.PreCommitGateResult.builder().passed(true).summary("ok").build())
+            .thenReturn(PreCommitGateService.PreCommitGateResult.builder().passed(false).summary("Leaked token detected").build());
+
+        CognitiveTddPipeline pipeline = new CognitiveTddPipeline(
+            planner, coder, gatekeeper, preCommitGate, null, gitService,
+            breaker, contextLoader, new UiEventPublisher(null, new SecretRedactionFilter()),
+            JacksonTestFixture.objectMapper()
+        );
+
+        CognitiveExecutionResult result = pipeline.execute(
+            baseRequest("TASK-116", worktreeDir, configWithRetries(1)).build()
+        );
+
+        assertThat(result.succeeded()).isFalse();
+        assertThat(result.summaryMessage()).isEqualTo("Leaked token detected");
+    }
+
+    @Test
+    @DisplayName("Given ObjectMapper failing serialization - when plan drafted - then falls back to empty JSON object")
+    void givenSerializationFailure_whenExecuted_thenFallsBackToEmptyJsonPlan() throws Exception {
+        Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-117"));
+        FullStackPlannerAiService planner = mock(FullStackPlannerAiService.class);
+        CognitiveContextLoader contextLoader = mock(CognitiveContextLoader.class);
+        ObjectMapper failingMapper = mock(ObjectMapper.class);
+
+        when(contextLoader.load(eq(tempDir), eq(worktreeDir), anyString(), any())).thenReturn(emptyContext());
+        when(planner.draftPlan(anyString(), anyString(), anyString(), anyString())).thenReturn(ImplementationPlanMother.simple());
+        when(failingMapper.writeValueAsString(any())).thenThrow(new JsonProcessingException("mock failure") {});
+
+        CognitiveTddPipeline pipeline = new CognitiveTddPipeline(
+            planner, mock(FullStackCodeSynthesizerAiService.class), mock(ArchitectGatekeeper.class),
+            mock(PreCommitGateService.class), mock(BackendBuildService.class), mock(GitWorktreeService.class),
+            mock(LoopCircuitBreaker.class), contextLoader, new UiEventPublisher(null, new SecretRedactionFilter()),
+            failingMapper
+        );
+
+        CognitiveExecutionResult result = pipeline.execute(
+            baseRequest("TASK-117", worktreeDir, configLoader.loadFromYaml(""))
+                .autoApprove(false)
+                .planApprovalHandler(null)
+                .build()
+        );
+
+        assertThat(result.succeeded()).isFalse();
+        assertThat(result.approvedPlanJson()).isEqualTo("{}");
     }
 }

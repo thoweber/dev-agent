@@ -68,27 +68,7 @@ public class ResumeCommand extends BaseTaskCommand implements Callable<Integer> 
         this.persistenceService = persistenceService;
         this.workspaceResolver = workspaceResolver;
         this.workerLauncher = workerLauncher;
-        this.socketService = socketService;
-    }
-
-    public ResumeCommand(
-        CrashRecoveryDetector crashDetector,
-        ProjectIdResolver projectResolver,
-        TaskPersistenceService persistenceService,
-        WorkspaceContextResolver workspaceResolver
-    ) {
-        this(crashDetector, projectResolver, persistenceService, workspaceResolver, new DetachedWorkerLauncher(), new StateSocketService());
-    }
-
-    public ResumeCommand() {
-        this(
-            new CrashRecoveryDetector(),
-            new ProjectIdResolver(),
-            new TaskPersistenceService(),
-            new WorkspaceContextResolver(),
-            new DetachedWorkerLauncher(),
-            new StateSocketService()
-        );
+        this.socketService = Objects.requireNonNull(socketService, "socketService must not be null");
     }
 
     @Override

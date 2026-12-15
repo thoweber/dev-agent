@@ -7,6 +7,7 @@ import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.model.GitHubCoordinate;
 import guru.thomasweber.devagent.model.PullRequestRef;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.PullRequestRefMother;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import org.junit.jupiter.api.DisplayName;
@@ -28,7 +29,7 @@ import static org.mockito.Mockito.when;
 class DraftPullRequestServiceTest {
 
     private final DevAgentConfigLoader configLoader = new DevAgentConfigLoader();
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = JacksonTestFixture.objectMapper();
 
     @Test
     @DisplayName("Given no open PR for branch - when ensureDraftPullRequest called - then creates Draft PR with scrubbed body and applies labels")
