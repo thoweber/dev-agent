@@ -52,51 +52,68 @@ public class PreCommitSecretScanner {
         int currentLine = 0;
 
         for (String line : unifiedDiff.lines().toList()) {
+            String targetFile = extractDiffTargetPath(line);
             if (line.startsWith("diff --git ")) {
                 currentLine = 0;
-                continue;
-            }
-            Matcher fileMatcher = DIFF_TARGET_FILE.matcher(line);
-            if (fileMatcher.matches()) {
-                currentFile = fileMatcher.group(1).trim();
-                continue;
-            }
-            Matcher hunkMatcher = HUNK_HEADER.matcher(line);
-            if (hunkMatcher.matches()) {
-                currentLine = Integer.parseInt(hunkMatcher.group(1));
-                continue;
-            }
-            if (line.startsWith(" ") && currentLine > 0) {
-                currentLine++;
-                continue;
-            }
-            if (!line.startsWith("+") || line.startsWith("+++")) {
-                continue;
-            }
-            String added = line.substring(1);
-            int lineNum = Math.max(1, currentLine);
-            currentLine++;
-
-            Optional<String> curatedCategory = secretFilter.detectSecretMatchCategory(added);
-            if (curatedCategory.isPresent()) {
-                findings.add(SecretScanFinding.builder()
-                    .filePath(currentFile)
-                    .lineNumber(lineNum)
-                    .ruleName(curatedCategory.get())
-                    .redactionNotice("Curated credential pattern detected (" + curatedCategory.get() + "); value withheld")
-                    .build());
-                continue;
-            }
-            if (containsHighEntropyToken(added)) {
-                findings.add(SecretScanFinding.builder()
-                    .filePath(currentFile)
-                    .lineNumber(lineNum)
-                    .ruleName("HIGH_ENTROPY_TOKEN")
-                    .redactionNotice("High-entropy token detected; value withheld")
-                    .build());
+            } else if (Objects.nonNull(targetFile)) {
+                currentFile = targetFile;
+            } else {
+                currentLine = scanDiffLine(line, currentFile, currentLine, findings);
             }
         }
         return List.copyOf(findings);
+    }
+
+    private int scanDiffLine(String line, String currentFile, int currentLine, List<SecretScanFinding> findings) {
+        Matcher hunkMatcher = HUNK_HEADER.matcher(line);
+        if (hunkMatcher.matches()) {
+            return Integer.parseInt(hunkMatcher.group(1));
+        }
+        if (line.startsWith(" ") && currentLine > 0) {
+            return currentLine + 1;
+        }
+        if (!line.startsWith("+") || line.startsWith("+++")) {
+            return currentLine;
+        }
+        String added = line.substring(1);
+        int lineNum = Math.max(1, currentLine);
+        scanAddedLine(currentFile, added, lineNum, findings);
+        return currentLine + 1;
+    }
+
+    private void scanAddedLine(String currentFile, String added, int lineNum, List<SecretScanFinding> findings) {
+        Optional<String> curatedCategory = secretFilter.detectSecretMatchCategory(added);
+        if (curatedCategory.isPresent()) {
+            findings.add(SecretScanFinding.builder()
+                .filePath(currentFile)
+                .lineNumber(lineNum)
+                .ruleName(curatedCategory.get())
+                .redactionNotice("Curated credential pattern detected (" + curatedCategory.get() + "); value withheld")
+                .build());
+            return;
+        }
+        if (containsHighEntropyToken(added)) {
+            findings.add(SecretScanFinding.builder()
+                .filePath(currentFile)
+                .lineNumber(lineNum)
+                .ruleName("HIGH_ENTROPY_TOKEN")
+                .redactionNotice("High-entropy token detected; value withheld")
+                .build());
+        }
+    }
+
+    private static String extractDiffTargetPath(String line) {
+        if (!line.startsWith("+++") || line.length() < 5 || !Character.isWhitespace(line.charAt(3))) {
+            return null;
+        }
+        String candidate = line.substring(4).trim();
+        if (candidate.startsWith("b/")) {
+            candidate = candidate.substring(2);
+        }
+        if (candidate.isEmpty()) {
+            return null;
+        }
+        return candidate;
     }
 
     private static boolean containsHighEntropyToken(String line) {

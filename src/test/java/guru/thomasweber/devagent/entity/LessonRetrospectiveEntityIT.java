@@ -105,10 +105,15 @@ class LessonRetrospectiveEntityIT {
             e1.persistAndFlush();
         });
 
-        assertThatThrownBy(() -> QuarkusTransaction.requiringNew().run(() -> {
-            LessonRetrospectiveEntity e2 = createEntity(taskRunId, "proj-dup", "TASK-DUP", now);
-            e2.persistAndFlush();
-        })).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> persistDuplicateEntity(taskRunId, now))
+            .isInstanceOf(RuntimeException.class);
+    }
+
+    private static void persistDuplicateEntity(Long taskRunId, Instant now) {
+        QuarkusTransaction.requiringNew().run(() -> {
+            LessonRetrospectiveEntity duplicate = createEntity(taskRunId, "proj-dup", "TASK-DUP", now);
+            duplicate.persistAndFlush();
+        });
     }
 
     @Test

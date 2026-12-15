@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static java.util.Objects.nonNull;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -556,6 +557,49 @@ class GitWorktreeServiceTest {
         assertThatThrownBy(() -> service.computeDiffBetween(snapRepo, null, "b")).isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> service.computeDiffBetween(snapRepo, "a", "-b")).isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> service.listChangedFilesBetween(snapRepo, " ", "b")).isInstanceOf(SecurityException.class);
+    }
+
+    @Test
+    @DisplayName("Given failing git subprocess steps during createCandidateSnapshot - when invoked - then falls back cleanly to HEAD")
+    void givenSnapshotStepFailures_whenCreateCandidateSnapshot_thenFallsBackToHead(@TempDir Path snapDir) {
+        SubprocessExecutor mocked = mock(SubprocessExecutor.class);
+        GitWorktreeService service = new GitWorktreeService(mocked, new GitExcludeManager());
+
+        when(mocked.execute(eq(List.of("git", "rev-parse", "HEAD")), eq(snapDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("head-sha"));
+
+        // 1) git rev-parse --git-dir fails -> falls back to HEAD
+        when(mocked.execute(eq(List.of("git", "status", "--porcelain")), eq(snapDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("?? New.java\n"));
+        when(mocked.execute(eq(List.of("git", "rev-parse", "--git-dir")), eq(snapDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.failure(1, "", "no git dir"));
+        assertThat(service.createCandidateSnapshot(snapDir)).isEqualTo("head-sha");
+
+        // 2) read-tree fails, add fails, write-tree fails, commit-tree fails -> all fall back to HEAD
+        when(mocked.execute(eq(List.of("git", "rev-parse", "--git-dir")), eq(snapDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success(".git\n"));
+        when(mocked.execute(eq(List.of("git", "read-tree", "head-sha")), eq(snapDir), any(Duration.class), any(Map.class)))
+            .thenReturn(ProcessResultMother.failure(1, "", "read-tree err"))
+            .thenReturn(ProcessResultMother.success(""));
+        assertThat(service.createCandidateSnapshot(snapDir)).isEqualTo("head-sha");
+
+        when(mocked.execute(eq(List.of("git", "add", "-A")), eq(snapDir), any(Duration.class), any(Map.class)))
+            .thenReturn(ProcessResultMother.failure(1, "", "add err"))
+            .thenReturn(ProcessResultMother.success(""));
+        assertThat(service.createCandidateSnapshot(snapDir)).isEqualTo("head-sha");
+
+        when(mocked.execute(eq(List.of("git", "write-tree")), eq(snapDir), any(Duration.class), any(Map.class)))
+            .thenReturn(ProcessResultMother.success("   "))
+            .thenReturn(ProcessResultMother.success("tree-sha\n"));
+        assertThat(service.createCandidateSnapshot(snapDir)).isEqualTo("head-sha");
+
+        when(mocked.execute(
+            eq(List.of("git", "commit-tree", "tree-sha", "-p", "head-sha", "-m", "dev-agent candidate snapshot")),
+            eq(snapDir),
+            any(Duration.class),
+            any(Map.class)
+        )).thenReturn(ProcessResultMother.failure(1, "", "commit-tree err"));
+        assertThat(service.createCandidateSnapshot(snapDir)).isEqualTo("head-sha");
     }
 
     private static void initGitRepo(SubprocessExecutor executor, Path dir) {

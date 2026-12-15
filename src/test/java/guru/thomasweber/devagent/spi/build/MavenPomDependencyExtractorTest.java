@@ -145,7 +145,30 @@ class MavenPomDependencyExtractorTest {
             .containsExactly(new DependencyCoordinate("Maven", "org.a:d", "2.0.0"));
         assertThat(MavenPomDependencyExtractor.extractChangedDependencies(multiModuleDiff, null)).singleElement();
         assertThat(MavenPomDependencyExtractor.extractChangedDependencies(multiModuleDiff, tempDir.resolve("missing-dir"))).singleElement();
-        assertThat(MavenPomDependencyExtractor.extractChangedDependencies(null, tempDir)).isEmpty();
+        assertThat(MavenPomDependencyExtractor.extractChangedDependencies("   ", tempDir)).isEmpty();
         assertThat(MavenPomDependencyExtractor.extractChangedDependencies("diff --git a/README.md b/README.md\n+++ b/README.md\n+hi\n", tempDir)).isEmpty();
+
+        // Deletion-only pom diff and path traversal pom header
+        String deletionOnlyDiff = """
+            diff --git a/pom.xml b/pom.xml
+            --- a/pom.xml
+            +++ b/pom.xml
+            @@ -1,1 +1,0 @@
+            -<dependency><groupId>org.a</groupId><artifactId>removed</artifactId><version>1.0.0</version></dependency>
+            diff --git a/../escape/pom.xml b/../escape/pom.xml
+            --- a/../escape/pom.xml
+            +++ b/../escape/pom.xml
+            @@ -1,0 +1,1 @@
+            +<dependency><groupId>org.a</groupId><artifactId>esc</artifactId><version>1.0.0</version></dependency>
+            """;
+        assertThat(MavenPomDependencyExtractor.extractChangedDependencies(deletionOnlyDiff, tempDir)).isEmpty();
+
+        Path symlinkPom = tempDir.resolve("linked/pom.xml");
+        Files.createDirectories(symlinkPom.getParent());
+        Files.createSymbolicLink(symlinkPom, noPropsDir.resolve("pom.xml"));
+        assertThat(MavenPomDependencyExtractor.extractChangedDependencies(
+            "diff --git a/linked/pom.xml b/linked/pom.xml\n+++ b/linked/pom.xml\n@@ -1,0 +1,1 @@\n+<dependency><groupId>org.a</groupId><artifactId>e</artifactId><version>1.0</version></dependency>\n",
+            tempDir
+        )).containsExactly(new DependencyCoordinate("Maven", "org.a:e", "1.0"));
     }
 }

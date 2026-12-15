@@ -122,7 +122,11 @@ public class RemoteDeliveryOrchestrator {
         phaseTracker.emitPhase(ctx.repoRoot(), ctx.state(), "CI_POLLING", "Polling remote CI checks for PR #" + pr.number());
         RemoteCiHealingService.CiHealingResult ciResult = runCiCheck(ctx, headSha);
         if (ciResult.status() != CiCheckStatus.PASSED) {
-            return failedOutcome(pr, true, ciResult.turnsUsed(), 0, 0, 0, initialPrSha, ciResult.headSha(), ciResult.summary());
+            return failedOutcome(pr, FailureMetrics.builder()
+                .ciTurns(ciResult.turnsUsed())
+                .initialPrSha(initialPrSha)
+                .finalCommitSha(ciResult.headSha())
+                .build(), ciResult.summary());
         }
         headSha = ciResult.headSha();
         int totalCiTurns = ciResult.turnsUsed();
@@ -131,7 +135,12 @@ public class RemoteDeliveryOrchestrator {
         String sonarToken = credentialsResolver.resolveSonarToken().orElse(null);
         SonarCloudRemediationService.SonarRemediationResult sonarResult = runSonarCheck(ctx, pr, headSha, sonarToken);
         if (!sonarResult.passed()) {
-            return failedOutcome(pr, true, totalCiTurns, sonarResult.fixesApplied(), 0, 0, initialPrSha, sonarResult.headSha(), sonarResult.summary());
+            return failedOutcome(pr, FailureMetrics.builder()
+                .ciTurns(totalCiTurns)
+                .sonarFixes(sonarResult.fixesApplied())
+                .initialPrSha(initialPrSha)
+                .finalCommitSha(sonarResult.headSha())
+                .build(), sonarResult.summary());
         }
         int totalSonarFixes = sonarResult.fixesApplied();
         if (totalSonarFixes > 0 && !Objects.equals(sonarResult.headSha(), headSha)) {
@@ -139,7 +148,12 @@ public class RemoteDeliveryOrchestrator {
             RemoteCiHealingService.CiHealingResult postSonarCi = runCiCheck(ctx, headSha);
             totalCiTurns += postSonarCi.turnsUsed();
             if (postSonarCi.status() != CiCheckStatus.PASSED) {
-                return failedOutcome(pr, true, totalCiTurns, totalSonarFixes, 0, 0, initialPrSha, postSonarCi.headSha(), postSonarCi.summary());
+                return failedOutcome(pr, FailureMetrics.builder()
+                    .ciTurns(totalCiTurns)
+                    .sonarFixes(totalSonarFixes)
+                    .initialPrSha(initialPrSha)
+                    .finalCommitSha(postSonarCi.headSha())
+                    .build(), postSonarCi.summary());
             }
             headSha = postSonarCi.headSha();
         }
@@ -214,9 +228,16 @@ public class RemoteDeliveryOrchestrator {
             finalCommitSha = Objects.requireNonNullElse(postReviewCi.headSha(), nextSha);
             if (postReviewCi.status() != CiCheckStatus.PASSED) {
                 return failedOutcome(
-                    pr, true, totalCiTurns, totalSonarFixes,
-                    triageResult.resolvedThreads(), triageResult.deferredHumanThreads(),
-                    initialPrSha, finalCommitSha, postReviewCi.summary()
+                    pr,
+                    FailureMetrics.builder()
+                        .ciTurns(totalCiTurns)
+                        .sonarFixes(totalSonarFixes)
+                        .resolvedThreads(triageResult.resolvedThreads())
+                        .deferredThreads(triageResult.deferredHumanThreads())
+                        .initialPrSha(initialPrSha)
+                        .finalCommitSha(finalCommitSha)
+                        .build(),
+                    postReviewCi.summary()
                 );
             }
             if (ctx.config().delivery().sonar().enabled()) {
@@ -227,9 +248,16 @@ public class RemoteDeliveryOrchestrator {
                 finalCommitSha = Objects.requireNonNullElse(postReviewSonar.headSha(), finalCommitSha);
                 if (!postReviewSonar.passed()) {
                     return failedOutcome(
-                        pr, true, totalCiTurns, totalSonarFixes,
-                        triageResult.resolvedThreads(), triageResult.deferredHumanThreads(),
-                        initialPrSha, finalCommitSha, postReviewSonar.summary()
+                        pr,
+                        FailureMetrics.builder()
+                            .ciTurns(totalCiTurns)
+                            .sonarFixes(totalSonarFixes)
+                            .resolvedThreads(triageResult.resolvedThreads())
+                            .deferredThreads(triageResult.deferredHumanThreads())
+                            .initialPrSha(initialPrSha)
+                            .finalCommitSha(finalCommitSha)
+                            .build(),
+                        postReviewSonar.summary()
                     );
                 }
             }
@@ -318,37 +346,41 @@ public class RemoteDeliveryOrchestrator {
         );
     }
 
-    private static RemoteDeliveryOutcome failedOutcome(
-        PullRequestRef pr,
-        boolean humanInterventionRequired,
+    @Builder(toBuilder = true)
+    private record FailureMetrics(
         int ciTurns,
         int sonarFixes,
         int resolvedThreads,
         int deferredThreads,
         String initialPrSha,
-        String finalCommitSha,
+        String finalCommitSha
+    ) {}
+
+    private static RemoteDeliveryOutcome failedOutcome(
+        PullRequestRef pr,
+        FailureMetrics metrics,
         String summary
     ) {
         int triageTurn = 0;
-        if (resolvedThreads > 0 || deferredThreads > 0) {
+        if (metrics.resolvedThreads() > 0 || metrics.deferredThreads() > 0) {
             triageTurn = 1;
         }
-        int remoteTurns = ciTurns + sonarFixes + triageTurn;
+        int remoteTurns = metrics.ciTurns() + metrics.sonarFixes() + triageTurn;
         return RemoteDeliveryOutcome.builder()
             .executed(true)
             .skipped(false)
             .pullRequest(pr)
             .deliverySucceeded(false)
             .promotedReady(false)
-            .humanInterventionRequired(humanInterventionRequired)
-            .ciRemediationTurns(ciTurns)
-            .sonarFixesApplied(sonarFixes)
-            .resolvedThreads(resolvedThreads)
-            .deferredHumanThreads(deferredThreads)
-            .initialPrSha(initialPrSha)
-            .finalCommitSha(finalCommitSha)
+            .humanInterventionRequired(true)
+            .ciRemediationTurns(metrics.ciTurns())
+            .sonarFixesApplied(metrics.sonarFixes())
+            .resolvedThreads(metrics.resolvedThreads())
+            .deferredHumanThreads(metrics.deferredThreads())
+            .initialPrSha(metrics.initialPrSha())
+            .finalCommitSha(metrics.finalCommitSha())
             .remoteRemediationTurns(remoteTurns)
-            .triggerSources(buildTriggerSources(ciTurns, sonarFixes, null))
+            .triggerSources(buildTriggerSources(metrics.ciTurns(), metrics.sonarFixes(), null))
             .summaryMessage(summary)
             .build();
     }

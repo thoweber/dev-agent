@@ -26,7 +26,7 @@ final class LlmTelemetryRecorder {
         CURRENT.remove();
     }
 
-    static void record(ChatResponse response) {
+    static void capture(ChatResponse response) {
         if (isNull(response)) {
             return;
         }
@@ -76,7 +76,7 @@ final class LlmTelemetryRecorder {
             @Override
             public ChatResponse doChat(ChatRequest request) {
                 ChatResponse response = delegate.chat(request);
-                record(response);
+                capture(response);
                 return response;
             }
         };

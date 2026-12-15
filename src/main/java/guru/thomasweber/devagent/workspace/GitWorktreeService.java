@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 import static java.util.Objects.isNull;
@@ -31,6 +32,8 @@ public class GitWorktreeService {
     private static final Duration GIT_TIMEOUT = Duration.ofSeconds(30);
     private static final Duration GIT_PUSH_TIMEOUT = Duration.ofSeconds(60);
     private static final String SUBCOMMAND_WORKTREE = "worktree";
+    private static final String GIT_STATUS = "status";
+    private static final String GIT_PORCELAIN = "--porcelain";
 
     private final SubprocessExecutor subprocessExecutor;
     private final GitExcludeManager gitExcludeManager;
@@ -117,7 +120,7 @@ public class GitWorktreeService {
         if (isNull(message) || message.isBlank()) {
             throw new IllegalArgumentException("Commit message must not be null or blank");
         }
-        ProcessResult status = subprocessExecutor.execute(List.of("git", "status", "--porcelain"), worktreePath, GIT_TIMEOUT);
+        ProcessResult status = subprocessExecutor.execute(List.of("git", GIT_STATUS, GIT_PORCELAIN), worktreePath, GIT_TIMEOUT);
         if (!status.isSuccess()) {
             throw new WorkspaceException("Failed to inspect worktree git status: " + status.stdErr());
         }
@@ -242,17 +245,18 @@ public class GitWorktreeService {
     public String createCandidateSnapshot(Path worktreePath) {
         String head = resolveHeadCommit(worktreePath);
         ProcessResult status = subprocessExecutor.execute(
-            List.of("git", "status", "--porcelain"),
+            List.of("git", GIT_STATUS, GIT_PORCELAIN),
             worktreePath,
             GIT_TIMEOUT
         );
         if (isNull(status) || !status.isSuccess() || isNull(status.stdOut()) || status.stdOut().isBlank()) {
             return head;
         }
-        Path tempIndex = null;
+        Path tempIndex = resolveSnapshotIndexPath(worktreePath);
+        if (isNull(tempIndex)) {
+            return head;
+        }
         try {
-            tempIndex = Files.createTempFile("dev-agent-snapshot-", ".idx");
-            Files.deleteIfExists(tempIndex);
             Map<String, String> indexEnv = Map.of("GIT_INDEX_FILE", tempIndex.toAbsolutePath().toString());
             ProcessResult readTree = subprocessExecutor.execute(
                 List.of("git", "read-tree", head),
@@ -298,17 +302,31 @@ public class GitWorktreeService {
                 return commitTree.stdOut().trim();
             }
             return head;
-        } catch (IOException | RuntimeException _) {
+        } catch (RuntimeException _) {
             return head;
         } finally {
-            if (nonNull(tempIndex)) {
-                try {
-                    Files.deleteIfExists(tempIndex);
-                } catch (IOException _) {
-                    // Best-effort cleanup of ephemeral index file
-                }
+            try {
+                Files.deleteIfExists(tempIndex);
+            } catch (IOException _) {
+                // Best-effort cleanup of ephemeral index file
             }
         }
+    }
+
+    private Path resolveSnapshotIndexPath(Path worktreePath) {
+        ProcessResult gitDirResult = subprocessExecutor.execute(
+            List.of("git", "rev-parse", "--git-dir"),
+            worktreePath,
+            GIT_TIMEOUT
+        );
+        if (isNull(gitDirResult) || !gitDirResult.isSuccess() || isNull(gitDirResult.stdOut()) || gitDirResult.stdOut().isBlank()) {
+            return null;
+        }
+        Path gitDir = Path.of(gitDirResult.stdOut().trim());
+        if (!gitDir.isAbsolute()) {
+            gitDir = worktreePath.resolve(gitDir);
+        }
+        return gitDir.normalize().resolve("dev-agent-snapshot-" + UUID.randomUUID() + ".idx");
     }
 
     public String computeDiffBetween(Path worktreePath, String fromSha, String toSha) {
@@ -448,7 +466,7 @@ public class GitWorktreeService {
     }
 
     private String hydrateUncommittedChanges(Path repoRoot, Path worktreeDir) {
-        ProcessResult status = subprocessExecutor.execute(List.of("git", "status", "--porcelain"), repoRoot, GIT_TIMEOUT);
+        ProcessResult status = subprocessExecutor.execute(List.of("git", GIT_STATUS, GIT_PORCELAIN), repoRoot, GIT_TIMEOUT);
         if (!status.isSuccess() || status.stdOut().isBlank()) {
             return null;
         }

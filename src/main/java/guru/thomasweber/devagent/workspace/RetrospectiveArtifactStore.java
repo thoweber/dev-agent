@@ -26,6 +26,7 @@ public class RetrospectiveArtifactStore {
     private static final Logger LOG = Logger.getLogger(RetrospectiveArtifactStore.class);
     private static final int MAX_LEARNED_RULES_READ = 20;
     private static final int MAX_LEARNED_RULE_BYTES = 4096;
+    private static final String NO_LEARNED_RULES_MESSAGE = "No existing learned rules.";
 
     private final SecretRedactionFilter secretFilter;
 
@@ -42,7 +43,7 @@ public class RetrospectiveArtifactStore {
         if (isNull(repoRoot) || isNull(safeTaskId) || isNull(markdownContent)) {
             return null;
         }
-        String relPath = lessonsDirRel + "/" + safeTaskId + ".md";
+        String relPath = Path.of(lessonsDirRel, safeTaskId + ".md").toString().replace('\\', '/');
         try {
             WorkspaceJailValidator jail = new WorkspaceJailValidator(repoRoot);
             RepoPath target = jail.validateForWrite(relPath);
@@ -59,7 +60,7 @@ public class RetrospectiveArtifactStore {
         if (isNull(repoRoot) || isNull(slug) || isNull(markdownContent)) {
             return;
         }
-        String relPath = learnedDirRel + "/" + slug + ".md";
+        String relPath = Path.of(learnedDirRel, slug + ".md").toString().replace('\\', '/');
         try {
             WorkspaceJailValidator jail = new WorkspaceJailValidator(repoRoot);
             RepoPath target = jail.validateForWrite(relPath);
@@ -78,7 +79,7 @@ public class RetrospectiveArtifactStore {
             WorkspaceJailValidator jail = new WorkspaceJailValidator(repoRoot);
             Path learnedDir = jail.validateAndResolve(learnedDirRel);
             if (!Files.isDirectory(learnedDir, LinkOption.NOFOLLOW_LINKS)) {
-                return "No existing learned rules.";
+                return NO_LEARNED_RULES_MESSAGE;
             }
             StringBuilder sb = new StringBuilder();
             try (Stream<Path> files = Files.list(learnedDir)) {
@@ -93,11 +94,11 @@ public class RetrospectiveArtifactStore {
                 }
             }
             if (sb.isEmpty()) {
-                return "No existing learned rules.";
+                return NO_LEARNED_RULES_MESSAGE;
             }
             return secretFilter.sanitize(sb.toString()).value();
         } catch (IOException | SecurityException _) {
-            return "No existing learned rules.";
+            return NO_LEARNED_RULES_MESSAGE;
         }
     }
 }

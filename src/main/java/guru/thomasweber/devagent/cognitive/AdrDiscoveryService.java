@@ -99,13 +99,13 @@ public class AdrDiscoveryService {
             .toList();
     }
 
-    private static boolean isApprovedForRetrieval(ArchitecturalRecord record) {
-        if (Objects.isNull(record) || Objects.isNull(record.path())) {
+    private static boolean isApprovedForRetrieval(ArchitecturalRecord adr) {
+        if (Objects.isNull(adr) || Objects.isNull(adr.path())) {
             return false;
         }
-        String relative = record.path().relativize().toString().replace('\\', '/');
+        String relative = adr.path().relativize().toString().replace('\\', '/');
         if (relative.startsWith(".agents/rules/learned/") || relative.contains("/.agents/rules/learned/")) {
-            return "ACTIVE".equalsIgnoreCase(record.status());
+            return "ACTIVE".equalsIgnoreCase(adr.status());
         }
         return true;
     }

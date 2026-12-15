@@ -289,4 +289,29 @@ class PlanCommandTest {
         assertThat(err.toString()).contains("Offline mode (--offline) forbids remote planner provider 'openai'");
         verify(planner, never()).draftPlan(anyString(), anyString(), anyString(), anyString());
     }
+
+    @Test
+    @DisplayName("Given run() entrypoint and ollama offline config or empty phases - when executed - then completes cleanly")
+    void givenRunEntrypointAndEmptyPlanLists_whenExecuted_thenCompletesCleanly() throws IOException {
+        Files.createDirectories(tempDir.resolve(".agents"));
+        Files.writeString(tempDir.resolve(".agents/dev-agent.yaml"), """
+            agent:
+              models:
+                planner:
+                  provider: "ollama"
+            """);
+        FullStackPlannerAiService planner = mock(FullStackPlannerAiService.class);
+        CognitiveContextLoader contextLoader = mock(CognitiveContextLoader.class);
+        when(contextLoader.load(any(), any(), eq("Empty phases"), any())).thenReturn(sampleContext());
+        when(planner.draftPlan(anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(ImplementationPlanMother.simple().toBuilder().phases(List.of()).targetFiles(List.of()).build());
+
+        PlanCommand command = new PlanCommand(
+            planner, contextLoader, new DevAgentConfigLoader(), new UiEventPublisher(null, new SecretRedactionFilter())
+        );
+        new CommandLine(command).parseArgs("--dir=" + tempDir, "--offline", "--yes", "Empty phases");
+        command.run();
+
+        verify(planner).draftPlan(anyString(), anyString(), anyString(), anyString());
+    }
 }

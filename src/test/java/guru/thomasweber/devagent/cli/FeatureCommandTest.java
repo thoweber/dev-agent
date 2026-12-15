@@ -493,7 +493,7 @@ class FeatureCommandTest {
 
     @Test
     @DisplayName("Given interactive and non-interactive terminals - when planApprovalHandler invoked - then handles y, n, EOF, and non-interactive safely")
-    void givenTerminalModes_whenPlanApprovalHandlerInvoked_thenEvaluatesResponses() throws IOException {
+    void givenTerminalModes_whenPlanApprovalHandlerInvoked_thenEvaluatesResponses() {
         Path normalizedRoot = tempDir.toAbsolutePath().normalize();
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         when(worktreeService.isGitRepository(normalizedRoot)).thenReturn(true);
