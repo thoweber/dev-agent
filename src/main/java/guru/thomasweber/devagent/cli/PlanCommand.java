@@ -1,16 +1,16 @@
 package guru.thomasweber.devagent.cli;
 
 import guru.thomasweber.devagent.cognitive.CognitiveContextLoader;
-import guru.thomasweber.devagent.cognitive.FullStackPlannerAiService;
+import guru.thomasweber.devagent.cognitive.CognitivePlanner;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.CognitiveContext;
 import guru.thomasweber.devagent.model.CognitivePhase;
-import guru.thomasweber.devagent.model.DiagnosticEvent;
-import guru.thomasweber.devagent.model.DiagnosticLevel;
 import guru.thomasweber.devagent.model.ImplementationPlan;
-import guru.thomasweber.devagent.workspace.UiEventPublisher;
+import guru.thomasweber.devagent.model.UiEvent;
 import io.quarkus.arc.Unremovable;
 import jakarta.enterprise.context.Dependent;
+import jakarta.enterprise.event.Event;
 import jakarta.inject.Inject;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -19,7 +19,6 @@ import picocli.CommandLine.Parameters;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.file.Path;
-import java.time.Instant;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
@@ -46,26 +45,26 @@ public class PlanCommand extends BaseAgentCommand implements Callable<Integer> {
     @Option(names = {"--offline"}, description = "Run strictly with offline local Ollama models")
     private boolean offline;
 
-    private final FullStackPlannerAiService plannerAiService;
+    private final CognitivePlanner cognitivePlanner;
     private final CognitiveContextLoader contextLoader;
     private final DevAgentConfigLoader configLoader;
-    private final UiEventPublisher uiEventPublisher;
+    private final Event<UiEvent> uiEvents;
 
     @Inject
     public PlanCommand(
-        FullStackPlannerAiService plannerAiService,
+        CognitivePlanner cognitivePlanner,
         CognitiveContextLoader contextLoader,
         DevAgentConfigLoader configLoader,
-        UiEventPublisher uiEventPublisher
+        Event<UiEvent> uiEvents
     ) {
-        this.plannerAiService = plannerAiService;
+        this.cognitivePlanner = cognitivePlanner;
         this.contextLoader = contextLoader;
         this.configLoader = Objects.requireNonNullElseGet(configLoader, DevAgentConfigLoader::new);
-        this.uiEventPublisher = Objects.requireNonNullElseGet(uiEventPublisher, UiEventPublisher::new);
+        this.uiEvents = uiEvents;
     }
 
     public PlanCommand() {
-        this(null, null, new DevAgentConfigLoader(), new UiEventPublisher());
+        this(null, null, new DevAgentConfigLoader(), null);
     }
 
     @Override
@@ -84,15 +83,9 @@ public class PlanCommand extends BaseAgentCommand implements Callable<Integer> {
         if (offline) {
             String offlineMsg = "Offline mode enabled (--offline); restricting planning to local models/context.";
             out.println("[dev-agent] " + offlineMsg);
-            uiEventPublisher.publish(DiagnosticEvent.builder()
-                .taskId("plan")
-                .phase(CognitivePhase.PLANNING.name())
-                .level(DiagnosticLevel.INFO)
-                .message(offlineMsg)
-                .timestamp(Instant.now())
-                .build());
+            emitInfo(offlineMsg);
         }
-        if (isNull(plannerAiService) || isNull(contextLoader)) {
+        if (isNull(cognitivePlanner) || isNull(contextLoader)) {
             return 0;
         }
         Path repoRoot = getWorkspaceRoot();
@@ -106,25 +99,20 @@ public class PlanCommand extends BaseAgentCommand implements Callable<Integer> {
                 return 1;
             }
         }
-        CognitiveContextLoader.CognitiveContext ctx = contextLoader.load(repoRoot, repoRoot, story, config);
-        ImplementationPlan plan = plannerAiService.draftPlan(
-            story,
-            ctx.rulesContext(),
-            ctx.formattedAdrs(),
-            ctx.frameworkGuidance()
-        );
+        CognitiveContext ctx = contextLoader.load(repoRoot, repoRoot, story, config);
+        ImplementationPlan plan = cognitivePlanner.draftPlan("plan", story, ctx);
         if (nonNull(plan)) {
             renderPlan(out, plan);
-            uiEventPublisher.publish(DiagnosticEvent.builder()
-                .taskId("plan")
-                .phase(CognitivePhase.PLANNING.name())
-                .level(DiagnosticLevel.INFO)
-                .message("Plan drafted: " + plan.summary())
-                .timestamp(Instant.now())
-                .build());
+            emitInfo("Plan drafted: " + plan.summary());
             confirmInteractive(out);
         }
         return 0;
+    }
+
+    private void emitInfo(String message) {
+        if (nonNull(uiEvents)) {
+            uiEvents.fire(UiEvent.info("plan", CognitivePhase.PLANNING.name(), message));
+        }
     }
 
     private static boolean isLocalProvider(String provider) {

@@ -1,9 +1,11 @@
 package guru.thomasweber.devagent.orchestration;
 
+import guru.thomasweber.devagent.cognitive.CognitiveContextLoader;
 import guru.thomasweber.devagent.cognitive.CognitiveTddPipeline;
 import guru.thomasweber.devagent.cognitive.RetrospectiveDistillationService;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
+import guru.thomasweber.devagent.model.CognitiveContext;
 import guru.thomasweber.devagent.model.CognitiveExecutionResult;
 import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
 import guru.thomasweber.devagent.model.TaskRun;
@@ -482,5 +484,53 @@ class FeatureLifecycleCoordinatorTest {
         assertThat(coordinator.execute(req).status()).isEqualTo(TaskStatus.COMPLETED);
         verify(retroCoordinator, times(3)).recordAndDistill(any());
         verify(worktreeService, times(2)).commitChanges(eq(worktreeDir), anyString());
+    }
+
+    @Test
+    @DisplayName("Given injected CognitiveContextLoader - when execute runs - then passes loaded CognitiveContext and TaskId into CognitiveTddPipeline")
+    void givenInjectedContextLoader_whenExecute_thenForwardsLoadedContextToPipeline() throws IOException {
+        Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-CTX-1"));
+        BackendBuildService buildService = mock(BackendBuildService.class);
+        when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(false);
+        CognitiveContextLoader contextLoader = mock(CognitiveContextLoader.class);
+        CognitiveContext loadedContext = CognitiveContext.builder()
+            .rulesContext("Use AssertJ")
+            .formattedAdrs("- [ADR-001]")
+            .frameworkGuidance("Quarkus")
+            .build();
+        when(contextLoader.load(eq(tempDir), eq(worktreeDir), eq("Build service"), any())).thenReturn(loadedContext);
+        CognitiveTddPipeline cognitivePipeline = mock(CognitiveTddPipeline.class);
+        when(cognitivePipeline.execute(any())).thenReturn(
+            CognitiveExecutionResult.builder().succeeded(true).firstCandidateSha("sha-ctx").build()
+        );
+        WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
+            JacksonTestFixture.stateSocketService(),
+            mock(StateSyncService.class),
+            buildService,
+            mock(DesktopAlertService.class),
+            mock(TaskPersistenceService.class),
+            mock(GitWorktreeService.class)
+        );
+        FeatureLifecycleCoordinator coordinator = new FeatureLifecycleCoordinator(
+            executor, contextLoader, cognitivePipeline, mock(RemoteDeliveryOrchestrator.class),
+            null, new DevAgentConfigLoader()
+        );
+
+        WorktreeState result = coordinator.execute(
+            WorktreeTaskExecutor.ExecutionRequest.builder()
+                .repoRoot(tempDir)
+                .executionRoot(worktreeDir)
+                .initialState(WorktreeStateMother.builder("TASK-CTX-1").build())
+                .instruction("Build service")
+                .autoApprove(true)
+                .offline(false)
+                .build()
+        );
+
+        assertThat(result.status()).isEqualTo(TaskStatus.COMPLETED);
+        ArgumentCaptor<CognitiveTddPipeline.PipelineRequest> captor = ArgumentCaptor.forClass(CognitiveTddPipeline.PipelineRequest.class);
+        verify(cognitivePipeline).execute(captor.capture());
+        assertThat(captor.getValue().taskId().value()).isEqualTo("TASK-CTX-1");
+        assertThat(captor.getValue().context()).isEqualTo(loadedContext);
     }
 }

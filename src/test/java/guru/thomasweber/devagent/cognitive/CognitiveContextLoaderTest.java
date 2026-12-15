@@ -3,6 +3,7 @@ package guru.thomasweber.devagent.cognitive;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.model.ArchitecturalRecord;
+import guru.thomasweber.devagent.model.CognitiveContext;
 import guru.thomasweber.devagent.spi.framework.QuarkusConvention;
 import guru.thomasweber.devagent.testutil.ArchitecturalRecordMother;
 import guru.thomasweber.devagent.workspace.WorkspaceContextResolver;
@@ -47,7 +48,7 @@ class CognitiveContextLoaderTest {
             """);
         CognitiveContextLoader loader = new CognitiveContextLoader(rulesLoader, adrRetriever, contextResolver);
 
-        CognitiveContextLoader.CognitiveContext ctx = loader.load(tempDir, null, "Add health endpoint", config);
+        CognitiveContext ctx = loader.load(tempDir, null, "Add health endpoint", config);
 
         assertThat(ctx.rulesContext()).isEqualTo("Always use AssertJ");
         assertThat(ctx.adrs()).hasSize(1);
@@ -69,7 +70,7 @@ class CognitiveContextLoaderTest {
         when(contextResolver.resolveBackendFrameworkConvention(worktreeDir)).thenReturn(Optional.empty());
 
         CognitiveContextLoader loader = new CognitiveContextLoader(rulesLoader, adrRetriever, contextResolver);
-        CognitiveContextLoader.CognitiveContext ctx = loader.load(tempDir, worktreeDir, "story", null);
+        CognitiveContext ctx = loader.load(tempDir, worktreeDir, "story", null);
 
         assertThat(ctx.rulesContext()).isEmpty();
         assertThat(ctx.formattedAdrs()).isEmpty();

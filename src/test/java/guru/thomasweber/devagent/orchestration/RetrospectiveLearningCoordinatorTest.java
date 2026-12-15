@@ -11,8 +11,7 @@ import guru.thomasweber.devagent.model.MetricLog;
 import guru.thomasweber.devagent.model.RuleOutcome;
 import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.testutil.LessonRetrospectiveMother;
-import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
-import guru.thomasweber.devagent.workspace.UiEventPublisher;
+import guru.thomasweber.devagent.testutil.RecordingCdiEvent;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -20,7 +19,6 @@ import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,7 +41,7 @@ class RetrospectiveLearningCoordinatorTest {
     void givenCleanRun_whenRecordAndDistill_thenSkipsRetrospectiveMetricLog() {
         RetrospectiveDistillationService distillation = mock(RetrospectiveDistillationService.class);
         RetrospectivePersistenceService persistence = mock(RetrospectivePersistenceService.class);
-        UiEventPublisher uiPublisher = new UiEventPublisher(null, new SecretRedactionFilter());
+        RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
 
         LessonRetrospective clean = LessonRetrospectiveMother.cleanRun("TASK-CLEAN-1");
         when(distillation.distill(any())).thenReturn(
@@ -55,7 +53,7 @@ class RetrospectiveLearningCoordinatorTest {
         when(persistence.saveRetrospective(any())).thenAnswer(inv -> inv.getArgument(0));
 
         RetrospectiveLearningCoordinator coordinator = new RetrospectiveLearningCoordinator(
-            distillation, persistence, uiPublisher
+            distillation, persistence, uiEvents
         );
         DevAgentConfig config = configLoader.loadFromYaml("");
 
@@ -85,9 +83,7 @@ class RetrospectiveLearningCoordinatorTest {
     void givenPostMortemRun_whenRecordAndDistill_thenPersistsRetrospectiveAndMetricLog() {
         RetrospectiveDistillationService distillation = mock(RetrospectiveDistillationService.class);
         RetrospectivePersistenceService persistence = mock(RetrospectivePersistenceService.class);
-        UiEventPublisher uiPublisher = new UiEventPublisher(null, new SecretRedactionFilter());
-        List<UiEvent> capturedEvents = new ArrayList<>();
-        uiPublisher.registerSink(capturedEvents::add);
+        RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
 
         LessonRetrospective proposed = LessonRetrospectiveMother.proposed("TASK-LEARN-2");
         when(distillation.distill(any())).thenReturn(
@@ -104,7 +100,7 @@ class RetrospectiveLearningCoordinatorTest {
         when(persistence.saveMetricLog(any())).thenAnswer(inv -> inv.getArgument(0));
 
         RetrospectiveLearningCoordinator coordinator = new RetrospectiveLearningCoordinator(
-            distillation, persistence, uiPublisher
+            distillation, persistence, uiEvents
         );
         DevAgentConfig config = configLoader.loadFromYaml("");
 
@@ -133,7 +129,7 @@ class RetrospectiveLearningCoordinatorTest {
         assertThat(metricCaptor.getValue().promptTokens()).isEqualTo(320);
         assertThat(metricCaptor.getValue().completionTokens()).isEqualTo(95);
         assertThat(metricCaptor.getValue().costUsd()).isEqualByComparingTo("0.0025");
-        assertThat(capturedEvents)
+        assertThat(uiEvents.events())
             .filteredOn(CostUpdatedEvent.class::isInstance)
             .map(CostUpdatedEvent.class::cast)
             .singleElement()
@@ -150,7 +146,7 @@ class RetrospectiveLearningCoordinatorTest {
     void givenPersistenceThrows_whenRecordAndDistill_thenReturnsFallbackRetrospective() {
         RetrospectiveDistillationService distillation = mock(RetrospectiveDistillationService.class);
         RetrospectivePersistenceService persistence = mock(RetrospectivePersistenceService.class);
-        UiEventPublisher uiPublisher = new UiEventPublisher(null, new SecretRedactionFilter());
+        RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
 
         LessonRetrospective proposed = LessonRetrospectiveMother.proposed("TASK-LEARN-ERR");
         when(distillation.distill(any())).thenReturn(
@@ -163,7 +159,7 @@ class RetrospectiveLearningCoordinatorTest {
         when(persistence.saveMetricLog(any())).thenThrow(new IllegalStateException("db down"));
 
         RetrospectiveLearningCoordinator coordinator = new RetrospectiveLearningCoordinator(
-            distillation, persistence, uiPublisher
+            distillation, persistence, uiEvents
         );
         DevAgentConfig config = configLoader.loadFromYaml("");
 
@@ -189,7 +185,7 @@ class RetrospectiveLearningCoordinatorTest {
     void givenNullPersistenceOrTaskRunId_whenRecordAndDistill_thenCompletesWithoutError() {
         RetrospectiveDistillationService distillation = mock(RetrospectiveDistillationService.class);
         RetrospectivePersistenceService persistence = mock(RetrospectivePersistenceService.class);
-        UiEventPublisher uiPublisher = new UiEventPublisher(null, new SecretRedactionFilter());
+        RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
         when(persistence.saveRetrospective(any())).thenAnswer(inv -> inv.getArgument(0));
 
         LessonRetrospective proposed = LessonRetrospectiveMother.proposed("T-NULLID").toBuilder().taskRunId(null).build();
@@ -198,12 +194,12 @@ class RetrospectiveLearningCoordinatorTest {
             .thenReturn(RetrospectiveDistillationService.DistillationOutcome.builder().llmInvoked(false).retrospective(nullRunIdRetro).build())
             .thenReturn(RetrospectiveDistillationService.DistillationOutcome.builder().llmInvoked(true).retrospective(proposed).build());
 
-        RetrospectiveLearningCoordinator noDbCoordinator = new RetrospectiveLearningCoordinator(distillation, null, uiPublisher);
+        RetrospectiveLearningCoordinator noDbCoordinator = new RetrospectiveLearningCoordinator(distillation, null, uiEvents);
         assertThat(noDbCoordinator.recordAndDistill(
             RetrospectiveDistillationService.DistillationRequest.builder().repoRoot(tempDir).projectId("p").taskId("T-NODB").build()
         ).taskRunId()).isNull();
 
-        RetrospectiveLearningCoordinator dbCoordinator = new RetrospectiveLearningCoordinator(distillation, persistence, uiPublisher);
+        RetrospectiveLearningCoordinator dbCoordinator = new RetrospectiveLearningCoordinator(distillation, persistence, uiEvents);
         assertThat(dbCoordinator.recordAndDistill(
             RetrospectiveDistillationService.DistillationRequest.builder().repoRoot(tempDir).projectId("p").taskId("T-NULLID").build()
         ).taskRunId()).isNull();
@@ -214,12 +210,12 @@ class RetrospectiveLearningCoordinatorTest {
     void givenNullRetrospectiveOutcome_whenRecordAndDistill_thenReturnsNull() {
         RetrospectiveDistillationService distillation = mock(RetrospectiveDistillationService.class);
         RetrospectivePersistenceService persistence = mock(RetrospectivePersistenceService.class);
-        UiEventPublisher uiPublisher = new UiEventPublisher(null, new SecretRedactionFilter());
+        RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
         when(distillation.distill(any()))
             .thenReturn(RetrospectiveDistillationService.DistillationOutcome.builder().llmInvoked(false).retrospective(null).build());
 
         RetrospectiveLearningCoordinator coordinator = new RetrospectiveLearningCoordinator(
-            distillation, persistence, uiPublisher
+            distillation, persistence, uiEvents
         );
         assertThat(coordinator.recordAndDistill(
             RetrospectiveDistillationService.DistillationRequest.builder().repoRoot(tempDir).projectId("p").taskId("T-NULLRETRO").build()
@@ -231,7 +227,7 @@ class RetrospectiveLearningCoordinatorTest {
     void givenBlankModelAndNullCost_whenRecordAndDistill_thenAppliesDefaults() {
         RetrospectiveDistillationService distillation = mock(RetrospectiveDistillationService.class);
         RetrospectivePersistenceService persistence = mock(RetrospectivePersistenceService.class);
-        UiEventPublisher uiPublisher = new UiEventPublisher(null, new SecretRedactionFilter());
+        RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
         LessonRetrospective proposed = LessonRetrospectiveMother.proposed("TASK-DEFAULT-META");
         when(persistence.saveRetrospective(any())).thenAnswer(inv -> inv.getArgument(0));
         when(persistence.saveMetricLog(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -250,10 +246,10 @@ class RetrospectiveLearningCoordinatorTest {
                 .build());
 
         RetrospectiveLearningCoordinator coordinator = new RetrospectiveLearningCoordinator(
-            distillation, persistence, uiPublisher
+            distillation, persistence, uiEvents
         );
         RetrospectiveLearningCoordinator noDbCoordinator = new RetrospectiveLearningCoordinator(
-            distillation, null, uiPublisher
+            distillation, null, uiEvents
         );
         RetrospectiveDistillationService.DistillationRequest req = RetrospectiveDistillationService.DistillationRequest.builder()
             .repoRoot(tempDir)

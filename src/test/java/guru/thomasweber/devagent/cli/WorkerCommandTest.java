@@ -1,21 +1,26 @@
 package guru.thomasweber.devagent.cli;
 
 import guru.thomasweber.devagent.cognitive.ArchitectGatekeeper;
+import guru.thomasweber.devagent.cognitive.CognitiveCodeStepRunner;
 import guru.thomasweber.devagent.cognitive.CognitiveContextLoader;
+import guru.thomasweber.devagent.cognitive.CognitivePlanner;
 import guru.thomasweber.devagent.cognitive.CognitiveTddPipeline;
 import guru.thomasweber.devagent.cognitive.FullStackCodeSynthesizerAiService;
 import guru.thomasweber.devagent.cognitive.FullStackPlannerAiService;
 import guru.thomasweber.devagent.cognitive.LoopCircuitBreaker;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
+import guru.thomasweber.devagent.model.CognitiveContext;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
+import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.orchestration.FeatureLifecycleCoordinator;
 import guru.thomasweber.devagent.spi.build.SanitizedLog;
 import guru.thomasweber.devagent.testutil.GateVerdictMother;
 import guru.thomasweber.devagent.testutil.ImplementationPlanMother;
 import guru.thomasweber.devagent.testutil.JacksonTestFixture;
+import guru.thomasweber.devagent.testutil.RecordingCdiEvent;
 import guru.thomasweber.devagent.testutil.TaskRunMother;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import guru.thomasweber.devagent.workspace.BackendBuildService;
@@ -23,12 +28,11 @@ import guru.thomasweber.devagent.workspace.DesktopAlertService;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.PreCommitGateService;
 import guru.thomasweber.devagent.workspace.ProjectIdResolver;
-import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import guru.thomasweber.devagent.workspace.StateSocketService;
 import guru.thomasweber.devagent.workspace.StateSyncService;
-import guru.thomasweber.devagent.workspace.UiEventPublisher;
 import guru.thomasweber.devagent.workspace.WorkspaceContextResolver;
 import guru.thomasweber.devagent.workspace.WorktreeTaskExecutor;
+import guru.thomasweber.devagent.workspace.WorktreeVerificationService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -41,7 +45,6 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -341,12 +344,7 @@ class WorkerCommandTest {
         CognitiveContextLoader contextLoader = mock(CognitiveContextLoader.class);
 
         when(contextLoader.load(any(), eq(worktreeDir), any(), any())).thenReturn(
-            CognitiveContextLoader.CognitiveContext.builder()
-                .rulesContext("")
-                .adrs(List.of())
-                .formattedAdrs("")
-                .frameworkGuidance("")
-                .build()
+            CognitiveContext.empty()
         );
         when(planner.draftPlan(any(), any(), any(), any())).thenReturn(ImplementationPlanMother.simple());
         when(coder.executeImplementationStep(any(), any(), any(), any(), any())).thenReturn("Synthesized");
@@ -354,17 +352,14 @@ class WorkerCommandTest {
             .thenReturn(PreCommitGateService.PreCommitGateResult.builder().passed(true).summary("ok").build());
         when(gatekeeper.evaluate(eq("+ public class DetachedFeature {}"), anyList())).thenReturn(GateVerdictMother.approved());
 
+        RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
         CognitiveTddPipeline cognitivePipeline = new CognitiveTddPipeline(
-            planner,
-            coder,
+            new CognitivePlanner(planner, JacksonTestFixture.objectMapper(), uiEvents),
+            new CognitiveCodeStepRunner(coder, uiEvents),
             gatekeeper,
-            preCommitGate,
-            buildService,
-            gitService,
             breaker,
-            contextLoader,
-            new UiEventPublisher(null, new SecretRedactionFilter()),
-            JacksonTestFixture.objectMapper()
+            new WorktreeVerificationService(buildService, preCommitGate, gitService, uiEvents),
+            uiEvents
         );
 
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
@@ -377,6 +372,7 @@ class WorkerCommandTest {
         );
         FeatureLifecycleCoordinator coordinator = new FeatureLifecycleCoordinator(
             executor,
+            contextLoader,
             cognitivePipeline,
             null,
             null,

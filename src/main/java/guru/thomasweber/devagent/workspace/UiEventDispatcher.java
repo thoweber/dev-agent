@@ -8,7 +8,7 @@ import guru.thomasweber.devagent.model.ToolStartedEvent;
 import guru.thomasweber.devagent.model.UiEvent;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
-import jakarta.enterprise.event.Event;
+import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 
 import java.util.List;
@@ -20,24 +20,32 @@ import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 /**
- * Secret-scrubbing typed UI event publisher bridging headless CLI execution and interactive TUI shells (ADR-016).
+ * Secret-scrubbing CDI {@link UiEvent} observer bridging headless CLI execution and interactive TUI sinks (ADR-016).
  */
 @ApplicationScoped
 @RegisterForReflection
-public class UiEventPublisher {
+public class UiEventDispatcher {
 
-    private final Event<UiEvent> cdiEvent;
     private final SecretRedactionFilter secretFilter;
     private final List<Consumer<UiEvent>> sinks = new CopyOnWriteArrayList<>();
 
     @Inject
-    public UiEventPublisher(Event<UiEvent> cdiEvent, SecretRedactionFilter secretFilter) {
-        this.cdiEvent = cdiEvent;
+    public UiEventDispatcher(SecretRedactionFilter secretFilter) {
         this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
     }
 
-    public UiEventPublisher() {
-        this(null, new SecretRedactionFilter());
+    public UiEventDispatcher() {
+        this(new SecretRedactionFilter());
+    }
+
+    public void onUiEvent(@Observes UiEvent event) {
+        if (isNull(event)) {
+            return;
+        }
+        UiEvent sanitized = sanitize(event);
+        for (Consumer<UiEvent> sink : sinks) {
+            sink.accept(sanitized);
+        }
     }
 
     public void registerSink(Consumer<UiEvent> sink) {
@@ -49,19 +57,6 @@ public class UiEventPublisher {
     public void unregisterSink(Consumer<UiEvent> sink) {
         if (nonNull(sink)) {
             sinks.remove(sink);
-        }
-    }
-
-    public void publish(UiEvent event) {
-        if (isNull(event)) {
-            return;
-        }
-        UiEvent sanitized = sanitize(event);
-        if (nonNull(cdiEvent)) {
-            cdiEvent.fire(sanitized);
-        }
-        for (Consumer<UiEvent> sink : sinks) {
-            sink.accept(sanitized);
         }
     }
 

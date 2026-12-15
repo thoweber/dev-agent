@@ -2,13 +2,13 @@ package guru.thomasweber.devagent.cognitive;
 
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.model.ArchitecturalRecord;
+import guru.thomasweber.devagent.model.CognitiveContext;
 import guru.thomasweber.devagent.spi.framework.BackendFrameworkConvention;
 import guru.thomasweber.devagent.workspace.WorkspaceContextResolver;
 import guru.thomasweber.devagent.workspace.WorkspaceRulesLoader;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import lombok.Builder;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -44,19 +44,6 @@ public class CognitiveContextLoader {
 
     public CognitiveContextLoader() {
         this(new WorkspaceRulesLoader(), new AdrContextRetriever(), new WorkspaceContextResolver());
-    }
-
-    @RegisterForReflection
-    @Builder(toBuilder = true)
-    public record CognitiveContext(
-        String rulesContext,
-        List<ArchitecturalRecord> adrs,
-        String formattedAdrs,
-        String frameworkGuidance
-    ) {
-        public CognitiveContext {
-            adrs = List.copyOf(Objects.requireNonNullElse(adrs, List.of()));
-        }
     }
 
     public CognitiveContext load(Path repoRoot, Path executionRoot, String queryText, DevAgentConfig config) {

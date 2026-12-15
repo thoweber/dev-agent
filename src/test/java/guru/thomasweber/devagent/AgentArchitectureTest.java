@@ -22,6 +22,7 @@ import dev.langchain4j.agent.tool.Tool;
 import guru.thomasweber.devagent.cli.LogsCommand;
 import guru.thomasweber.devagent.cli.MetricsCommand;
 import guru.thomasweber.devagent.cli.StatusCommand;
+import guru.thomasweber.devagent.cognitive.CognitiveTddPipeline;
 import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.remote.GitHubJobLogDownloader;
 import guru.thomasweber.devagent.remote.RemoteClientFactory;
@@ -461,4 +462,28 @@ public class AgentArchitectureTest {
             .orShould().callMethod(JsonMapper.class, "builder")
             .orShould().callMethod(JsonMapper.class, "builder", JsonFactory.class)
             .as("Non-CDI unit tests must obtain configured ObjectMapper instances from JacksonTestFixture rather than calling new ObjectMapper()");
+
+    @ArchTest
+    public static final ArchRule uiEventProducersMustFireCdiEventsDirectly =
+        noClasses()
+            .that().resideInAPackage("guru.thomasweber.devagent..")
+            .and().haveNameNotMatching(".*(Test|IT|Fixture)(\\$.*)?$")
+            .and().haveNameNotMatching(".*UiEvent(Publisher|Dispatcher)(\\$.*)?$")
+            .and().resideOutsideOfPackage("guru.thomasweber.devagent.gui..")
+            .should().dependOnClassesThat(
+                HasName.Predicates.nameEndingWith("UiEventPublisher")
+                    .or(HasName.Predicates.nameEndingWith("UiEventDispatcher"))
+            )
+            .as("Event producers must fire CDI Event<UiEvent> directly rather than depending on a UiEventPublisher/UiEventDispatcher wrapper (ADR-016)");
+
+    @ArchTest
+    public static final ArchRule cognitiveOrchestratorMustDelegateWorkspaceAndPlanningPlumbing =
+        noClasses()
+            .that().areAssignableTo(CognitiveTddPipeline.class)
+            .should().dependOnClassesThat().resideInAnyPackage("com.fasterxml.jackson..")
+            .orShould().dependOnClassesThat().haveSimpleNameEndingWith("BackendBuildService")
+            .orShould().dependOnClassesThat().haveSimpleNameEndingWith("GitWorktreeService")
+            .orShould().dependOnClassesThat().haveSimpleNameEndingWith("PreCommitGateService")
+            .orShould().dependOnClassesThat().haveSimpleNameEndingWith("CognitiveContextLoader")
+            .as("CognitiveTddPipeline must consume pre-loaded CognitiveContext in PipelineRequest and delegate planning/build/git plumbing (ADR-015)");
 }
