@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.cognitive;
 
 import guru.thomasweber.devagent.model.ArchitecturalRecord;
 import guru.thomasweber.devagent.model.GateVerdict;
+import guru.thomasweber.devagent.model.PostMortemVerdict;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import io.quarkus.cache.CacheResult;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -22,7 +23,9 @@ import static java.util.Objects.nonNull;
 public class ArchitectGatekeeper {
 
     private static final Logger LOG = Logger.getLogger(ArchitectGatekeeper.class);
-    private static final Pattern DELIMITER_TAG_PATTERN = Pattern.compile("(?i)</?(target_content|evaluation_data)>");
+    private static final Pattern DELIMITER_TAG_PATTERN = Pattern.compile(
+        "(?i)</?(target_content|evaluation_data|remediation_diff|remediation_dossier|existing_learned_rules)>"
+    );
 
     private final UniversalArchitectGatekeeperAiService gatekeeperAiService;
     private final SecretRedactionFilter secretFilter;
@@ -54,6 +57,18 @@ public class ArchitectGatekeeper {
         String safeAdrs = sanitizePromptData(formatRecords(records));
         LOG.debugf("Evaluating gatekeeper invariants (targetChars=%d, recordCount=%d)", safeTarget.length(), isNull(records) ? 0 : records.size());
         return gatekeeperAiService.evaluate(safeTarget, safeAdrs);
+    }
+
+    public PostMortemVerdict conductPostMortem(
+        String remediationDiff,
+        String remediationDossier,
+        String existingLearnedRules
+    ) {
+        String safeDiff = sanitizePromptData(remediationDiff);
+        String safeDossier = sanitizePromptData(remediationDossier);
+        String safeExistingRules = sanitizePromptData(existingLearnedRules);
+        LOG.debugf("Conducting retrospective post-mortem (diffChars=%d, dossierChars=%d)", safeDiff.length(), safeDossier.length());
+        return gatekeeperAiService.conductPostMortem(safeDiff, safeDossier, safeExistingRules);
     }
 
     private String sanitizePromptData(String raw) {

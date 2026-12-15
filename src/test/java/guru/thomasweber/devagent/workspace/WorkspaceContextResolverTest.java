@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.workspace;
 
 import guru.thomasweber.devagent.spi.build.BackendBuildSystem;
 import guru.thomasweber.devagent.spi.build.MavenBuildSystem;
+import guru.thomasweber.devagent.spi.framework.BackendFrameworkConvention;
 import jakarta.enterprise.inject.Instance;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -299,5 +300,26 @@ class WorkspaceContextResolverTest {
             assertThat(resolver.getJailValidator().getActiveWorkingRoot()).isEqualTo(worktreeDir);
             return null;
         });
+    }
+
+    @Test
+    @DisplayName("Given registered BackendFrameworkConvention instances - when resolveBackendFrameworkConvention called - then picks highest priority")
+    @SuppressWarnings("unchecked")
+    void testResolveBackendFrameworkConvention() {
+        Instance<BackendFrameworkConvention> conventions = mock(Instance.class);
+        BackendFrameworkConvention low = mock(BackendFrameworkConvention.class);
+        BackendFrameworkConvention high = mock(BackendFrameworkConvention.class);
+        when(low.isApplicable(tempDir)).thenReturn(true);
+        when(low.priority()).thenReturn(50);
+        when(high.isApplicable(tempDir)).thenReturn(true);
+        when(high.priority()).thenReturn(100);
+        when(conventions.isUnsatisfied()).thenReturn(false);
+        when(conventions.stream()).thenAnswer(_ -> Stream.of(low, high));
+
+        WorkspaceContextResolver resolver = new WorkspaceContextResolver(tempDir, null, conventions);
+        assertThat(resolver.resolveBackendFrameworkConvention(tempDir)).contains(high);
+        assertThat(resolver.resolveBackendFrameworkConvention(null)).isEmpty();
+        assertThat(resolver.resolveBackendFrameworkConvention()).contains(high);
+        assertThat(new WorkspaceContextResolver((Instance<BackendBuildSystem>) null, conventions).hasRegisteredBackendFrameworkConventions()).isTrue();
     }
 }

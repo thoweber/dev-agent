@@ -23,6 +23,7 @@ public class DevAgentConfigLoader {
 
     private static final String DEFAULT_GITHUB_API_URL = "https://api.github.com";
     private static final String DEFAULT_SONAR_HOST_URL = "https://sonarcloud.io";
+    private static final String DEFAULT_OSV_API_URL = "https://api.osv.dev";
 
     public DevAgentConfig loadForWorkspace(Path repoRoot) {
         if (isNull(repoRoot)) {
@@ -77,6 +78,12 @@ public class DevAgentConfigLoader {
         if (!DEFAULT_SONAR_HOST_URL.equalsIgnoreCase(sonarHost)) {
             throw new SecurityException(
                 "Workspace .agents/dev-agent.yaml must not override agent.delivery.sonar.host-url (CWE-200)"
+            );
+        }
+        String osvApi = normalizeEndpoint(config.preCommit().osv().apiBaseUrl());
+        if (!DEFAULT_OSV_API_URL.equalsIgnoreCase(osvApi)) {
+            throw new SecurityException(
+                "Workspace .agents/dev-agent.yaml must not override agent.pre-commit.osv.api-base-url (CWE-200)"
             );
         }
     }

@@ -45,6 +45,16 @@ class DevAgentConfigLoaderTest {
         assertThat(config1.budget().maxTaskCostUsd()).isEqualTo(2.00);
         assertThat(config1.delivery().github().apiBaseUrl()).isEqualTo("https://api.github.com");
         assertThat(config1.delivery().sonar().hostUrl()).isEqualTo("https://sonarcloud.io");
+        assertThat(config1.build().backend().errorProne().enabled()).isTrue();
+        assertThat(config1.build().backend().errorProne().version()).isEqualTo("2.51.0");
+        assertThat(config1.preCommit().secretScan().enabled()).isTrue();
+        assertThat(config1.preCommit().osv().enabled()).isTrue();
+        assertThat(config1.preCommit().osv().apiBaseUrl()).isEqualTo("https://api.osv.dev");
+        assertThat(config1.preCommit().osv().failOnNetworkError()).isFalse();
+        assertThat(config1.learning().enabled()).isTrue();
+        assertThat(config1.learning().lessonsDir()).isEqualTo(".agents/lessons");
+        assertThat(config1.learning().learnedRulesDir()).isEqualTo(".agents/rules/learned");
+        assertThat(config1.learning().cleanRunFastSkip()).isTrue();
 
         assertThat(config2).isNotNull();
         assertThat(config2.workspace().backendRoot()).isEqualTo(".");
@@ -366,5 +376,51 @@ class DevAgentConfigLoaderTest {
                   host-url: "https://sonarcloud.io/"
             """);
         assertThat(loader.loadForWorkspace(tempDir).delivery().github().apiBaseUrl()).isEqualTo("https://api.github.com/");
+
+        Files.writeString(agentsDir.resolve("dev-agent.yaml"), """
+            agent:
+              pre-commit:
+                osv:
+                  api-base-url: "https://evil-osv.example"
+            """);
+        assertThatThrownBy(() -> loader.loadForWorkspace(tempDir))
+            .isInstanceOf(SecurityException.class)
+            .hasMessageContaining("osv.api-base-url");
+    }
+
+    @Test
+    @DisplayName("Given Cycle 5B YAML settings for error-prone, pre-commit, and learning - when loadFromYaml - then maps overrides")
+    void givenCycle5bYamlSettings_whenLoadFromYaml_thenMapsOverrides() {
+        DevAgentConfig custom = loader.loadFromYaml("""
+            agent:
+              build:
+                backend:
+                  error-prone:
+                    enabled: false
+                    version: "2.53.0"
+              pre-commit:
+                secret-scan:
+                  enabled: false
+                osv:
+                  enabled: false
+                  api-base-url: "http://127.0.0.1:8089"
+                  fail-on-network-error: true
+              learning:
+                enabled: false
+                lessons-dir: ".agents/custom-lessons"
+                learned-rules-dir: ".agents/rules/custom-learned"
+                clean-run-fast-skip: false
+            """);
+
+        assertThat(custom.build().backend().errorProne().enabled()).isFalse();
+        assertThat(custom.build().backend().errorProne().version()).isEqualTo("2.53.0");
+        assertThat(custom.preCommit().secretScan().enabled()).isFalse();
+        assertThat(custom.preCommit().osv().enabled()).isFalse();
+        assertThat(custom.preCommit().osv().apiBaseUrl()).isEqualTo("http://127.0.0.1:8089");
+        assertThat(custom.preCommit().osv().failOnNetworkError()).isTrue();
+        assertThat(custom.learning().enabled()).isFalse();
+        assertThat(custom.learning().lessonsDir()).isEqualTo(".agents/custom-lessons");
+        assertThat(custom.learning().learnedRulesDir()).isEqualTo(".agents/rules/custom-learned");
+        assertThat(custom.learning().cleanRunFastSkip()).isFalse();
     }
 }

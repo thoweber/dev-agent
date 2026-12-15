@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.workspace;
 
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.spi.build.BackendBuildSystem;
+import guru.thomasweber.devagent.spi.framework.BackendFrameworkConvention;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
@@ -26,23 +27,40 @@ public class WorkspaceContextResolver {
 
     private final Path workingDir;
     private final Instance<BackendBuildSystem> backendBuildSystems;
+    private final Instance<BackendFrameworkConvention> backendFrameworkConventions;
 
     @Inject
+    public WorkspaceContextResolver(
+        Instance<BackendBuildSystem> backendBuildSystems,
+        Instance<BackendFrameworkConvention> backendFrameworkConventions
+    ) {
+        this(Path.of(System.getProperty(USER_DIR)), backendBuildSystems, backendFrameworkConventions);
+    }
+
     public WorkspaceContextResolver(Instance<BackendBuildSystem> backendBuildSystems) {
-        this(Path.of(System.getProperty(USER_DIR)), backendBuildSystems);
+        this(Path.of(System.getProperty(USER_DIR)), backendBuildSystems, null);
+    }
+
+    public WorkspaceContextResolver(
+        Path workingDir,
+        Instance<BackendBuildSystem> backendBuildSystems,
+        Instance<BackendFrameworkConvention> backendFrameworkConventions
+    ) {
+        this.workingDir = workingDir;
+        this.backendBuildSystems = backendBuildSystems;
+        this.backendFrameworkConventions = backendFrameworkConventions;
     }
 
     public WorkspaceContextResolver(Path workingDir, Instance<BackendBuildSystem> backendBuildSystems) {
-        this.workingDir = workingDir;
-        this.backendBuildSystems = backendBuildSystems;
+        this(workingDir, backendBuildSystems, null);
     }
 
     public WorkspaceContextResolver(Path workingDir) {
-        this(workingDir, null);
+        this(workingDir, null, null);
     }
 
     public WorkspaceContextResolver() {
-        this(Path.of(System.getProperty(USER_DIR)), null);
+        this(Path.of(System.getProperty(USER_DIR)), null, null);
     }
 
     /**
@@ -151,6 +169,23 @@ public class WorkspaceContextResolver {
      */
     public Optional<BackendBuildSystem> resolveBackendBuildSystem() {
         return resolveBackendBuildSystem(resolveRepoRoot());
+    }
+
+    public boolean hasRegisteredBackendFrameworkConventions() {
+        return nonNull(backendFrameworkConventions) && !backendFrameworkConventions.isUnsatisfied();
+    }
+
+    public Optional<BackendFrameworkConvention> resolveBackendFrameworkConvention(Path projectRoot) {
+        if (!hasRegisteredBackendFrameworkConventions() || isNull(projectRoot)) {
+            return Optional.empty();
+        }
+        return backendFrameworkConventions.stream()
+            .filter(convention -> convention.isApplicable(projectRoot))
+            .max(Comparator.comparingInt(BackendFrameworkConvention::priority));
+    }
+
+    public Optional<BackendFrameworkConvention> resolveBackendFrameworkConvention() {
+        return resolveBackendFrameworkConvention(resolveExecutionRoot());
     }
 
     /**

@@ -1,8 +1,12 @@
 package guru.thomasweber.devagent.workspace;
 
+import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.DependencyCoordinate;
+import guru.thomasweber.devagent.model.ErrorProneSpec;
 import guru.thomasweber.devagent.spi.build.BackendBuildSystem;
 import guru.thomasweber.devagent.spi.build.SanitizedLog;
+import guru.thomasweber.devagent.spi.framework.BackendFrameworkConvention;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
@@ -76,7 +80,13 @@ public class BackendBuildService {
         ensureExcludes(effectiveRoot, effectiveTarget);
 
         BackendBuildSystem buildSystem = resolveBuildSystem(effectiveRoot);
-        List<String> command = buildSystem.buildCompileCommand(effectiveRoot, safeModule, effectiveTarget);
+        Optional<ErrorProneSpec> errorProneSpec = resolveErrorProneSpec(effectiveRoot);
+        List<String> command;
+        if (errorProneSpec.isPresent()) {
+            command = buildSystem.buildCompileCommand(effectiveRoot, safeModule, effectiveTarget, errorProneSpec.get());
+        } else {
+            command = buildSystem.buildCompileCommand(effectiveRoot, safeModule, effectiveTarget);
+        }
 
         return executeAndSanitize(buildSystem, command, effectiveRoot);
     }
@@ -109,9 +119,19 @@ public class BackendBuildService {
         ensureExcludes(effectiveRoot, effectiveTarget);
 
         BackendBuildSystem buildSystem = resolveBuildSystem(effectiveRoot);
-        List<String> command = buildSystem.buildTestCommand(effectiveRoot, safeModule, safePattern, effectiveTarget);
+        List<String> baseCommand = buildSystem.buildTestCommand(effectiveRoot, safeModule, safePattern, effectiveTarget);
+        List<String> command = appendFrameworkTestFlags(effectiveRoot, baseCommand);
 
         return executeAndSanitize(buildSystem, command, effectiveRoot);
+    }
+
+    public List<DependencyCoordinate> extractChangedDependencies(Path projectRoot, String unifiedDiff) {
+        Path effectiveRoot = Objects.requireNonNullElseGet(projectRoot, this::resolveActiveRoot);
+        Optional<BackendBuildSystem> buildSystem = resolveBuildSystemOptional(effectiveRoot);
+        if (buildSystem.isPresent()) {
+            return buildSystem.get().extractChangedDependencies(unifiedDiff, effectiveRoot);
+        }
+        return List.of();
     }
 
     public boolean hasApplicableBuildSystem(Path projectRoot) {
@@ -178,12 +198,47 @@ public class BackendBuildService {
     }
 
     private String resolveConfiguredTargetDir() {
+        return TargetDir.of(loadWorkspaceConfig().build().backend().targetDir()).value();
+    }
+
+    private DevAgentConfig loadWorkspaceConfig() {
         Path configFile = contextResolver.resolveConfigFile();
         if (isNull(configFile) || !Files.isRegularFile(configFile)) {
-            return TargetDir.DEFAULT_VALUE;
+            return configLoader.loadFromYaml("");
         }
-        String configured = configLoader.load(configFile).build().backend().targetDir();
-        return TargetDir.of(configured).value();
+        return configLoader.load(configFile);
+    }
+
+    private Optional<ErrorProneSpec> resolveErrorProneSpec(Path effectiveRoot) {
+        Optional<BackendFrameworkConvention> convention = contextResolver.resolveBackendFrameworkConvention(effectiveRoot);
+        if (convention.isEmpty()) {
+            return Optional.empty();
+        }
+        DevAgentConfig.BuildConfig.BackendBuildConfig.ErrorProneConfig epConfig = loadWorkspaceConfig()
+            .build()
+            .backend()
+            .errorProne();
+        if (!epConfig.enabled()) {
+            return Optional.empty();
+        }
+        return convention.get().getErrorProneSpec(epConfig.version());
+    }
+
+    private List<String> appendFrameworkTestFlags(Path effectiveRoot, List<String> baseCommand) {
+        Optional<BackendFrameworkConvention> convention = contextResolver.resolveBackendFrameworkConvention(effectiveRoot);
+        if (convention.isEmpty()) {
+            return baseCommand;
+        }
+        if (loadWorkspaceConfig().build().backend().devServices().enabled()) {
+            return baseCommand;
+        }
+        List<String> flags = convention.get().getTestExecutionFlags();
+        if (isNull(flags) || flags.isEmpty()) {
+            return baseCommand;
+        }
+        List<String> combined = new ArrayList<>(baseCommand);
+        combined.addAll(flags);
+        return Collections.unmodifiableList(combined);
     }
 
     private void ensureExcludes(Path effectiveRoot, String targetDir) {

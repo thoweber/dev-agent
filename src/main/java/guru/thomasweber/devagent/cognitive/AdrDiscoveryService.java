@@ -95,7 +95,19 @@ public class AdrDiscoveryService {
 
         return markdownFiles.stream()
             .map(adrParser::parseRecord)
+            .filter(AdrDiscoveryService::isApprovedForRetrieval)
             .toList();
+    }
+
+    private static boolean isApprovedForRetrieval(ArchitecturalRecord record) {
+        if (Objects.isNull(record) || Objects.isNull(record.path())) {
+            return false;
+        }
+        String relative = record.path().relativize().toString().replace('\\', '/');
+        if (relative.startsWith(".agents/rules/learned/") || relative.contains("/.agents/rules/learned/")) {
+            return "ACTIVE".equalsIgnoreCase(record.status());
+        }
+        return true;
     }
 
     public List<TextSegment> parseAdrDocument(Path filePath, String rawContent) {

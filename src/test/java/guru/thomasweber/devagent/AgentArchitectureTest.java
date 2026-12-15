@@ -18,6 +18,7 @@ import dev.langchain4j.agent.tool.Tool;
 import guru.thomasweber.devagent.cli.LogsCommand;
 import guru.thomasweber.devagent.cli.MetricsCommand;
 import guru.thomasweber.devagent.cli.StatusCommand;
+import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.remote.GitHubJobLogDownloader;
 import guru.thomasweber.devagent.remote.RemoteClientFactory;
 import guru.thomasweber.devagent.remote.RemoteDeliveryOrchestrator;
@@ -390,4 +391,23 @@ public class AgentArchitectureTest {
                 }
             )
             .as("Production classes outside spi/ must depend solely on SPI interfaces, never concrete build/framework implementations (ADR-002)");
+
+    @ArchTest
+    public static final ArchRule cognitiveCoreMustNotInvokeSystemOutOrSystemErr =
+        noClasses()
+            .that().resideInAPackage("guru.thomasweber.devagent.cognitive..")
+            .and().haveSimpleNameNotEndingWith("Test")
+            .and().haveSimpleNameNotEndingWith("IT")
+            .should().accessField(System.class, "out")
+            .orShould().accessField(System.class, "err")
+            .as("Cognitive services must emit typed UI events rather than writing directly to System.out/System.err (ADR-016)");
+
+    @ArchTest
+    public static final ArchRule uiEventsMustBeImmutableRecordsInModel =
+        classes()
+            .that().implement(UiEvent.class)
+            .should().resideInAPackage("guru.thomasweber.devagent.model")
+            .andShould().beRecords()
+            .andShould().beAnnotatedWith(RegisterForReflection.class)
+            .as("Typed UI events must be immutable @RegisterForReflection records in model/ (ADR-016)");
 }

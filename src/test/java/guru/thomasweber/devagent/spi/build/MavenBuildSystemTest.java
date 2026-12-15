@@ -1,5 +1,7 @@
 package guru.thomasweber.devagent.spi.build;
 
+import guru.thomasweber.devagent.model.DependencyCoordinate;
+import guru.thomasweber.devagent.model.ErrorProneSpec;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -437,5 +439,258 @@ class MavenBuildSystemTest {
         Files.delete(pom);
         Files.createSymbolicLink(pom, realPom);
         assertThat(buildSystem.resolveSonarProjectKey(tempDir)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Given jar pom.xml and ErrorProneSpec - when buildCompileCommand called - then synthesizes target-agent/errorprone-pom.xml")
+    void givenJarPomAndErrorProneSpec_whenBuildCompileCommand_thenSynthesizesEphemeralPom(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"), """
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+              <modelVersion>4.0.0</modelVersion>
+              <parent>
+                <groupId>io.quarkus.platform</groupId>
+                <artifactId>quarkus-bom</artifactId>
+                <version>3.40.1</version>
+              </parent>
+              <groupId>org.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>1.0.0</version>
+              <build>
+                <plugins>
+                  <plugin>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <configuration>
+                      <compilerArgs>
+                        <arg>-parameters</arg>
+                      </compilerArgs>
+                    </configuration>
+                  </plugin>
+                </plugins>
+              </build>
+            </project>
+            """);
+        ErrorProneSpec spec = ErrorProneSpec.builder()
+            .enabled(true)
+            .groupId("com.google.errorprone")
+            .artifactId("error_prone_core")
+            .version("2.51.0")
+            .compilerArgs(List.of("-XDcompilePolicy=simple", "-Xplugin:ErrorProne"))
+            .build();
+
+        List<String> cmd = buildSystem.buildCompileCommand(tempDir, null, "target-agent", spec);
+
+        Path generatedPom = tempDir.resolve("target-agent/errorprone-pom.xml");
+        assertThat(generatedPom).exists();
+        assertThat(cmd).contains("-f", generatedPom.toString(), "test-compile");
+        String xml = Files.readString(generatedPom);
+        assertThat(xml)
+            .contains("com.google.errorprone")
+            .contains("error_prone_core")
+            .contains("2.51.0")
+            .contains("combine.children=\"append\"")
+            .contains("../src/main/java")
+            .contains("../src/test/java");
+    }
+
+    @Test
+    @DisplayName("Given pom-packaged parent pom.xml - when buildCompileCommand with ErrorProneSpec - then falls back cleanly without child source override")
+    void givenAggregatorPomAndErrorProneSpec_whenBuildCompileCommand_thenFallsBackCleanly(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"), """
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+            </project>
+            """);
+        ErrorProneSpec spec = ErrorProneSpec.builder()
+            .enabled(true)
+            .groupId("com.google.errorprone")
+            .artifactId("error_prone_core")
+            .version("2.51.0")
+            .compilerArgs(List.of("-Xplugin:ErrorProne"))
+            .build();
+
+        List<String> cmd = buildSystem.buildCompileCommand(tempDir, null, "target-agent", spec);
+
+        assertThat(cmd).contains("test-compile").doesNotContain("-f");
+    }
+
+    @Test
+    @DisplayName("Given unified diff modifying pom.xml dependencies - when extractChangedDependencies called - then extracts resolved coordinates")
+    void givenPomDiff_whenExtractChangedDependencies_thenExtractsResolvedCoordinates(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"), """
+            <project>
+              <properties>
+                <log4j.version>2.14.1</log4j.version>
+              </properties>
+            </project>
+            """);
+        String diff = """
+            diff --git a/pom.xml b/pom.xml
+            index 1111111..2222222 100644
+            --- a/pom.xml
+            +++ b/pom.xml
+            @@ -10,0 +11,5 @@
+            +        <dependency>
+            +            <groupId>org.apache.logging.log4j</groupId>
+            +            <artifactId>log4j-core</artifactId>
+            +            <version>${log4j.version}</version>
+            +        </dependency>
+            """;
+
+        List<DependencyCoordinate> coords = buildSystem.extractChangedDependencies(diff, tempDir);
+
+        assertThat(coords).containsExactly(
+            new DependencyCoordinate("Maven", "org.apache.logging.log4j:log4j-core", "2.14.1")
+        );
+        assertThat(buildSystem.extractChangedDependencies(null, tempDir)).isEmpty();
+        assertThat(buildSystem.extractChangedDependencies("diff --git a/README.md b/README.md\n+++ b/README.md\n+hi\n", tempDir)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Given pom.xml with custom dirs, resources, no compiler plugin, or malformed XML - when buildCompileCommand with ErrorProneSpec - then handles safely")
+    void givenCustomPomVariants_whenBuildCompileCommandWithErrorProne_thenHandlesSafely(@TempDir Path tempDir) throws Exception {
+        Path parentPom = Files.createDirectories(tempDir.resolve("multi"));
+        Files.writeString(parentPom.resolve("pom.xml"), "<project><packaging>pom</packaging></project>");
+        Path childDir = Files.createDirectories(parentPom.resolve("sub-mod"));
+        Files.writeString(childDir.resolve("pom.xml"), """
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+              <modelVersion>4.0.0</modelVersion>
+              <parent>
+                <groupId>org.example</groupId>
+                <artifactId>parent</artifactId>
+                <version>1.0.0</version>
+              </parent>
+              <artifactId>sub-mod</artifactId>
+              <build>
+                <sourceDirectory>src/custom/java</sourceDirectory>
+                <testSourceDirectory>src/custom-test/java</testSourceDirectory>
+                <resources>
+                  <resource><directory>src/custom/res</directory></resource>
+                </resources>
+                <testResources>
+                  <testResource><directory>src/custom-test/res</directory></testResource>
+                </testResources>
+              </build>
+            </project>
+            """);
+
+        ErrorProneSpec spec = ErrorProneSpec.builder()
+            .enabled(true)
+            .groupId("com.google.errorprone")
+            .artifactId("error_prone_core")
+            .version("2.51.0")
+            .compilerArgs(List.of("-Xplugin:ErrorProne"))
+            .build();
+
+        List<String> cmd = buildSystem.buildCompileCommand(parentPom, "sub-mod", "target-agent", spec);
+        Path generated = childDir.resolve("target-agent/errorprone-pom.xml");
+        assertThat(cmd).contains("-f", generated.toString());
+        String xml = Files.readString(generated);
+        assertThat(xml)
+            .contains("../../pom.xml")
+            .contains("../src/custom/java")
+            .contains("../src/custom-test/java")
+            .contains("../src/custom/res")
+            .contains("../src/custom-test/res")
+            .contains("maven-compiler-plugin");
+
+        // Disabled spec falls back to standard compile command
+        assertThat(buildSystem.buildCompileCommand(parentPom, "sub-mod", "target-agent", spec.toBuilder().enabled(false).build()))
+            .doesNotContain("-f");
+
+        // Malformed XML falls back cleanly
+        Path brokenDir = Files.createDirectories(tempDir.resolve("broken"));
+        Files.writeString(brokenDir.resolve("pom.xml"), "<project><unclosed>");
+        assertThat(buildSystem.buildCompileCommand(brokenDir, null, "target-agent", spec))
+            .doesNotContain("-f")
+            .contains("test-compile");
+
+        // Explicit parent relativePath, absolute directories, missing properties, unresolved property, other plugins
+        Path explicitParentDir = Files.createDirectories(tempDir.resolve("explicit-parent"));
+        Files.writeString(explicitParentDir.resolve("pom.xml"), """
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+              <modelVersion>4.0.0</modelVersion>
+              <parent>
+                <groupId>org.example</groupId>
+                <artifactId>parent</artifactId>
+                <version>1.0.0</version>
+                <relativePath>parent/pom.xml</relativePath>
+              </parent>
+              <artifactId>mod</artifactId>
+              <build>
+                <sourceDirectory>${project.basedir}/src/main/java</sourceDirectory>
+                <testSourceDirectory>/abs/test/java</testSourceDirectory>
+                <plugins>
+                  <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                  </plugin>
+                </plugins>
+              </build>
+            </project>
+            """);
+        List<String> explicitCmd = buildSystem.buildCompileCommand(explicitParentDir, null, "target-agent", spec);
+        assertThat(explicitCmd).contains("-f");
+        String explicitXml = Files.readString(explicitParentDir.resolve("target-agent/errorprone-pom.xml"));
+        assertThat(explicitXml).contains("<relativePath>../parent/pom.xml</relativePath>").contains("/abs/test/java");
+
+        // Submodule pom diff + unresolved property + missing version
+        Path noPropsDir = Files.createDirectories(tempDir.resolve("noprops"));
+        Files.writeString(noPropsDir.resolve("pom.xml"), "<project><modelVersion>4.0.0</modelVersion></project>");
+        String multiModuleDiff = """
+            diff --git a/sub/pom.xml b/sub/pom.xml
+            --- a/sub/pom.xml
+            +++ b/sub/pom.xml
+            +<dependency><groupId>org.a</groupId><artifactId>b</artifactId><version>${missing.ver}</version></dependency>
+            +<dependency><groupId>org.a</groupId><artifactId>c</artifactId></dependency>
+            +<dependency><groupId>org.a</groupId><artifactId>d</artifactId><version>2.0.0</version></dependency>
+            diff --git a/pom.xml b/pom.xml
+            --- a/pom.xml
+            +++ b/pom.xml
+            +<dependency><groupId> </groupId><artifactId>x</artifactId><version>1.0</version></dependency>
+            """;
+        assertThat(buildSystem.extractChangedDependencies(multiModuleDiff, noPropsDir))
+            .containsExactly(new DependencyCoordinate("Maven", "org.a:d", "2.0.0"));
+        assertThat(buildSystem.extractChangedDependencies(multiModuleDiff, null)).singleElement();
+        assertThat(buildSystem.extractChangedDependencies(multiModuleDiff, tempDir.resolve("missing-dir"))).singleElement();
+
+        // Synthesizer edge cases: null spec, null dir, missing pom, symlink pom, symlink targetDir, existing build directory, empty relativePath
+        assertThat(MavenErrorPronePomSynthesizer.synthesize(null, "target-agent", spec)).isEmpty();
+        assertThat(MavenErrorPronePomSynthesizer.synthesize(noPropsDir, "target-agent", null)).isEmpty();
+        assertThat(MavenErrorPronePomSynthesizer.synthesize(tempDir.resolve("empty-dir"), "target-agent", spec)).isEmpty();
+
+        Path realPomDir = Files.createDirectories(tempDir.resolve("real-src"));
+        Files.writeString(realPomDir.resolve("pom.xml"), "<project><modelVersion>4.0.0</modelVersion></project>");
+        Path symlinkPomDir = Files.createDirectories(tempDir.resolve("sym-pom"));
+        Files.createSymbolicLink(symlinkPomDir.resolve("pom.xml"), realPomDir.resolve("pom.xml"));
+        assertThat(MavenErrorPronePomSynthesizer.synthesize(symlinkPomDir, "target-agent", spec)).isEmpty();
+
+        Path symTargetMod = Files.createDirectories(tempDir.resolve("sym-target"));
+        Files.writeString(symTargetMod.resolve("pom.xml"), """
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+              <modelVersion>4.0.0</modelVersion>
+              <parent>
+                <groupId>org.example</groupId>
+                <artifactId>parent</artifactId>
+                <version>1.0.0</version>
+                <relativePath>   </relativePath>
+              </parent>
+              <artifactId>sym-target</artifactId>
+              <build>
+                <directory>target</directory>
+                <resources>
+                  <other>ignored</other>
+                  <resource/>
+                  <resource><directory>   </directory></resource>
+                </resources>
+              </build>
+            </project>
+            """);
+        Files.createSymbolicLink(symTargetMod.resolve("target-sym"), tempDir);
+        assertThat(MavenErrorPronePomSynthesizer.synthesize(symTargetMod, "target-sym", spec)).isEmpty();
+        assertThat(MavenErrorPronePomSynthesizer.synthesize(symTargetMod, "target-agent", spec)).isPresent();
     }
 }

@@ -1,6 +1,9 @@
 package guru.thomasweber.devagent.workspace;
 
+import guru.thomasweber.devagent.cognitive.CognitiveTddPipeline;
+import guru.thomasweber.devagent.cognitive.RetrospectiveDistillationService;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
+import guru.thomasweber.devagent.model.CognitiveExecutionResult;
 import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
@@ -8,6 +11,7 @@ import guru.thomasweber.devagent.model.WorktreeAllocation;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.remote.RemoteDeliveryOrchestrator;
 import guru.thomasweber.devagent.spi.build.SanitizedLog;
+import guru.thomasweber.devagent.testutil.LessonRetrospectiveMother;
 import guru.thomasweber.devagent.testutil.PullRequestRefMother;
 import guru.thomasweber.devagent.testutil.TaskRunMother;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
@@ -21,10 +25,12 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -399,5 +405,192 @@ class WorktreeTaskExecutorTest {
         );
         assertThat(nullOutcome.status()).isEqualTo(TaskStatus.COMPLETED);
         assertThat(skippedOutcome.status()).isEqualTo(TaskStatus.COMPLETED);
+    }
+
+    @Test
+    @DisplayName("Given wired CognitiveTddPipeline and RetrospectiveLearningCoordinator - when executeInWorktree runs - then persists plan and runs retrospective")
+    void givenWiredCognitiveAndRetrospective_whenExecuted_thenPersistsPlanAndRunsRetrospective() throws IOException {
+        Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-COG-1"));
+        StateSocketService socketService = new StateSocketService();
+        StateSyncService syncService = mock(StateSyncService.class);
+        BackendBuildService buildService = mock(BackendBuildService.class);
+        DesktopAlertService alertService = mock(DesktopAlertService.class);
+        TaskPersistenceService persistenceService = mock(TaskPersistenceService.class);
+        GitWorktreeService worktreeService = mock(GitWorktreeService.class);
+        RemoteDeliveryOrchestrator orchestrator = mock(RemoteDeliveryOrchestrator.class);
+        CognitiveTddPipeline cognitivePipeline = mock(CognitiveTddPipeline.class);
+        RetrospectiveLearningCoordinator retrospectiveCoordinator = mock(RetrospectiveLearningCoordinator.class);
+
+        when(cognitivePipeline.execute(any())).thenReturn(
+            CognitiveExecutionResult.builder()
+                .succeeded(true)
+                .approvedPlanJson("{\"summary\":\"Add endpoint\"}")
+                .firstCandidateSha("sha-cand-1")
+                .internalReviewTurns(1)
+                .triggerSources(List.of("ARCHITECT_GATE"))
+                .remediationNotes(List.of("Added @Blocking"))
+                .summaryMessage("Approved")
+                .build()
+        );
+        when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(false);
+        when(orchestrator.deliver(any())).thenReturn(
+            RemoteDeliveryOutcome.builder()
+                .executed(true)
+                .skipped(false)
+                .deliverySucceeded(true)
+                .promotedReady(true)
+                .pullRequest(PullRequestRefMother.ready(55L))
+                .initialPrSha("sha-pr-1")
+                .finalCommitSha("sha-final-2")
+                .remoteRemediationTurns(1)
+                .triggerSources(List.of("REMOTE_CI"))
+                .summaryMessage("PR #55 ready")
+                .build()
+        );
+        when(persistenceService.findByProjectAndTask("proj-cog", "TASK-COG-1")).thenReturn(Optional.empty());
+        when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> {
+            TaskRun run = inv.getArgument(0);
+            return run.toBuilder().id(88L).build();
+        });
+        when(retrospectiveCoordinator.recordAndDistill(any())).thenReturn(LessonRetrospectiveMother.proposed("TASK-COG-1"));
+
+        WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
+            socketService,
+            syncService,
+            buildService,
+            alertService,
+            persistenceService,
+            worktreeService,
+            orchestrator,
+            cognitivePipeline,
+            retrospectiveCoordinator
+        );
+
+        WorktreeState state = WorktreeStateMother.builder("TASK-COG-1").projectId("proj-cog").build();
+        WorktreeState result = executor.executeInWorktree(
+            WorktreeTaskExecutor.ExecutionRequest.builder()
+                .repoRoot(tempDir)
+                .executionRoot(worktreeDir)
+                .initialState(state)
+                .instruction("Add endpoint")
+                .autoApprove(true)
+                .offline(false)
+                .build()
+        );
+
+        assertThat(result.status()).isEqualTo(TaskStatus.COMPLETED);
+        ArgumentCaptor<RetrospectiveDistillationService.DistillationRequest> retroCaptor =
+            ArgumentCaptor.forClass(RetrospectiveDistillationService.DistillationRequest.class);
+        verify(retrospectiveCoordinator).recordAndDistill(retroCaptor.capture());
+        assertThat(retroCaptor.getValue().firstCandidateSha()).isEqualTo("sha-cand-1");
+        assertThat(retroCaptor.getValue().finalCommitSha()).isEqualTo("sha-final-2");
+        assertThat(retroCaptor.getValue().internalReviewTurns()).isEqualTo(1);
+        assertThat(retroCaptor.getValue().remoteRemediationTurns()).isEqualTo(1);
+        assertThat(retroCaptor.getValue().triggerSources()).containsExactly("ARCHITECT_GATE", "REMOTE_CI");
+
+        ArgumentCaptor<TaskRun> savedCaptor = ArgumentCaptor.forClass(TaskRun.class);
+        verify(persistenceService, times(3)).saveTask(savedCaptor.capture());
+        assertThat(savedCaptor.getAllValues().getFirst().approvedPlanJson()).contains("Add endpoint");
+
+        // Failed cognitive pipeline short-circuits build and remote delivery
+        when(cognitivePipeline.execute(any())).thenReturn(
+            CognitiveExecutionResult.builder()
+                .succeeded(false)
+                .approvedPlanJson("{\"summary\":\"Rejected\"}")
+                .summaryMessage("Gatekeeper rejected")
+                .build()
+        );
+        WorktreeState failedCognitive = executor.executeInWorktree(
+            WorktreeTaskExecutor.ExecutionRequest.builder()
+                .repoRoot(tempDir)
+                .executionRoot(worktreeDir)
+                .initialState(state)
+                .instruction("Fail cognitive")
+                .autoApprove(true)
+                .offline(true)
+                .build()
+        );
+        assertThat(failedCognitive.status()).isEqualTo(TaskStatus.FAILED);
+        assertThat(failedCognitive.lastMessage()).isEqualTo("Gatekeeper rejected");
+
+        // Offline local run commits changes via worktreeService & handles retrospective exception without failing task
+        when(cognitivePipeline.execute(any())).thenReturn(
+            CognitiveExecutionResult.builder()
+                .succeeded(true)
+                .approvedPlanJson(null)
+                .firstCandidateSha("sha-1")
+                .internalReviewTurns(0)
+                .summaryMessage("Clean")
+                .build()
+        );
+        when(worktreeService.resolveCurrentCommit(worktreeDir)).thenReturn("sha-committed");
+        when(retrospectiveCoordinator.recordAndDistill(any())).thenThrow(new IllegalStateException("retro disk full"));
+        WorktreeState offlineCommitted = executor.executeInWorktree(
+            WorktreeTaskExecutor.ExecutionRequest.builder()
+                .repoRoot(tempDir)
+                .executionRoot(worktreeDir)
+                .initialState(state)
+                .instruction("Offline commit and catch retro")
+                .autoApprove(true)
+                .offline(true)
+                .build()
+        );
+        assertThat(offlineCommitted.status()).isEqualTo(TaskStatus.COMPLETED);
+        verify(worktreeService).commitChanges(eq(worktreeDir), any(String.class));
+
+        // Exception in resolveCurrentCommit, null worktreeService during retrospective, and mergeExistingRun with approvedPlanJson
+        when(worktreeService.resolveCurrentCommit(worktreeDir)).thenThrow(new IllegalStateException("detached head"));
+        when(persistenceService.findByProjectAndTask("proj-cog", "TASK-COG-1"))
+            .thenReturn(Optional.of(TaskRunMother.builder("TASK-COG-1").baseCommit(null).checkpointStash(null).build()));
+        WorktreeAllocation alloc = WorktreeAllocation.builder()
+            .taskId("TASK-COG-1")
+            .branch("feature/TASK-COG-1")
+            .worktreePath(worktreeDir)
+            .baseCommit("b1")
+            .checkpointStash("s1")
+            .hydrated(true)
+            .build();
+        when(cognitivePipeline.execute(any())).thenReturn(
+            CognitiveExecutionResult.builder()
+                .succeeded(true)
+                .approvedPlanJson("{\"summary\":\"Merged plan\"}")
+                .firstCandidateSha("sha-cand")
+                .build()
+        );
+        WorktreeState mergedWithPlan = executor.executeInWorktree(
+            WorktreeTaskExecutor.ExecutionRequest.builder()
+                .repoRoot(tempDir)
+                .executionRoot(worktreeDir)
+                .initialState(state)
+                .allocation(alloc)
+                .autoApprove(true)
+                .offline(true)
+                .build()
+        );
+        assertThat(mergedWithPlan.status()).isEqualTo(TaskStatus.COMPLETED);
+
+        WorktreeTaskExecutor noGitExecutor = new WorktreeTaskExecutor(
+            socketService, syncService, buildService, alertService, persistenceService,
+            null, orchestrator, cognitivePipeline, retrospectiveCoordinator
+        );
+        when(orchestrator.deliver(any())).thenReturn(
+            RemoteDeliveryOutcome.builder()
+                .executed(true)
+                .skipped(false)
+                .deliverySucceeded(true)
+                .promotedReady(false)
+                .pullRequest(null)
+                .summaryMessage(null)
+                .build()
+        );
+        assertThat(noGitExecutor.executeInWorktree(
+            WorktreeTaskExecutor.ExecutionRequest.builder()
+                .repoRoot(tempDir)
+                .executionRoot(worktreeDir)
+                .initialState(state)
+                .autoApprove(true)
+                .offline(false)
+                .build()
+        ).status()).isEqualTo(TaskStatus.COMPLETED);
     }
 }

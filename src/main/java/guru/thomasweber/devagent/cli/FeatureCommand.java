@@ -155,7 +155,7 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
             if (detach) {
                 return launchDetached(out, repoRoot, allocation, initialState);
             }
-            return executeForeground(out, repoRoot, allocation, initialState, targetDir, config.isolation().autoPruneOnComplete());
+            return executeForeground(out, repoRoot, allocation, initialState, targetDir, config);
         });
     }
 
@@ -200,7 +200,7 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
         WorktreeAllocation allocation,
         WorktreeState initialState,
         String targetDir,
-        boolean autoPruneOnComplete
+        DevAgentConfig config
     ) {
         WorktreeState terminalState = taskExecutor.executeInWorktree(
             WorktreeTaskExecutor.ExecutionRequest.builder()
@@ -210,8 +210,10 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
                 .allocation(allocation)
                 .instruction(instruction)
                 .targetDir(TargetDir.of(targetDir))
-                .autoPruneOnComplete(autoPruneOnComplete)
+                .autoPruneOnComplete(config.isolation().autoPruneOnComplete())
+                .autoApprove(yes)
                 .offline(offline)
+                .config(config)
                 .out(out)
                 .build()
         );
