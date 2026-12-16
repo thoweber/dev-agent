@@ -107,11 +107,12 @@ public class RetrospectiveDistillationService {
         String firstSha = defaultIfBlank(request.firstCandidateSha(), "HEAD");
         String initialPrSha = defaultIfBlank(request.initialPrSha(), firstSha);
         String finalSha = defaultIfBlank(request.finalCommitSha(), initialPrSha);
+        CommitSpan commits = new CommitSpan(firstSha, initialPrSha, finalSha);
 
         boolean zeroTurns = request.internalReviewTurns() == 0 && request.remoteRemediationTurns() == 0;
         if (!request.config().enabled()
             || (request.config().cleanRunFastSkip() && (zeroTurns || firstSha.equals(finalSha)))) {
-            return buildSkippedOutcome(request, firstSha, initialPrSha, finalSha, now);
+            return buildSkippedOutcome(request, commits, now);
         }
 
         Path diffRoot = request.worktreePath();
@@ -143,7 +144,7 @@ public class RetrospectiveDistillationService {
         String sanitizedSlug = persistProposedRuleIfApplicable(request, verdict, learnedDirRel);
 
         LessonRetrospective retro = buildRetrospective(
-            request, firstSha, initialPrSha, finalSha, verdict, changedFiles, sanitizedSlug, lessonRelPath.orElse(""), now
+            request, commits, verdict, changedFiles, sanitizedSlug, lessonRelPath.orElse(""), now
         );
         LlmTelemetryRecorder.TokenTelemetry telemetry = telemetryOpt.orElse(
             new LlmTelemetryRecorder.TokenTelemetry(DEFAULT_MODEL_NAME, 0, 0)
@@ -168,11 +169,12 @@ public class RetrospectiveDistillationService {
             .build();
     }
 
+    private record CommitSpan(String firstSha, String initialPrSha, String finalSha) {
+    }
+
     private static LessonRetrospective buildRetrospective(
         DistillationRequest request,
-        String firstSha,
-        String initialPrSha,
-        String finalSha,
+        CommitSpan commits,
         PostMortemVerdict verdict,
         List<String> changedFiles,
         String sanitizedSlug,
@@ -184,9 +186,9 @@ public class RetrospectiveDistillationService {
             .taskRunId(request.taskRunId())
             .taskId(request.taskId())
             .prNumber(request.prNumber())
-            .firstCandidateSha(firstSha)
-            .initialPrSha(initialPrSha)
-            .finalCommitSha(finalSha)
+            .firstCandidateSha(commits.firstSha())
+            .initialPrSha(commits.initialPrSha())
+            .finalCommitSha(commits.finalSha())
             .internalReviewTurns(request.internalReviewTurns())
             .remoteRemediationTurns(request.remoteRemediationTurns())
             .generalizable(verdict.generalizable())
@@ -203,9 +205,7 @@ public class RetrospectiveDistillationService {
 
     private static DistillationOutcome buildSkippedOutcome(
         DistillationRequest request,
-        String firstSha,
-        String initialPrSha,
-        String finalSha,
+        CommitSpan commits,
         Instant now
     ) {
         return DistillationOutcome.builder()
@@ -215,9 +215,9 @@ public class RetrospectiveDistillationService {
                 .taskRunId(request.taskRunId())
                 .taskId(request.taskId())
                 .prNumber(request.prNumber())
-                .firstCandidateSha(firstSha)
-                .initialPrSha(initialPrSha)
-                .finalCommitSha(finalSha)
+                .firstCandidateSha(commits.firstSha())
+                .initialPrSha(commits.initialPrSha())
+                .finalCommitSha(commits.finalSha())
                 .internalReviewTurns(request.internalReviewTurns())
                 .remoteRemediationTurns(request.remoteRemediationTurns())
                 .generalizable(false)

@@ -14,7 +14,7 @@ class CommitMessageTest {
         CommitMessage message = CommitMessage.of("  chore: fix review comment  ");
 
         assertThat(message.value()).isEqualTo("chore: fix review comment");
-        assertThat(message.toString()).isEqualTo("chore: fix review comment");
+        assertThat(message).hasToString("chore: fix review comment");
     }
 
     @Test

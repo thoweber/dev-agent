@@ -35,7 +35,7 @@ public class MavenOutputParser {
     );
 
     private static final Pattern EXCEPTION_HEADER = Pattern.compile(
-        "^[a-zA-Z0-9_$.]+(?:Exception|Error|Failure):\\s*.*"
+        "^[a-zA-Z0-9_$.]+(?:Exception|Error|Failure):"
     );
 
     private static final List<Predicate<String>> MEANINGFUL_ERROR_RULES = List.of(
@@ -43,13 +43,13 @@ public class MavenOutputParser {
         trimmed -> trimmed.contains("<<< FAILURE!") || trimmed.contains("<<< ERROR!"),
         trimmed -> trimmed.contains("ERROR [") || trimmed.contains("FATAL ["),
         trimmed -> trimmed.startsWith("Fatal error") || trimmed.startsWith("javac:"),
-        trimmed -> EXCEPTION_HEADER.matcher(trimmed).matches()
+        trimmed -> EXCEPTION_HEADER.matcher(trimmed).find()
     );
 
     private static final List<Predicate<String>> CONTINUATION_RULES = List.of(
         trimmed -> trimmed.startsWith("at ") || trimmed.startsWith("Caused by:") || trimmed.startsWith("Suppressed:"),
         trimmed -> trimmed.startsWith("...") && trimmed.endsWith("more"),
-        trimmed -> EXCEPTION_HEADER.matcher(trimmed).matches()
+        trimmed -> EXCEPTION_HEADER.matcher(trimmed).find()
     );
 
     public SanitizedLog parse(String rawStdout, String rawStderr) {
