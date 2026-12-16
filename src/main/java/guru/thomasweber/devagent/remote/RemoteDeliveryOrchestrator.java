@@ -119,7 +119,7 @@ public class RemoteDeliveryOrchestrator {
         String headSha = initialPrSha;
 
         PullRequestRef pr = draftPullRequestService.ensureDraftPullRequest(
-            ctx.coordinate(), ctx.token(), ctx.branch(), ctx.config().delivery().github(), ctx.state().taskId(), request.instruction()
+            ctx.coordinate(), ctx.token(), ctx.branch(), ctx.config().delivery().github(), ctx.state().taskId().value(), request.instruction()
         );
 
         phaseTracker.emitPhase(ctx.repoRoot(), ctx.state(), "CI_POLLING", "Polling remote CI checks for PR #" + pr.number());
@@ -188,7 +188,7 @@ public class RemoteDeliveryOrchestrator {
             .coordinate(coordOpt.get())
             .token(tokenOpt.get())
             .state(state)
-            .branch(state.branch())
+            .branch(state.branch().value())
             .rulesContext(rulesLoader.loadRulesContext(repoRoot))
             .baseCommit(request.baseCommit())
             .targetDir(request.targetDir())
@@ -311,7 +311,7 @@ public class RemoteDeliveryOrchestrator {
                 .worktreePath(ctx.worktreePath())
                 .coordinate(ctx.coordinate())
                 .token(ctx.token())
-                .taskId(ctx.state().taskId())
+                .taskId(ctx.state().taskId().value())
                 .branch(ctx.branch())
                 .headSha(headSha)
                 .baseCommit(ctx.baseCommit())
@@ -335,7 +335,7 @@ public class RemoteDeliveryOrchestrator {
                 .worktreePath(ctx.worktreePath())
                 .coordinate(ctx.coordinate())
                 .githubToken(ctx.token())
-                .taskId(ctx.state().taskId())
+                .taskId(ctx.state().taskId().value())
                 .pullRequest(pr)
                 .branch(ctx.branch())
                 .headSha(headSha)

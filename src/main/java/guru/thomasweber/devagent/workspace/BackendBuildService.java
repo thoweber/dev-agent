@@ -69,10 +69,10 @@ public class BackendBuildService {
      * @param targetDir target build output directory name (e.g. target-agent)
      * @return SanitizedLog containing exit code, clean stdout/stderr, and isolated error lines
      */
-    public SanitizedLog compile(Path projectRoot, String modulePath, String targetDir) {
-        String effectiveTarget = TargetDir.of(targetDir).value();
+    public SanitizedLog compile(Path projectRoot, String modulePath, TargetDir targetDir) {
+        String effectiveTarget = targetDir.value();
         String safeModule = BackendBuildSystem.normalizeModulePath(projectRoot, modulePath).orElse("");
-        ensureExcludes(effectiveTarget);
+        ensureExcludes(targetDir);
 
         BackendBuildSystem buildSystem = resolveBuildSystem(projectRoot);
         Optional<ErrorProneSpec> errorProneSpec = resolveErrorProneSpec(projectRoot);
@@ -106,11 +106,11 @@ public class BackendBuildService {
      * @param targetDir target build output directory name (e.g. target-agent)
      * @return SanitizedLog containing exit code, clean stdout/stderr, and isolated error lines
      */
-    public SanitizedLog test(Path projectRoot, String modulePath, String testPattern, String targetDir) {
-        String effectiveTarget = TargetDir.of(targetDir).value();
+    public SanitizedLog test(Path projectRoot, String modulePath, String testPattern, TargetDir targetDir) {
+        String effectiveTarget = targetDir.value();
         String safeModule = BackendBuildSystem.normalizeModulePath(projectRoot, modulePath).orElse("");
         String safePattern = BackendBuildSystem.normalizeTestPattern(testPattern).orElse("");
-        ensureExcludes(effectiveTarget);
+        ensureExcludes(targetDir);
 
         BackendBuildSystem buildSystem = resolveBuildSystem(projectRoot);
         List<String> baseCommand = buildSystem.buildTestCommand(projectRoot, safeModule, safePattern, effectiveTarget);
@@ -192,8 +192,8 @@ public class BackendBuildService {
         return contextResolver.resolveExecutionRoot();
     }
 
-    private String resolveConfiguredTargetDir() {
-        return TargetDir.of(loadWorkspaceConfig().build().backend().targetDir()).value();
+    private TargetDir resolveConfiguredTargetDir() {
+        return TargetDir.of(loadWorkspaceConfig().build().backend().targetDir());
     }
 
     private DevAgentConfig loadWorkspaceConfig() {
@@ -236,7 +236,7 @@ public class BackendBuildService {
         return Collections.unmodifiableList(combined);
     }
 
-    private void ensureExcludes(String targetDir) {
+    private void ensureExcludes(TargetDir targetDir) {
         Path repoRoot = contextResolver.resolveRepoRoot();
         gitExcludeManager.ensureExcluded(repoRoot, targetDir);
     }

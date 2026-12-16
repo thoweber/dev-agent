@@ -1,6 +1,10 @@
 package guru.thomasweber.devagent.remote;
 
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.CommitMessage;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
+import guru.thomasweber.devagent.workspace.TargetDir;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -40,32 +44,29 @@ public class VerifiedBranchPublisher {
 
     public VerificationOutcome verifyCommitAndPush(
         Path worktreePath,
-        String targetDir,
-        String currentSha,
+        TargetDir targetDir,
+        CommitSha currentSha,
         String formattedAdrs,
-        String commitMessage,
-        String branch
+        CommitMessage commitMessage,
+        BranchName branch
     ) {
-        if (!changeVerifier.verifyChanges(worktreePath, targetDir, currentSha, formattedAdrs)) {
+        if (!changeVerifier.verifyChanges(worktreePath, targetDir, currentSha.value(), formattedAdrs)) {
             rollbackSafely(worktreePath, currentSha, targetDir);
             return VerificationOutcome.REJECTED_ROLLED_BACK;
         }
-        boolean committed = gitWorktreeService.commitChanges(worktreePath, commitMessage);
+        boolean committed = gitWorktreeService.commitChanges(worktreePath, commitMessage.value());
         if (!committed) {
             return VerificationOutcome.NO_CHANGES;
         }
-        gitWorktreeService.pushBranch(worktreePath, branch);
+        gitWorktreeService.pushBranch(worktreePath, branch.value());
         return VerificationOutcome.COMMITTED_AND_PUSHED;
     }
 
-    public String resolveCurrentCommit(Path worktreePath) {
-        return gitWorktreeService.resolveCurrentCommit(worktreePath);
+    public CommitSha resolveCurrentCommit(Path worktreePath) {
+        return CommitSha.of(gitWorktreeService.resolveCurrentCommit(worktreePath));
     }
 
-    public void rollbackSafely(Path worktreePath, String baseSha, String targetDir) {
-        if (baseSha.isBlank()) {
-            return;
-        }
-        gitWorktreeService.resetToBase(worktreePath, baseSha, targetDir);
+    public void rollbackSafely(Path worktreePath, CommitSha baseSha, TargetDir targetDir) {
+        gitWorktreeService.resetToBase(worktreePath, baseSha.value(), targetDir.value());
     }
 }

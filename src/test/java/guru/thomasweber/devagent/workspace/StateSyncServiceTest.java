@@ -5,6 +5,7 @@ import guru.thomasweber.devagent.model.StepAudit;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStateChangeEvent;
 import guru.thomasweber.devagent.model.TaskStatus;
+import guru.thomasweber.devagent.model.Pid;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.StepAuditMother;
@@ -425,8 +426,8 @@ class StateSyncServiceTest {
         Optional<WorktreeState> socketState = socketService.readState(tempDir, "TASK-SOCK-1");
         assertThat(socketState).isPresent();
         assertThat(socketState.get().status()).isEqualTo(TaskStatus.GREEN_PATCH);
-        assertThat(socketState.get().phase()).isEqualTo("GREEN_PATCH");
-        assertThat(socketState.get().pid()).isEqualTo(ProcessHandle.current().pid());
-        assertThat(socketState.get().tokens()).isEqualTo(1200L);
+        assertThat(socketState.get().status()).isEqualTo(TaskStatus.GREEN_PATCH);
+        assertThat(socketState.get().pid()).isEqualTo(Pid.of(ProcessHandle.current().pid()));
+        assertThat(socketState.get().modelCost().tokens()).isEqualTo(1200L);
     }
 }

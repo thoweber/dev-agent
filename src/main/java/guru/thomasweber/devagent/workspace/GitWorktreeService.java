@@ -14,12 +14,9 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.stream.Stream;
-
 
 /**
  * Manages dedicated Git worktrees under {@code .git/dev-agent-worktrees/<task-id>/},
@@ -39,12 +36,14 @@ public class GitWorktreeService {
     private final SubprocessExecutor subprocessExecutor;
     private final GitExcludeManager gitExcludeManager;
     private final SecretRedactionFilter secretFilter;
+    private final GitSnapshotDiffer snapshotDiffHelper;
 
     @Inject
     public GitWorktreeService(SubprocessExecutor subprocessExecutor, GitExcludeManager gitExcludeManager) {
         this.subprocessExecutor = subprocessExecutor;
         this.gitExcludeManager = gitExcludeManager;
         this.secretFilter = new SecretRedactionFilter();
+        this.snapshotDiffHelper = new GitSnapshotDiffer(subprocessExecutor);
     }
 
     public GitWorktreeService() {
@@ -82,13 +81,11 @@ public class GitWorktreeService {
     ) {
         WorktreeLayout layout = WorktreeLayout.forRoot(repoRoot);
         Path canonicalRoot = layout.repoRoot();
-        gitExcludeManager.ensureExcluded(canonicalRoot, targetDir);
+        gitExcludeManager.ensureExcluded(canonicalRoot, TargetDir.of(targetDir));
 
         Path worktreeDir = layout.worktreeDir(taskId);
-
-        String baseCommit = resolveHeadCommit(canonicalRoot);
-        String template = isolation.branchTemplate();
-        String branchName = BranchName.render(template, taskId, storySlug).value();
+        String baseCommit = snapshotDiffHelper.resolveHeadCommit(canonicalRoot);
+        String branchName = BranchName.render(isolation.branchTemplate(), taskId, storySlug).value();
 
         createOrAttachWorktree(canonicalRoot, worktreeDir, branchName, baseCommit);
 
@@ -118,21 +115,16 @@ public class GitWorktreeService {
         if (Objects.toString(message, "").isBlank()) {
             throw new IllegalArgumentException("Commit message must not be null or blank");
         }
-        ProcessResult status = subprocessExecutor.execute(List.of("git", GIT_STATUS, GIT_PORCELAIN), worktreePath, GIT_TIMEOUT);
-        if (!status.isSuccess()) {
-            throw new WorkspaceException("Failed to inspect worktree git status: " + status.stdErr());
-        }
+        ProcessResult status = executeChecked(
+            List.of("git", GIT_STATUS, GIT_PORCELAIN),
+            worktreePath,
+            "Failed to inspect worktree git status"
+        );
         if (status.stdOut().isBlank()) {
             return false;
         }
-        ProcessResult add = subprocessExecutor.execute(List.of("git", "add", "-A"), worktreePath, GIT_TIMEOUT);
-        if (!add.isSuccess()) {
-            throw new WorkspaceException("Failed to stage worktree changes: " + add.stdErr());
-        }
-        ProcessResult commit = subprocessExecutor.execute(List.of("git", "commit", "-m", message), worktreePath, GIT_TIMEOUT);
-        if (!commit.isSuccess()) {
-            throw new WorkspaceException("Failed to commit worktree changes: " + commit.stdErr());
-        }
+        executeChecked(List.of("git", "add", "-A"), worktreePath, "Failed to stage worktree changes");
+        executeChecked(List.of("git", "commit", "-m", message), worktreePath, "Failed to commit worktree changes");
         return true;
     }
 
@@ -141,24 +133,17 @@ public class GitWorktreeService {
     }
 
     public void resetToBase(Path worktreePath, String baseCommit, String targetDir) {
-        String safeCandidate = Objects.toString(baseCommit, "").trim();
-        if (safeCandidate.isEmpty() || safeCandidate.startsWith("-")) {
+        String safeCommit = Objects.toString(baseCommit, "").trim();
+        if (safeCommit.isEmpty() || safeCommit.startsWith("-")) {
             throw new SecurityException("Invalid or unsafe base commit ref: " + baseCommit);
         }
-        String safeCommit = safeCandidate;
-        ProcessResult reset = subprocessExecutor.execute(List.of("git", "reset", "--hard", safeCommit), worktreePath, GIT_TIMEOUT);
-        if (!reset.isSuccess()) {
-            throw new WorkspaceException("Failed to reset worktree to " + safeCommit + ": " + reset.stdErr());
-        }
+        executeChecked(List.of("git", "reset", "--hard", safeCommit), worktreePath, "Failed to reset worktree to " + safeCommit);
         String effectiveTarget = TargetDir.of(targetDir).value();
-        ProcessResult clean = subprocessExecutor.execute(
+        executeChecked(
             List.of("git", "clean", "-fd", "-e", "state.json", "-e", "worker.log", "-e", effectiveTarget, "-e", ".cache-agent"),
             worktreePath,
-            GIT_TIMEOUT
+            "Failed to clean worktree untracked files"
         );
-        if (!clean.isSuccess()) {
-            throw new WorkspaceException("Failed to clean worktree untracked files: " + clean.stdErr());
-        }
     }
 
     public void removeWorktree(Path repoRoot, String taskId, boolean deleteBranch, String branchName) {
@@ -182,14 +167,7 @@ public class GitWorktreeService {
 
         if (deleteBranch && !Objects.toString(branchName, "").isBlank()) {
             String safeBranch = BranchName.of(branchName).value();
-            ProcessResult branchDelete = subprocessExecutor.execute(
-                List.of("git", "branch", "-D", safeBranch),
-                canonicalRoot,
-                GIT_TIMEOUT
-            );
-            if (!branchDelete.isSuccess()) {
-                throw new WorkspaceException("Failed to delete branch " + safeBranch + ": " + branchDelete.stdErr());
-            }
+            executeChecked(List.of("git", "branch", "-D", safeBranch), canonicalRoot, "Failed to delete branch " + safeBranch);
         }
     }
 
@@ -239,205 +217,31 @@ public class GitWorktreeService {
     }
 
     public String resolveCurrentCommit(Path worktreePath) {
-        return resolveHeadCommit(worktreePath);
+        return snapshotDiffHelper.resolveHeadCommit(worktreePath);
     }
 
     public String createCandidateSnapshot(Path worktreePath) {
-        String head = resolveHeadCommit(worktreePath);
-        ProcessResult status = subprocessExecutor.execute(
-            List.of("git", GIT_STATUS, GIT_PORCELAIN),
-            worktreePath,
-            GIT_TIMEOUT
-        );
-        if (!status.isSuccess() || status.stdOut().isBlank()) {
-            return head;
-        }
-        Optional<Path> tempIndexOpt = resolveSnapshotIndexPath(worktreePath);
-        if (tempIndexOpt.isEmpty()) {
-            return head;
-        }
-        Path tempIndex = tempIndexOpt.get();
-        try {
-            Map<String, String> indexEnv = Map.of("GIT_INDEX_FILE", tempIndex.toAbsolutePath().toString());
-            ProcessResult readTree = subprocessExecutor.execute(
-                List.of("git", "read-tree", head),
-                worktreePath,
-                GIT_TIMEOUT,
-                indexEnv
-            );
-            if (!readTree.isSuccess()) {
-                return head;
-            }
-            ProcessResult addAll = subprocessExecutor.execute(
-                List.of("git", "add", "-A"),
-                worktreePath,
-                GIT_TIMEOUT,
-                indexEnv
-            );
-            if (!addAll.isSuccess()) {
-                return head;
-            }
-            ProcessResult writeTree = subprocessExecutor.execute(
-                List.of("git", "write-tree"),
-                worktreePath,
-                GIT_TIMEOUT,
-                indexEnv
-            );
-            if (!writeTree.isSuccess() || writeTree.stdOut().isBlank()) {
-                return head;
-            }
-            String treeSha = writeTree.stdOut().trim();
-            Map<String, String> commitEnv = Map.of(
-                "GIT_AUTHOR_NAME", "dev-agent",
-                "GIT_AUTHOR_EMAIL", "dev-agent@local",
-                "GIT_COMMITTER_NAME", "dev-agent",
-                "GIT_COMMITTER_EMAIL", "dev-agent@local"
-            );
-            ProcessResult commitTree = subprocessExecutor.execute(
-                List.of("git", "commit-tree", treeSha, "-p", head, "-m", "dev-agent candidate snapshot"),
-                worktreePath,
-                GIT_TIMEOUT,
-                commitEnv
-            );
-            if (commitTree.isSuccess() && !commitTree.stdOut().isBlank()) {
-                return commitTree.stdOut().trim();
-            }
-            return head;
-        } catch (RuntimeException _) {
-            return head;
-        } finally {
-            try {
-                Files.deleteIfExists(tempIndex);
-            } catch (IOException _) {
-                // Best-effort cleanup of ephemeral index file
-            }
-        }
-    }
-
-    private Optional<Path> resolveSnapshotIndexPath(Path worktreePath) {
-        ProcessResult gitDirResult = subprocessExecutor.execute(
-            List.of("git", GIT_REV_PARSE, "--git-dir"),
-            worktreePath,
-            GIT_TIMEOUT
-        );
-        if (!gitDirResult.isSuccess() || gitDirResult.stdOut().isBlank()) {
-            return Optional.empty();
-        }
-        Path gitDir = Path.of(gitDirResult.stdOut().trim());
-        if (!gitDir.isAbsolute()) {
-            gitDir = worktreePath.resolve(gitDir);
-        }
-        return Optional.of(gitDir.normalize().resolve("dev-agent-snapshot-" + UUID.randomUUID() + ".idx"));
+        return snapshotDiffHelper.createCandidateSnapshot(worktreePath);
     }
 
     public String computeDiffBetween(Path worktreePath, String fromSha, String toSha) {
-        validateCommitRef(fromSha, "fromSha");
-        validateCommitRef(toSha, "toSha");
-        ProcessResult result = subprocessExecutor.execute(
-            List.of("git", "diff", fromSha.trim() + ".." + toSha.trim()),
-            worktreePath,
-            GIT_TIMEOUT
-        );
-        if (!result.isSuccess()) {
-            return "";
-        }
-        return result.stdOut();
+        return snapshotDiffHelper.computeDiffBetween(worktreePath, fromSha, toSha);
     }
 
     public List<String> listChangedFilesBetween(Path worktreePath, String fromSha, String toSha) {
-        validateCommitRef(fromSha, "fromSha");
-        validateCommitRef(toSha, "toSha");
-        ProcessResult result = subprocessExecutor.execute(
-            List.of("git", "diff", "--name-only", fromSha.trim() + ".." + toSha.trim()),
-            worktreePath,
-            GIT_TIMEOUT
-        );
-        if (!result.isSuccess() || result.stdOut().isBlank()) {
-            return List.of();
-        }
-        return result.stdOut().lines()
-            .map(String::trim)
-            .filter(line -> !line.isEmpty())
-            .toList();
-    }
-
-    private static void validateCommitRef(String ref, String label) {
-        String trimmed = ref.trim();
-        if (trimmed.isEmpty() || trimmed.startsWith("-")) {
-            throw new SecurityException("Invalid or unsafe git " + label + " ref: " + ref);
-        }
+        return snapshotDiffHelper.listChangedFilesBetween(worktreePath, fromSha, toSha);
     }
 
     public String computeDiffAgainstBase(Path worktreePath, String baseRef) {
-        String trimmed = baseRef.trim();
-        if (trimmed.isEmpty() || trimmed.startsWith("-")) {
-            throw new SecurityException("Invalid or unsafe git diff base ref: " + baseRef);
-        }
-        ProcessResult result = subprocessExecutor.execute(
-            List.of("git", "diff", trimmed),
-            worktreePath,
-            GIT_TIMEOUT
-        );
-        StringBuilder diff = new StringBuilder();
-        if (result.isSuccess() && !result.stdOut().isBlank()) {
-            diff.append(result.stdOut());
-        }
-        appendUntrackedDiffs(worktreePath, diff);
-        return diff.toString();
+        return snapshotDiffHelper.computeDiffAgainstBase(worktreePath, baseRef);
     }
 
-    private void appendUntrackedDiffs(Path worktreePath, StringBuilder diff) {
-        ProcessResult untracked = subprocessExecutor.execute(
-            List.of("git", "ls-files", "--others", "--exclude-standard"),
-            worktreePath,
-            GIT_TIMEOUT
-        );
-        if (!untracked.isSuccess() || untracked.stdOut().isBlank()) {
-            return;
+    private ProcessResult executeChecked(List<String> command, Path workingDir, String errorPrefix) {
+        ProcessResult result = subprocessExecutor.execute(command, workingDir, GIT_TIMEOUT);
+        if (!result.isSuccess()) {
+            throw new WorkspaceException(errorPrefix + ": " + result.stdErr());
         }
-        List<String> files = untracked.stdOut().lines()
-            .map(String::trim)
-            .filter(line -> !line.isEmpty())
-            .filter(GitWorktreeService::isDiffableUntrackedPath)
-            .limit(20)
-            .toList();
-        for (String relative : files) {
-            Path resolved = worktreePath.resolve(relative).normalize();
-            if (!resolved.startsWith(worktreePath.normalize()) || Files.isSymbolicLink(resolved)) {
-                continue;
-            }
-            ProcessResult noIndex = subprocessExecutor.execute(
-                List.of("git", "diff", "--no-index", "--", "/dev/null", relative),
-                worktreePath,
-                GIT_TIMEOUT
-            );
-            if (!noIndex.stdOut().isBlank()) {
-                if (!diff.isEmpty() && diff.charAt(diff.length() - 1) != '\n') {
-                    diff.append('\n');
-                }
-                diff.append(noIndex.stdOut());
-            }
-        }
-    }
-
-    private static boolean isDiffableUntrackedPath(String relative) {
-        if (relative.startsWith("-") || relative.contains("..")) {
-            return false;
-        }
-        return !relative.equals("state.json")
-            && !relative.equals("worker.log")
-            && !relative.startsWith(".cache-agent/")
-            && !relative.equals(".cache-agent")
-            && !relative.startsWith("target-agent/")
-            && !relative.equals("target-agent");
-    }
-
-    private String resolveHeadCommit(Path repoRoot) {
-        ProcessResult result = subprocessExecutor.execute(List.of("git", GIT_REV_PARSE, "HEAD"), repoRoot, GIT_TIMEOUT);
-        if (!result.isSuccess() || result.stdOut().isBlank()) {
-            throw new WorkspaceException("Failed to resolve HEAD commit in " + repoRoot + ": " + result.stdErr());
-        }
-        return result.stdOut().trim();
+        return result;
     }
 
     private void createOrAttachWorktree(Path repoRoot, Path worktreeDir, String branchName, String baseCommit) {
@@ -462,10 +266,7 @@ public class GitWorktreeService {
             cmd = List.of("git", SUBCOMMAND_WORKTREE, "add", "-b", branchName, worktreeDir.toString(), baseCommit);
         }
 
-        ProcessResult addResult = subprocessExecutor.execute(cmd, repoRoot, GIT_TIMEOUT);
-        if (!addResult.isSuccess()) {
-            throw new WorkspaceException("Failed to allocate git worktree at " + worktreeDir + ": " + addResult.stdErr());
-        }
+        executeChecked(cmd, repoRoot, "Failed to allocate git worktree at " + worktreeDir);
     }
 
     private Optional<String> hydrateUncommittedChanges(Path repoRoot, Path worktreeDir) {
@@ -478,10 +279,11 @@ public class GitWorktreeService {
             return Optional.empty();
         }
         String stashSha = stashCreate.stdOut().trim();
-        ProcessResult apply = subprocessExecutor.execute(List.of("git", "stash", "apply", stashSha), worktreeDir, GIT_TIMEOUT);
-        if (!apply.isSuccess()) {
-            throw new WorkspaceException("Failed to hydrate uncommitted changes into worktree: " + apply.stdErr());
-        }
+        executeChecked(
+            List.of("git", "stash", "apply", stashSha),
+            worktreeDir,
+            "Failed to hydrate uncommitted changes into worktree"
+        );
         return Optional.of(stashSha);
     }
 

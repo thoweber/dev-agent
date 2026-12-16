@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.remote;
 
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
+import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.testutil.JacksonTestFixture;
@@ -32,16 +33,15 @@ class RemotePhaseTrackerTest {
         TaskPersistenceService persistenceService = mock(TaskPersistenceService.class);
         RemotePhaseTracker tracker = new RemotePhaseTracker(socketService, persistenceService, new SecretRedactionFilter());
         WorktreeState state = WorktreeStateMother.builder("TASK-9")
-            .branch("feature/TASK-9-demo")
-            .worktreePath(tempDir.toString())
+            .branch(BranchName.of("feature/TASK-9-demo"))
+            .worktreePath(tempDir)
             .build();
 
         tracker.emitPhase(tempDir, state, "CI_POLLING", "Polling token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234");
 
         verify(socketService).writeHeartbeat(eq(tempDir), argThat(updated ->
             updated.status() == TaskStatus.CI_POLLING
-                && "CI_POLLING".equals(updated.phase())
-                && !updated.lastMessage().contains("ghp_1234567890")
+                && !updated.lastMessage().value().contains("ghp_1234567890")
         ));
         verify(persistenceService).recordStateChange(
             argThat(evt -> "CI_POLLING".equals(evt.phaseName()) && !evt.stepSummary().contains("ghp_1234567890")),

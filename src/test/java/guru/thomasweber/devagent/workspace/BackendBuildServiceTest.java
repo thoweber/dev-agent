@@ -132,7 +132,7 @@ class BackendBuildServiceTest {
         when(buildSystem.sanitizeOutput(0, "OK", "")).thenReturn(expectedLog);
 
         BackendBuildService service = new BackendBuildService(contextResolver, subprocessExecutor);
-        SanitizedLog actualLog = service.compile(customRoot, "", "custom-target");
+        SanitizedLog actualLog = service.compile(customRoot, "", TargetDir.of("custom-target"));
 
         assertThat(actualLog).isEqualTo(expectedLog);
     }
@@ -156,7 +156,7 @@ class BackendBuildServiceTest {
         when(buildSystem.sanitizeOutput(0, "OK", "")).thenReturn(expectedLog);
 
         BackendBuildService service = new BackendBuildService(contextResolver, subprocessExecutor);
-        SanitizedLog actualLog = service.test(customRoot, "app", "*Test", "custom-target");
+        SanitizedLog actualLog = service.test(customRoot, "app", "*Test", TargetDir.of("custom-target"));
 
         assertThat(actualLog).isEqualTo(expectedLog);
     }
@@ -177,11 +177,11 @@ class BackendBuildServiceTest {
 
         BackendBuildService service = new BackendBuildService(contextResolver, subprocessExecutor);
 
-        service.compile(repoRoot, "mod", "");
-        service.compile(repoRoot, "mod", "   ");
+        service.compile(repoRoot, "mod", TargetDir.DEFAULT);
+        service.compile(repoRoot, "mod", TargetDir.of("   "));
 
-        service.test(repoRoot, "mod", "*Test", "");
-        service.test(repoRoot, "mod", "*Test", "   ");
+        service.test(repoRoot, "mod", "*Test", TargetDir.DEFAULT);
+        service.test(repoRoot, "mod", "*Test", TargetDir.of("   "));
 
         verify(buildSystem, atLeast(2)).buildCompileCommand(repoRoot, "mod", "target-agent");
         verify(buildSystem, atLeast(2)).buildTestCommand(repoRoot, "mod", "*Test", "target-agent");
@@ -373,8 +373,8 @@ class BackendBuildServiceTest {
         BackendBuildService service = new BackendBuildService(
             resolver, subprocessExecutor, new DevAgentConfigLoader(), new GitExcludeManager()
         );
-        service.compile(repoRoot, "", "target-agent");
-        service.test(repoRoot, "", "*Test", "target-agent");
+        service.compile(repoRoot, "", TargetDir.DEFAULT);
+        service.test(repoRoot, "", "*Test", TargetDir.DEFAULT);
 
         verify(buildSystem).buildCompileCommand(repoRoot, "", "target-agent", epSpec);
         verify(subprocessExecutor).execute(
@@ -421,13 +421,13 @@ class BackendBuildServiceTest {
             resolver, subprocessExecutor, new DevAgentConfigLoader(), new GitExcludeManager()
         );
         assertThat(service.extractChangedDependencies(repoRoot, "+diff")).isEqualTo(expectedDeps);
-        service.compile(repoRoot, "", "target-agent");
-        service.test(repoRoot, "", "*Test", "target-agent");
+        service.compile(repoRoot, "", TargetDir.DEFAULT);
+        service.test(repoRoot, "", "*Test", TargetDir.DEFAULT);
 
         // Disabled dev-services with empty convention flags + unregistered build system fallbacks
         Files.writeString(repoRoot.resolve(".agents/dev-agent.yaml"), "");
         when(convention.getTestExecutionFlags()).thenReturn(List.of());
-        service.test(repoRoot, "", "*Test", "target-agent");
+        service.test(repoRoot, "", "*Test", TargetDir.DEFAULT);
 
         when(resolver.hasRegisteredBackendBuildSystems()).thenReturn(false);
         assertThat(service.extractChangedDependencies(repoRoot, "+diff")).isEmpty();

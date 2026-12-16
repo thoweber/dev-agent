@@ -3,6 +3,9 @@ package guru.thomasweber.devagent.cli;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.ChatMessage;
+import guru.thomasweber.devagent.model.Pid;
+import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorkerProcess;
@@ -101,39 +104,38 @@ public class WorkerCommand extends BaseAgentCommand implements Callable<Integer>
             return 1;
         }
         Path executionRoot = worktreeDir;
-        String projectId = projectResolver.resolveForPath(repoRoot).idString();
+        ProjectId projectId = projectResolver.resolveForPath(repoRoot);
+        TaskId safeTaskId = TaskId.of(taskId);
         WorkerProcess currentProcess = WorkerProcess.current();
         Instant now = Instant.now();
         DevAgentConfig config = configLoader.loadForWorkspace(repoRoot);
 
-        Optional<WorktreeState> existingOpt = socketService.readState(repoRoot, taskId);
+        Optional<WorktreeState> existingOpt = socketService.readState(repoRoot, safeTaskId);
         WorktreeState baseState = existingOpt.orElseGet(() -> WorktreeState.builder()
-            .taskId(taskId)
+            .taskId(safeTaskId)
             .projectId(projectId)
             .status(TaskStatus.PLANNING)
-            .phase(TaskStatus.PLANNING.name())
-            .pid(currentProcess.pid())
+            .pid(Pid.of(currentProcess.pid()))
             .pidStartedAt(currentProcess.startedAt().orElse(Instant.EPOCH))
-            .branch(BranchName.forTask(TaskId.of(taskId)).value())
-            .worktreePath(executionRoot.toString())
+            .branch(BranchName.forTask(safeTaskId))
+            .worktreePath(executionRoot)
             .startedAt(now)
             .updatedAt(now)
-            .lastMessage("Worker started")
+            .lastMessage(ChatMessage.of("Worker started"))
             .build());
 
         WorktreeState runningState = baseState.toBuilder()
             .status(TaskStatus.PLANNING)
-            .phase(TaskStatus.PLANNING.name())
-            .pid(currentProcess.pid())
+            .pid(Pid.of(currentProcess.pid()))
             .pidStartedAt(currentProcess.startedAt().orElse(Instant.EPOCH))
-            .worktreePath(executionRoot.toString())
+            .worktreePath(executionRoot)
             .updatedAt(Instant.now())
-            .lastMessage("Worker running in isolated worktree")
+            .lastMessage(ChatMessage.of("Worker running in isolated worktree"))
             .build();
         socketService.writeHeartbeat(repoRoot, runningState);
         out.println("[dev-agent] Worker started for task " + taskId + " (PID " + currentProcess.pid() + ")");
 
-        String baseCommit = lifecycleCoordinator.resolveBaseCommit(projectId, taskId, executionRoot).orElse("");
+        String baseCommit = lifecycleCoordinator.resolveBaseCommit(projectId.idString(), taskId, executionRoot).orElse("");
         WorktreeState terminalState = lifecycleCoordinator.execute(
             WorktreeTaskExecutor.ExecutionRequest.builder()
                 .repoRoot(repoRoot)

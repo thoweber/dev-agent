@@ -17,6 +17,7 @@ import guru.thomasweber.devagent.model.ReviewTriageDecision;
 import guru.thomasweber.devagent.model.TokenDeltaEvent;
 import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
+import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.testutil.PullRequestRefMother;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
@@ -134,8 +135,8 @@ class RemoteDeliveryPipelineIT {
         mockAiSuccess();
         DevAgentConfig config = buildTestDeliveryConfig();
         WorktreeState initialState = WorktreeStateMother.builder("TASK-IT-501")
-            .branch(fixture.allocation().branch())
-            .worktreePath(fixture.allocation().worktreePath().toString())
+            .branch(BranchName.of(fixture.allocation().branch()))
+            .worktreePath(fixture.allocation().worktreePath())
             .build();
 
         RemoteDeliveryOutcome outcome = WorktreeExecutionContext.runInWorktree(
@@ -182,8 +183,8 @@ class RemoteDeliveryPipelineIT {
         mockAiSuccess();
         DevAgentConfig config = buildTestDeliveryConfig();
         WorktreeState initialState = WorktreeStateMother.builder("TASK-IT-502")
-            .branch(fixture.allocation().branch())
-            .worktreePath(fixture.allocation().worktreePath().toString())
+            .branch(BranchName.of(fixture.allocation().branch()))
+            .worktreePath(fixture.allocation().worktreePath())
             .build();
 
         RemoteDeliveryOutcome outcome = WorktreeExecutionContext.runInWorktree(

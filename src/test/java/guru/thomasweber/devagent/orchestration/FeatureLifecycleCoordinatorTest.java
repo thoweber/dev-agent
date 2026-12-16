@@ -6,7 +6,10 @@ import guru.thomasweber.devagent.cognitive.RetrospectiveDistillationService;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.CognitiveContext;
+import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.CognitiveExecutionResult;
+import guru.thomasweber.devagent.model.ProjectId;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
@@ -85,7 +88,7 @@ class FeatureLifecycleCoordinatorTest {
         FeatureLifecycleCoordinator coordinator = new FeatureLifecycleCoordinator(
             executor, null, orchestrator, null, new DevAgentConfigLoader()
         );
-        WorktreeState initial = WorktreeStateMother.builder("TASK-REM-1").branch("feature/TASK-REM-1").build();
+        WorktreeState initial = WorktreeStateMother.builder("TASK-REM-1").branch(BranchName.of("feature/TASK-REM-1")).build();
         StringWriter out = new StringWriter();
 
         WorktreeState result = coordinator.execute(
@@ -102,9 +105,9 @@ class FeatureLifecycleCoordinatorTest {
         );
 
         assertThat(result.status()).isEqualTo(TaskStatus.COMPLETED);
-        assertThat(result.lastMessage()).contains("PR #99");
+        assertThat(result.lastMessage().value()).contains("PR #99");
         assertThat(out.toString()).contains("PR #99 ready for review");
-        verify(worktreeService).removeWorktree(tempDir, "TASK-REM-1", false, "feature/TASK-REM-1");
+        verify(worktreeService).removeWorktree(tempDir, TaskId.of("TASK-REM-1"), false, "feature/TASK-REM-1");
     }
 
     @Test
@@ -139,7 +142,7 @@ class FeatureLifecycleCoordinatorTest {
             WorktreeTaskExecutor.ExecutionRequest.builder()
                 .repoRoot(tempDir)
                 .executionRoot(worktreeDir)
-                .initialState(WorktreeStateMother.builder("TASK-REM-2").branch("feature/TASK-REM-2").build())
+                .initialState(WorktreeStateMother.builder("TASK-REM-2").branch(BranchName.of("feature/TASK-REM-2")).build())
                 .instruction("Fail remote")
                 .targetDir(TargetDir.DEFAULT)
                 .autoPruneOnComplete(true)
@@ -148,7 +151,7 @@ class FeatureLifecycleCoordinatorTest {
         );
 
         assertThat(result.status()).isEqualTo(TaskStatus.FAILED);
-        assertThat(result.lastMessage()).isEqualTo("Remote CI failed");
+        assertThat(result.lastMessage().value()).isEqualTo("Remote CI failed");
         verify(worktreeService, never()).removeWorktree(any(), anyString(), eq(false), anyString());
     }
 
@@ -246,7 +249,7 @@ class FeatureLifecycleCoordinatorTest {
             WorktreeTaskExecutor.ExecutionRequest.builder()
                 .repoRoot(tempDir)
                 .executionRoot(worktreeDir)
-                .initialState(WorktreeStateMother.builder("TASK-COG-1").projectId("proj-cog").build())
+                .initialState(WorktreeStateMother.builder("TASK-COG-1").projectId(ProjectId.fromCoordinate("proj-cog")).build())
                 .instruction("Add endpoint")
                 .autoApprove(true)
                 .offline(false)
@@ -301,7 +304,7 @@ class FeatureLifecycleCoordinatorTest {
             WorktreeTaskExecutor.ExecutionRequest.builder()
                 .repoRoot(tempDir)
                 .executionRoot(worktreeDir)
-                .initialState(WorktreeStateMother.builder("TASK-COG-FAIL").projectId("proj-cog").build())
+                .initialState(WorktreeStateMother.builder("TASK-COG-FAIL").projectId(ProjectId.fromCoordinate("proj-cog")).build())
                 .instruction("Fail cognitive")
                 .autoApprove(true)
                 .offline(false)
@@ -309,7 +312,7 @@ class FeatureLifecycleCoordinatorTest {
         );
 
         assertThat(failed.status()).isEqualTo(TaskStatus.FAILED);
-        assertThat(failed.lastMessage()).isEqualTo("Gatekeeper rejected");
+        assertThat(failed.lastMessage().value()).isEqualTo("Gatekeeper rejected");
         verify(orchestrator, never()).deliver(any());
         verify(retrospectiveCoordinator, never()).recordAndDistill(any());
     }
@@ -364,7 +367,7 @@ class FeatureLifecycleCoordinatorTest {
             WorktreeTaskExecutor.ExecutionRequest.builder()
                 .repoRoot(tempDir)
                 .executionRoot(worktreeDir)
-                .initialState(WorktreeStateMother.builder("TASK-COG-OFF").projectId("proj-cog").build())
+                .initialState(WorktreeStateMother.builder("TASK-COG-OFF").projectId(ProjectId.fromCoordinate("proj-cog")).build())
                 .allocation(alloc)
                 .instruction("Offline commit and catch retro")
                 .autoApprove(true)
@@ -411,7 +414,7 @@ class FeatureLifecycleCoordinatorTest {
         BackendBuildService buildService = mock(BackendBuildService.class);
         RemoteDeliveryOrchestrator orchestrator = mock(RemoteDeliveryOrchestrator.class);
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, "", TargetDir.DEFAULT_VALUE))
+        when(buildService.compile(worktreeDir, "", TargetDir.DEFAULT))
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(2).build());
 
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
@@ -473,7 +476,7 @@ class FeatureLifecycleCoordinatorTest {
         WorktreeTaskExecutor.ExecutionRequest req = WorktreeTaskExecutor.ExecutionRequest.builder()
             .repoRoot(tempDir)
             .executionRoot(worktreeDir)
-            .initialState(WorktreeStateMother.builder("TASK-SKIP-DEL").projectId("proj-skip").build())
+            .initialState(WorktreeStateMother.builder("TASK-SKIP-DEL").projectId(ProjectId.fromCoordinate("proj-skip")).build())
             .instruction("Handle optional metadata")
             .autoApprove(true)
             .offline(false)

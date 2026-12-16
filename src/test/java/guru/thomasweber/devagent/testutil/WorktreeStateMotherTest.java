@@ -1,5 +1,6 @@
 package guru.thomasweber.devagent.testutil;
 
+import guru.thomasweber.devagent.model.Pid;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeState;
 import org.junit.jupiter.api.DisplayName;
@@ -18,11 +19,11 @@ class WorktreeStateMotherTest {
         WorktreeState completed = WorktreeStateMother.completed("TASK-4");
 
         assertThat(active.status()).isEqualTo(TaskStatus.VERIFYING);
-        assertThat(active.pid()).isEqualTo(1234L);
+        assertThat(active.pid()).isEqualTo(Pid.of(1234L));
         assertThat(queued.status()).isEqualTo(TaskStatus.QUEUED);
-        assertThat(queued.pid()).isZero();
+        assertThat(queued.pid()).isEqualTo(Pid.NONE);
         assertThat(crashed.status()).isEqualTo(TaskStatus.GREEN_PATCH);
-        assertThat(crashed.pid()).isEqualTo(WorktreeStateMother.DEAD_PID);
+        assertThat(crashed.pid()).isEqualTo(Pid.of(WorktreeStateMother.DEAD_PID));
         assertThat(completed.status()).isEqualTo(TaskStatus.COMPLETED);
     }
 }

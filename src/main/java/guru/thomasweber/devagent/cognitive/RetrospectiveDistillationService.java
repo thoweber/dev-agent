@@ -17,10 +17,8 @@ import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.regex.Pattern;
 
 /**
  * Executes the unified pre-push + post-push retrospective learning pipeline (ADR-017):
@@ -31,10 +29,7 @@ import java.util.regex.Pattern;
 @RegisterForReflection
 public class RetrospectiveDistillationService {
 
-    private static final String DEFAULT_ROOT_CAUSE = "OTHER";
     private static final String DEFAULT_MODEL_NAME = "architect-gate";
-    private static final Pattern NON_SLUG_CHARS = Pattern.compile("[^a-z0-9]+");
-    private static final int MAX_SLUG_LENGTH = 64;
 
     private final ArchitectGatekeeper architectGatekeeper;
     private final GitWorktreeService gitWorktreeService;
@@ -109,32 +104,22 @@ public class RetrospectiveDistillationService {
     public DistillationOutcome distill(DistillationRequest request) {
         DevAgentConfigLoader.validateWorkspaceLearningPolicy(request.config());
         Instant now = Instant.now();
-        String firstSha = request.firstCandidateSha();
-        if (firstSha.isBlank()) {
-            firstSha = "HEAD";
-        }
-        String initialPrSha = request.initialPrSha();
-        if (initialPrSha.isBlank()) {
-            initialPrSha = firstSha;
-        }
-        String finalSha = request.finalCommitSha();
-        if (finalSha.isBlank()) {
-            finalSha = initialPrSha;
-        }
-        boolean cleanRunSkipEnabled = request.config().cleanRunFastSkip();
-        boolean learningEnabled = request.config().enabled();
+        String firstSha = defaultIfBlank(request.firstCandidateSha(), "HEAD");
+        String initialPrSha = defaultIfBlank(request.initialPrSha(), firstSha);
+        String finalSha = defaultIfBlank(request.finalCommitSha(), initialPrSha);
 
         boolean zeroTurns = request.internalReviewTurns() == 0 && request.remoteRemediationTurns() == 0;
-        if (!learningEnabled || (cleanRunSkipEnabled && (zeroTurns || firstSha.equals(finalSha)))) {
+        if (!request.config().enabled()
+            || (request.config().cleanRunFastSkip() && (zeroTurns || firstSha.equals(finalSha)))) {
             return buildSkippedOutcome(request, firstSha, initialPrSha, finalSha, now);
         }
 
         Path diffRoot = request.worktreePath();
         String diff = gitWorktreeService.computeDiffBetween(diffRoot, firstSha, finalSha);
         List<String> changedFiles = gitWorktreeService.listChangedFilesBetween(diffRoot, firstSha, finalSha);
-        String dossier = buildDossier(request, changedFiles);
-        String learnedDirRel = resolveLearnedRulesDir(request.config());
-        String lessonsDirRel = resolveLessonsDir(request.config());
+        String dossier = RetrospectiveMarkdownRenderer.buildDossier(request, changedFiles);
+        String learnedDirRel = DevAgentConfigLoader.normalizeLearnedRulesDir(request.config().learnedRulesDir());
+        String lessonsDirRel = DevAgentConfigLoader.normalizeLessonsDir(request.config().lessonsDir());
         String existingLearnedRules = artifactStore.readExistingLearnedRules(request.repoRoot(), learnedDirRel);
 
         LlmTelemetryRecorder.startCapture();
@@ -143,26 +128,58 @@ public class RetrospectiveDistillationService {
         try {
             verdict = Objects.requireNonNullElseGet(
                 architectGatekeeper.conductPostMortem(diff, dossier, existingLearnedRules),
-                () -> PostMortemVerdict.builder()
-                    .generalizable(false)
-                    .rootCauseCategory("UNKNOWN")
-                    .ruleOutcome(RuleOutcome.NO_RULE)
-                    .lessonTitle("Retrospective for " + request.taskId())
-                    .lessonMarkdown(dossier)
-                    .build()
+                () -> fallbackVerdict(request.taskId(), dossier)
             );
             telemetryOpt = LlmTelemetryRecorder.consumeCapture();
         } finally {
             LlmTelemetryRecorder.clear();
         }
 
-        Optional<String> lessonRelPath = writeLessonMarkdown(
-            request.repoRoot(), lessonsDirRel, request.taskId(), verdict, dossier
+        String safeTaskId = TaskId.of(request.taskId()).value();
+        String lessonMd = RetrospectiveMarkdownRenderer.renderLessonMarkdown(safeTaskId, verdict, dossier);
+        Optional<String> lessonRelPath = artifactStore.writeLessonMarkdown(
+            request.repoRoot(), lessonsDirRel, safeTaskId, lessonMd
         );
         String sanitizedSlug = persistProposedRuleIfApplicable(request, verdict, learnedDirRel);
-        RuleOutcome effectiveOutcome = resolveEffectiveRuleOutcome(verdict);
 
-        LessonRetrospective retro = LessonRetrospective.builder()
+        LessonRetrospective retro = buildRetrospective(
+            request, firstSha, initialPrSha, finalSha, verdict, changedFiles, sanitizedSlug, lessonRelPath.orElse(""), now
+        );
+        LlmTelemetryRecorder.TokenTelemetry telemetry = telemetryOpt.orElse(
+            new LlmTelemetryRecorder.TokenTelemetry(DEFAULT_MODEL_NAME, 0, 0)
+        );
+        return buildCompletedOutcome(retro, telemetry);
+    }
+
+    private static String defaultIfBlank(String candidate, String fallback) {
+        if (candidate.isBlank()) {
+            return fallback;
+        }
+        return candidate;
+    }
+
+    private static PostMortemVerdict fallbackVerdict(String taskId, String dossier) {
+        return PostMortemVerdict.builder()
+            .generalizable(false)
+            .rootCauseCategory("UNKNOWN")
+            .ruleOutcome(RuleOutcome.NO_RULE)
+            .lessonTitle("Retrospective for " + taskId)
+            .lessonMarkdown(dossier)
+            .build();
+    }
+
+    private static LessonRetrospective buildRetrospective(
+        DistillationRequest request,
+        String firstSha,
+        String initialPrSha,
+        String finalSha,
+        PostMortemVerdict verdict,
+        List<String> changedFiles,
+        String sanitizedSlug,
+        String lessonRelPath,
+        Instant now
+    ) {
+        return LessonRetrospective.builder()
             .projectId(request.projectId())
             .taskRunId(request.taskRunId())
             .taskId(request.taskId())
@@ -176,17 +193,12 @@ public class RetrospectiveDistillationService {
             .rootCauseCategory(verdict.rootCauseCategory())
             .triggerSource(String.join(",", request.triggerSources()))
             .affectedPaths(String.join(",", changedFiles))
-            .ruleOutcome(effectiveOutcome)
+            .ruleOutcome(resolveEffectiveRuleOutcome(verdict))
             .targetRuleSlug(sanitizedSlug)
-            .lessonMarkdownPath(lessonRelPath.orElse(""))
+            .lessonMarkdownPath(lessonRelPath)
             .bm25RetrievalCount(0)
             .createdAt(now)
             .build();
-
-        LlmTelemetryRecorder.TokenTelemetry telemetry = telemetryOpt.orElse(
-            new LlmTelemetryRecorder.TokenTelemetry(DEFAULT_MODEL_NAME, 0, 0)
-        );
-        return buildCompletedOutcome(retro, telemetry);
     }
 
     private static DistillationOutcome buildSkippedOutcome(
@@ -229,8 +241,9 @@ public class RetrospectiveDistillationService {
             || (outcome != RuleOutcome.PROPOSED_NEW && outcome != RuleOutcome.AMENDED_EXISTING)) {
             return "";
         }
-        String sanitizedSlug = normalizeSlug(verdict.targetRuleSlug(), request.taskId());
-        writeProposedLearnedRule(request.repoRoot(), learnedDirRel, sanitizedSlug, request, verdict);
+        String sanitizedSlug = RetrospectiveMarkdownRenderer.normalizeSlug(verdict.targetRuleSlug(), request.taskId());
+        String markdown = RetrospectiveMarkdownRenderer.renderProposedLearnedRule(sanitizedSlug, request, verdict);
+        artifactStore.writeProposedLearnedRule(request.repoRoot(), learnedDirRel, sanitizedSlug, markdown);
         return sanitizedSlug;
     }
 
@@ -247,11 +260,7 @@ public class RetrospectiveDistillationService {
         LessonRetrospective retro,
         LlmTelemetryRecorder.TokenTelemetry telemetry
     ) {
-        String capturedModel = DEFAULT_MODEL_NAME;
-        if (!telemetry.modelName().isBlank()) {
-            capturedModel = telemetry.modelName();
-        }
-
+        String capturedModel = defaultIfBlank(telemetry.modelName(), DEFAULT_MODEL_NAME);
         return DistillationOutcome.builder()
             .llmInvoked(true)
             .retrospective(retro)
@@ -262,183 +271,11 @@ public class RetrospectiveDistillationService {
             .build();
     }
 
-    private Optional<String> writeLessonMarkdown(
-        Path repoRoot,
-        String lessonsDirRel,
-        String taskId,
-        PostMortemVerdict verdict,
-        String dossier
-    ) {
-        String safeTaskId = TaskId.of(taskId).value();
-        String rawTitle = verdict.lessonTitle();
-        if (rawTitle.isBlank()) {
-            rawTitle = "Retrospective " + safeTaskId;
-        }
-        String title = sanitizeSingleLineHeading(rawTitle);
-        String body = verdict.lessonMarkdown();
-        if (body.isBlank()) {
-            body = dossier;
-        }
-        String rootCause = verdict.rootCauseCategory();
-        if (rootCause.isBlank()) {
-            rootCause = DEFAULT_ROOT_CAUSE;
-        }
-        String markdown = """
-            ---
-            task_id: "%s"
-            root_cause_category: "%s"
-            rule_outcome: "%s"
-            generalizable: %s
-            ---
-
-            # %s
-
-            %s
-            """.formatted(
-            sanitizeYamlScalar(safeTaskId),
-            sanitizeYamlScalar(rootCause),
-            sanitizeYamlScalar(verdict.ruleOutcome().name()),
-            verdict.generalizable(),
-            title,
-            body
-        );
-        return artifactStore.writeLessonMarkdown(repoRoot, lessonsDirRel, safeTaskId, markdown);
-    }
-
-    private void writeProposedLearnedRule(
-        Path repoRoot,
-        String learnedDirRel,
-        String slug,
-        DistillationRequest request,
-        PostMortemVerdict verdict
-    ) {
-        String rawTitle = verdict.ruleTitle();
-        if (rawTitle.isBlank()) {
-            rawTitle = slug;
-        }
-        String headingTitle = sanitizeSingleLineHeading(rawTitle);
-        String summary = verdict.ruleSummary();
-        if (summary.isBlank()) {
-            summary = headingTitle;
-        }
-        String body = verdict.ruleBody();
-        if (body.isBlank()) {
-            body = verdict.lessonMarkdown();
-        }
-        String rootCause = verdict.rootCauseCategory();
-        if (rootCause.isBlank()) {
-            rootCause = DEFAULT_ROOT_CAUSE;
-        }
-        String markdown = """
-            ---
-            status: proposed
-            id: "LEARNED-%s"
-            title: "%s"
-            source_task: "%s"
-            root_cause_category: "%s"
-            trigger_source: "%s"
-            ---
-
-            # %s
-
-            ## Summary
-            %s
-
-            ## Rule
-            %s
-            """.formatted(
-            sanitizeYamlScalar(slug),
-            sanitizeYamlScalar(rawTitle),
-            sanitizeYamlScalar(TaskId.of(request.taskId()).value()),
-            sanitizeYamlScalar(rootCause),
-            sanitizeYamlScalar(String.join(",", request.triggerSources())),
-            headingTitle,
-            summary,
-            body
-        );
-        artifactStore.writeProposedLearnedRule(repoRoot, learnedDirRel, slug, markdown);
-    }
-
-    private static String buildDossier(DistillationRequest request, List<String> changedFiles) {
-        String notesBlock = "- None recorded";
-        if (!request.remediationNotes().isEmpty()) {
-            notesBlock = "- " + String.join("\n- ", request.remediationNotes());
-        }
-        return """
-            Task ID: %s
-            Internal review turns: %d
-            Remote remediation turns: %d
-            Trigger sources: %s
-            Affected paths: %s
-            Remediation notes:
-            %s
-            """.formatted(
-            request.taskId(),
-            request.internalReviewTurns(),
-            request.remoteRemediationTurns(),
-            String.join(", ", request.triggerSources()),
-            String.join(", ", changedFiles),
-            notesBlock
-        );
-    }
-
     static String normalizeSlug(String rawSlug, String taskId) {
-        String candidate = "lesson-" + taskId;
-        if (!rawSlug.isBlank()) {
-            candidate = rawSlug;
-        }
-        String stripped = candidate.trim().toLowerCase(Locale.ROOT);
-        String slug = NON_SLUG_CHARS.matcher(stripped).replaceAll("-");
-        while (slug.startsWith("-")) {
-            slug = slug.substring(1);
-        }
-        while (slug.endsWith("-")) {
-            slug = slug.substring(0, slug.length() - 1);
-        }
-        if (slug.isEmpty()) {
-            slug = "lesson-" + TaskId.of(taskId).value().toLowerCase(Locale.ROOT);
-        }
-        if (slug.length() > MAX_SLUG_LENGTH) {
-            slug = slug.substring(0, MAX_SLUG_LENGTH);
-        }
-        return slug;
-    }
-
-    private static String resolveLessonsDir(DevAgentConfig.LearningConfig config) {
-        return DevAgentConfigLoader.normalizeLessonsDir(config.lessonsDir());
-    }
-
-    private static String resolveLearnedRulesDir(DevAgentConfig.LearningConfig config) {
-        return DevAgentConfigLoader.normalizeLearnedRulesDir(config.learnedRulesDir());
+        return RetrospectiveMarkdownRenderer.normalizeSlug(rawSlug, taskId);
     }
 
     static String sanitizeYamlScalar(String raw) {
-        StringBuilder sb = new StringBuilder(raw.length());
-        for (int i = 0; i < raw.length(); i++) {
-            char ch = raw.charAt(i);
-            if (ch == '\r' || ch == '\n' || ch == '\t' || ch < 0x20 || ch == 0x7F) {
-                sb.append(' ');
-            } else if (ch == '\\') {
-                sb.append("\\\\");
-            } else if (ch == '"') {
-                sb.append("\\\"");
-            } else {
-                sb.append(ch);
-            }
-        }
-        return sb.toString().replace("---", "-").trim();
-    }
-
-    private static String sanitizeSingleLineHeading(String raw) {
-        StringBuilder sb = new StringBuilder(raw.length());
-        for (int i = 0; i < raw.length(); i++) {
-            char ch = raw.charAt(i);
-            if (ch == '\r' || ch == '\n' || ch == '\t' || ch < 0x20 || ch == 0x7F) {
-                sb.append(' ');
-            } else {
-                sb.append(ch);
-            }
-        }
-        return sb.toString().replace("---", "-").trim();
+        return RetrospectiveMarkdownRenderer.sanitizeYamlScalar(raw);
     }
 }

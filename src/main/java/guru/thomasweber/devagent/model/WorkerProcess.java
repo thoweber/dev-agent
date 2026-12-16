@@ -58,8 +58,8 @@ public final class WorkerProcess {
 
     public static Optional<WorkerProcess> fromState(WorktreeState state) {
         Objects.requireNonNull(state, "state must not be null");
-        long statePid = state.pid();
-        if (statePid <= 0) {
+        long statePid = state.pid().value();
+        if (!state.pid().isPresent()) {
             return Optional.empty();
         }
         Instant stateStartedAt = state.pidStartedAt();

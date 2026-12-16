@@ -39,7 +39,7 @@ public class WorktreeVerificationService {
         this.uiEvents = uiEvents;
     }
 
-    public Optional<String> verifyCompileAndTest(TaskId taskId, Path worktreePath, String targetDir) {
+    public Optional<String> verifyCompileAndTest(TaskId taskId, Path worktreePath, TargetDir targetDir) {
         if (!buildService.hasApplicableBuildSystem(worktreePath)) {
             return Optional.empty();
         }

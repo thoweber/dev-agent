@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.workspace;
 
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.ChatMessage;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeState;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -155,9 +156,8 @@ public class LocalWorkerLimiter {
         private void awaitQueuedPermit(Path repoRoot, WorktreeState candidateState) {
             WorktreeState queuedState = candidateState.toBuilder()
                 .status(TaskStatus.QUEUED)
-                .phase(TaskStatus.QUEUED.name())
                 .updatedAt(Instant.now())
-                .lastMessage("Waiting for available worker permit in current invocation")
+                .lastMessage(ChatMessage.of("Waiting for available worker permit in current invocation"))
                 .build();
             socketService.writeHeartbeat(repoRoot, queuedState);
             awaitQueuedPermit();

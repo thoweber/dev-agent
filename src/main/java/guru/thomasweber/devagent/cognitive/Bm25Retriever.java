@@ -6,17 +6,11 @@ import jakarta.enterprise.context.ApplicationScoped;
 import lombok.Builder;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.regex.Pattern;
 
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
@@ -31,58 +25,6 @@ public class Bm25Retriever {
 
     public static final double DEFAULT_K1 = 1.2;
     public static final double DEFAULT_B = 0.75;
-
-    private static final Pattern CAMEL_CASE_1 = Pattern.compile("([a-z])([A-Z])");
-    private static final Pattern CAMEL_CASE_2 = Pattern.compile("([A-Z]+)([A-Z][a-z])");
-    private static final Pattern NON_ALPHANUMERIC = Pattern.compile("[^a-zA-Z0-9]+");
-
-    private static final Set<String> STOPWORDS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-        "a", "about", "above", "after", "again", "against", "all", "am", "an", "and", "any", "are", "as", "at",
-        "be", "because", "been", "before", "being", "below", "between", "both", "but", "by", "could", "did",
-        "do", "does", "doing", "down", "during", "each", "few", "for", "from", "further", "had", "has", "have",
-        "having", "he", "her", "here", "hers", "herself", "him", "himself", "his", "how", "i", "if", "in",
-        "into", "is", "it", "its", "itself", "just", "me", "more", "most", "my", "myself", "no", "nor", "not",
-        "now", "of", "off", "on", "once", "only", "or", "other", "our", "ours", "ourselves", "out", "over",
-        "own", "same", "she", "should", "so", "some", "such", "than", "that", "the", "their", "theirs", "them",
-        "themselves", "then", "there", "these", "they", "this", "those", "through", "to", "too", "under",
-        "until", "up", "very", "was", "we", "were", "what", "when", "where", "which", "while", "who", "whom",
-        "why", "with", "would", "you", "your", "yours", "yourself", "yourselves"
-    )));
-
-    private static final List<StemmableSuffix> PLURAL_RULES = List.of(
-        StemmableSuffix.replace("sses", "ss"),
-        StemmableSuffix.replace("ies", "i"),
-        StemmableSuffix.preserve("ss", "us", "is"),
-        StemmableSuffix.strip(4, "s")
-    );
-
-    private static final List<StemmableSuffix> NOUN_RULES = List.of(
-        StemmableSuffix.replace("ational", "at"),
-        StemmableSuffix.replace("tional", "tion"),
-        StemmableSuffix.replace("ization", "iz"),
-        StemmableSuffix.replace("isation", "is"),
-        StemmableSuffix.replace("ation", "at"),
-        StemmableSuffix.replace("ator", "at"),
-        StemmableSuffix.strip(6, "ment")
-    );
-
-    private static final List<StemmableSuffix> ADJECTIVE_RULES = List.of(
-        StemmableSuffix.strip(5, "al"),
-        StemmableSuffix.strip(6, "able", "ible"),
-        StemmableSuffix.strip(5, "ive")
-    );
-
-    private static final List<StemmableSuffix> VERB_RULES = List.of(
-        StemmableSuffix.strip(6, "ing"),
-        StemmableSuffix.strip(5, "ed"),
-        StemmableSuffix.strip(5, "er", "or"),
-        StemmableSuffix.strip(5, "ize", "ise")
-    );
-
-    private static final List<StemmableSuffix> TRAILING_VOWEL_RULES = List.of(
-        StemmableSuffix.strip(5, "e"),
-        StemmableSuffix.replace(3, "i", "y")
-    );
 
     @RegisterForReflection
     @Builder(toBuilder = true)
@@ -128,7 +70,6 @@ public class Bm25Retriever {
             snapshot.set(IndexSnapshot.empty());
             return;
         }
-
         Map<String, ArchitecturalRecord> uniqueRecords = new LinkedHashMap<>();
         for (ArchitecturalRecord rec : records) {
             uniqueRecords.put(rec.id(), rec);
@@ -149,7 +90,6 @@ public class Bm25Retriever {
         if (totalDocs > 0) {
             avgDocLength = (double) totalTokens / totalDocs;
         }
-
         Map<String, Map<String, Integer>> frozenIndex = new LinkedHashMap<>();
         for (Map.Entry<String, Map<String, Integer>> e : newInvertedIndex.entrySet()) {
             frozenIndex.put(e.getKey(), Collections.unmodifiableMap(e.getValue()));
@@ -182,8 +122,6 @@ public class Bm25Retriever {
         if (nonNull(postings)) {
             docFreq = postings.size();
         }
-
-        // Robertson-Spärck Jones / Lucene non-negative IDF: ln(1 + (N - n(t) + 0.5) / (n(t) + 0.5))
         double numerator = current.totalDocs() - docFreq + 0.5;
         double denominator = docFreq + 0.5;
         return Math.log(1.0 + (numerator / denominator));
@@ -201,7 +139,6 @@ public class Bm25Retriever {
 
         int docLength = current.documentLengths().getOrDefault(docId, 0);
         double lenNorm = computeLengthNorm(current, docLength);
-
         double totalScore = 0.0;
         for (String token : queryTokens) {
             Map<String, Integer> postings = current.invertedIndex().get(token);
@@ -220,31 +157,12 @@ public class Bm25Retriever {
         if (query.isBlank() || current.totalDocs() == 0 || topK <= 0) {
             return Collections.emptyList();
         }
-
         List<String> queryTokens = tokenize(query);
         if (queryTokens.isEmpty()) {
             return Collections.emptyList();
         }
 
-        Map<String, Double> scores = new LinkedHashMap<>();
-
-        for (String token : queryTokens) {
-            Map<String, Integer> postings = current.invertedIndex().get(token);
-            if (isNull(postings)) {
-                continue;
-            }
-
-            double idf = computeIdfForStem(current, token);
-            for (Map.Entry<String, Integer> entry : postings.entrySet()) {
-                String docId = entry.getKey();
-                int freq = entry.getValue();
-                int docLength = current.documentLengths().getOrDefault(docId, 0);
-                double lenNorm = computeLengthNorm(current, docLength);
-                double tfPart = (freq * (k1 + 1.0)) / (freq + k1 * lenNorm);
-                scores.merge(docId, idf * tfPart, Double::sum);
-            }
-        }
-
+        Map<String, Double> scores = accumulateScores(current, queryTokens);
         if (scores.isEmpty()) {
             return Collections.emptyList();
         }
@@ -263,8 +181,27 @@ public class Bm25Retriever {
         for (int i = 0; i < count; i++) {
             results.add(current.documents().get(sorted.get(i).getKey()));
         }
-
         return Collections.unmodifiableList(results);
+    }
+
+    private Map<String, Double> accumulateScores(IndexSnapshot current, List<String> queryTokens) {
+        Map<String, Double> scores = new LinkedHashMap<>();
+        for (String token : queryTokens) {
+            Map<String, Integer> postings = current.invertedIndex().get(token);
+            if (isNull(postings)) {
+                continue;
+            }
+            double idf = computeIdfForStem(current, token);
+            for (Map.Entry<String, Integer> entry : postings.entrySet()) {
+                String docId = entry.getKey();
+                int freq = entry.getValue();
+                int docLength = current.documentLengths().getOrDefault(docId, 0);
+                double lenNorm = computeLengthNorm(current, docLength);
+                double tfPart = (freq * (k1 + 1.0)) / (freq + k1 * lenNorm);
+                scores.merge(docId, idf * tfPart, Double::sum);
+            }
+        }
+        return scores;
     }
 
     private double computeLengthNorm(IndexSnapshot current, int docLength) {
@@ -290,49 +227,11 @@ public class Bm25Retriever {
     }
 
     public List<String> tokenize(String text) {
-        if (text.isBlank()) {
-            return Collections.emptyList();
-        }
-
-        // 1. Split CamelCase (e.g. WorkspaceJailValidator -> Workspace Jail Validator)
-        String s = CAMEL_CASE_1.matcher(text).replaceAll("$1 $2");
-        s = CAMEL_CASE_2.matcher(s).replaceAll("$1 $2");
-
-        // 2. Replace kebab-case and snake_case with spaces
-        s = s.replace('-', ' ').replace('_', ' ');
-
-        // 3. Split by non-alphanumeric characters
-        String[] rawTokens = NON_ALPHANUMERIC.split(s);
-
-        List<String> tokens = new ArrayList<>();
-        for (String raw : rawTokens) {
-            String lower = raw.trim().toLowerCase(Locale.ROOT);
-            if (lower.length() < 2 || STOPWORDS.contains(lower)) {
-                continue;
-            }
-            tokens.add(stem(lower));
-        }
-
-        return tokens;
-    }
-
-    private String stem(String word) {
-        if (word.length() <= 2) {
-            return word;
-        }
-        String w = applyFirst(word, PLURAL_RULES);
-        w = stemDerivational(w);
-        return applyFirst(w, TRAILING_VOWEL_RULES);
+        return LexicalTokenizer.tokenize(text);
     }
 
     private int indexSingleRecord(ArchitecturalRecord rec, Map<String, Integer> lengths, Map<String, Map<String, Integer>> invertedIndex) {
-        String fullText = String.join(" ",
-            rec.title(),
-            rec.summary(),
-            rec.content(),
-            String.join(" ", rec.tags())
-        );
-
+        String fullText = String.join(" ", rec.title(), rec.summary(), rec.content(), String.join(" ", rec.tags()));
         List<String> tokens = tokenize(fullText);
         int docLength = tokens.size();
         lengths.put(rec.id(), docLength);
@@ -341,33 +240,10 @@ public class Bm25Retriever {
         for (String token : tokens) {
             freqs.merge(token, 1, Integer::sum);
         }
-
         for (Map.Entry<String, Integer> entry : freqs.entrySet()) {
             invertedIndex.computeIfAbsent(entry.getKey(), _ -> new LinkedHashMap<>())
                 .put(rec.id(), entry.getValue());
         }
         return docLength;
-    }
-
-    private static String stemDerivational(String w) {
-        String stemmed = applyFirst(w, NOUN_RULES);
-        if (!stemmed.equals(w)) {
-            return stemmed;
-        }
-        stemmed = applyFirst(w, ADJECTIVE_RULES);
-        if (!stemmed.equals(w)) {
-            return stemmed;
-        }
-        return applyFirst(w, VERB_RULES);
-    }
-
-    private static String applyFirst(String word, List<StemmableSuffix> rules) {
-        for (StemmableSuffix rule : rules) {
-            Optional<String> result = rule.stem(word);
-            if (result.isPresent()) {
-                return result.get();
-            }
-        }
-        return word;
     }
 }

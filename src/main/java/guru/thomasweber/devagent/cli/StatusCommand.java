@@ -4,7 +4,11 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import guru.thomasweber.devagent.workspace.MarkdownParserService;
 import guru.thomasweber.devagent.workspace.MarkdownParserService.ParsedMarkdown;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.ModelCost;
+import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.StatusPayload;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.workspace.PathGuard;
@@ -20,7 +24,6 @@ import picocli.CommandLine.Option;
 
 import java.io.IOException;
 import java.io.PrintWriter;
-import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -89,16 +92,16 @@ public class StatusCommand extends BaseAgentCommand {
 
         for (WorktreeState state : tasks) {
             String liveness = resolveLivenessLabel(state);
-            String formattedCost = state.cost().toPlainString();
+            String formattedCost = state.modelCost().usd().toPlainString();
             out.printf(
                 "[dev-agent] %s | %s (%s) | phase=%s | tokens=%d | cost=$%s | branch=%s%n",
                 state.taskId(),
                 state.status(),
                 liveness,
-                state.phase(),
-                state.tokens(),
+                state.status().name(),
+                state.modelCost().tokens(),
                 formattedCost,
-                state.branch().isBlank() ? "unassigned" : state.branch()
+                state.branch()
             );
         }
     }
@@ -106,10 +109,10 @@ public class StatusCommand extends BaseAgentCommand {
     private List<WorktreeState> collectTasks(Path repoRoot) {
         Map<String, WorktreeState> byId = new LinkedHashMap<>();
         for (WorktreeState socketState : socketService.readAllStates(repoRoot)) {
-            byId.put(socketState.taskId(), socketState);
+            byId.put(socketState.taskId().value(), socketState);
         }
         if (all) {
-            readHistoricalMarkdownStates(repoRoot).forEach(hist -> byId.putIfAbsent(hist.taskId(), hist));
+            readHistoricalMarkdownStates(repoRoot).forEach(hist -> byId.putIfAbsent(hist.taskId().value(), hist));
         }
         return new ArrayList<>(byId.values());
     }
@@ -145,19 +148,17 @@ public class StatusCommand extends BaseAgentCommand {
                 return Optional.empty();
             }
             TaskStatus status = parseStatus(firstMeta(meta, "status").orElse(""));
-            String phase = sanitizeMeta(firstMeta(meta, "current_phase").orElse(status.name()));
-            if (phase.isBlank()) {
-                phase = status.name();
-            }
-            String branch = sanitizeMeta(firstMeta(meta, "branch").orElse(""));
-            String projectId = firstMeta(meta, "project_id").orElse("");
+            TaskId safeTaskId = TaskId.of(taskIdOpt.get());
+            String rawBranch = sanitizeMeta(firstMeta(meta, "branch").orElse("")).replace("***", "");
+            BranchName branch = parseBranchName(rawBranch, safeTaskId);
+            String rawProjectId = firstMeta(meta, "project_id").orElse("");
+            ProjectId projectId = parseProjectId(rawProjectId);
             Instant updatedAt = parseInstant(firstMeta(meta, "updated_at").orElse("")).orElse(Instant.EPOCH);
             return Optional.of(WorktreeState.builder()
-                .taskId(taskIdOpt.get())
+                .taskId(safeTaskId)
                 .projectId(projectId)
                 .status(status)
-                .phase(phase)
-                .cost(BigDecimal.ZERO)
+                .modelCost(ModelCost.ZERO)
                 .branch(branch)
                 .updatedAt(updatedAt)
                 .build());
@@ -189,6 +190,28 @@ public class StatusCommand extends BaseAgentCommand {
             return TaskStatus.valueOf(raw.trim());
         } catch (IllegalArgumentException _) {
             return TaskStatus.COMPLETED;
+        }
+    }
+
+    private BranchName parseBranchName(String raw, TaskId taskId) {
+        if (raw.isBlank()) {
+            return BranchName.forTask(taskId);
+        }
+        try {
+            return BranchName.of(raw);
+        } catch (SecurityException _) {
+            return BranchName.forTask(taskId);
+        }
+    }
+
+    private ProjectId parseProjectId(String raw) {
+        if (raw.isBlank()) {
+            return ProjectId.fromCoordinate("unknown");
+        }
+        try {
+            return ProjectId.fromString(raw);
+        } catch (IllegalArgumentException _) {
+            return ProjectId.fromCoordinate(raw);
         }
     }
 

@@ -19,12 +19,10 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
-
 
 /**
  * Standard-library-backed file scanner implementing {@link WorkspaceFileScanner}.
@@ -60,37 +58,16 @@ public class NioWorkspaceFileScanner implements WorkspaceFileScanner {
         if (patterns.isEmpty()) {
             return Collections.emptyList();
         }
-
         Set<String> effectiveIgnores = Objects.requireNonNullElse(ignorePrefixes, DEFAULT_IGNORED_PREFIXES);
         Predicate<Path> effectiveFilter = Objects.requireNonNullElse(fileFilter, _ -> true);
         Path rootPath = root.toPath();
         Map<Path, RepoPath> uniqueFiles = new LinkedHashMap<>();
 
         for (String pattern : patterns) {
-            validatePattern(pattern);
+            WorkspacePatternValidator.validatePattern(pattern);
             scanSinglePattern(rootPath, pattern, effectiveIgnores, effectiveFilter, uniqueFiles);
         }
-
         return new ArrayList<>(uniqueFiles.values());
-    }
-
-    private void validatePattern(String pattern) {
-        if (Objects.toString(pattern, "").isBlank()) {
-            throw new SecurityException("Jailbreak attempt: pattern cannot be null or blank");
-        }
-        String normalized = pattern.replace('\\', '/');
-        if (normalized.startsWith("/") || normalized.matches("^[a-zA-Z]:/.*")) {
-            throw new SecurityException("Jailbreak attempt: absolute pattern not allowed: " + pattern);
-        }
-        boolean isWindows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
-        if (isWindows && normalized.matches("^[a-zA-Z]:.*")) {
-            throw new SecurityException("Jailbreak attempt: drive-relative pattern not allowed on Windows: " + pattern);
-        }
-        for (String segment : normalized.split("/")) {
-            if ("..".equals(segment)) {
-                throw new SecurityException("Jailbreak attempt: Traversal detected: " + pattern);
-            }
-        }
     }
 
     private void scanSinglePattern(
@@ -104,7 +81,6 @@ public class NioWorkspaceFileScanner implements WorkspaceFileScanner {
         if (normalized.startsWith("./")) {
             normalized = normalized.substring(2);
         }
-
         if (normalized.contains("*") || normalized.contains("?")) {
             scanWildcardPattern(rootPath, normalized, ignorePrefixes, fileFilter, uniqueFiles);
         } else {
@@ -119,7 +95,7 @@ public class NioWorkspaceFileScanner implements WorkspaceFileScanner {
         Predicate<Path> fileFilter,
         Map<Path, RepoPath> uniqueFiles
     ) {
-        int firstWildcard = findFirstWildcard(normalized);
+        int firstWildcard = WorkspacePatternValidator.findFirstWildcard(normalized);
         int lastSlashBeforeWildcard = normalized.lastIndexOf('/', firstWildcard);
         Path searchRoot = rootPath;
         if (lastSlashBeforeWildcard > 0) {
@@ -128,24 +104,12 @@ public class NioWorkspaceFileScanner implements WorkspaceFileScanner {
         if (!Files.exists(searchRoot, LinkOption.NOFOLLOW_LINKS)) {
             return;
         }
-        validateNotSymbolicLink(searchRoot);
+        WorkspacePatternValidator.validateNotSymbolicLink(searchRoot);
         RepoPath.of(searchRoot, rootPath);
-        List<String> patterns = expandZeroLevelDoubleStarPatterns(normalized);
-        List<PathMatcher> matchers = patterns.stream()
+        List<PathMatcher> matchers = WorkspacePatternValidator.expandZeroLevelDoubleStarPatterns(normalized).stream()
             .map(p -> FileSystems.getDefault().getPathMatcher("glob:" + p))
             .toList();
         walkAndCollect(rootPath, searchRoot, matchers, ignorePrefixes, fileFilter, uniqueFiles);
-    }
-
-    private static List<String> expandZeroLevelDoubleStarPatterns(String pattern) {
-        List<String> results = new ArrayList<>();
-        results.add(pattern);
-        int idx = pattern.indexOf("**/");
-        if (idx >= 0) {
-            String withoutDoubleStar = pattern.substring(0, idx) + pattern.substring(idx + 3);
-            results.addAll(expandZeroLevelDoubleStarPatterns(withoutDoubleStar));
-        }
-        return results.stream().distinct().toList();
     }
 
     private void scanExactPattern(
@@ -156,10 +120,11 @@ public class NioWorkspaceFileScanner implements WorkspaceFileScanner {
         Map<Path, RepoPath> uniqueFiles
     ) {
         Path path = rootPath.resolve(normalized);
-        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS) || isIgnored(rootPath, path, ignorePrefixes)) {
+        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)
+            || WorkspacePatternValidator.isIgnored(rootPath, path, ignorePrefixes)) {
             return;
         }
-        validateNotSymbolicLink(path);
+        WorkspacePatternValidator.validateNotSymbolicLink(path);
         RepoPath repoPath = RepoPath.of(path, rootPath);
         if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
             walkAndCollect(rootPath, path, List.of(), ignorePrefixes, fileFilter, uniqueFiles);
@@ -188,12 +153,6 @@ public class NioWorkspaceFileScanner implements WorkspaceFileScanner {
         }
     }
 
-    private static void validateNotSymbolicLink(Path path) {
-        if (Files.isSymbolicLink(path)) {
-            throw new SecurityException("Jailbreak attempt: Symbolic links are forbidden for repository paths: " + path);
-        }
-    }
-
     private static final class ScanningFileVisitor extends SimpleFileVisitor<Path> {
         private final Path rootPath;
         private final List<PathMatcher> matchers;
@@ -215,15 +174,9 @@ public class NioWorkspaceFileScanner implements WorkspaceFileScanner {
             this.uniqueFiles = uniqueFiles;
         }
 
-        private static void validateNotSymbolicLink(Path path, BasicFileAttributes attrs) {
-            if (attrs.isSymbolicLink() || Files.isSymbolicLink(path)) {
-                throw new SecurityException("Jailbreak attempt: Symbolic links are forbidden for repository paths: " + path);
-            }
-        }
-
         @Override
         public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
-            if (isIgnored(rootPath, dir, ignorePrefixes)) {
+            if (WorkspacePatternValidator.isIgnored(rootPath, dir, ignorePrefixes)) {
                 return FileVisitResult.SKIP_SUBTREE;
             }
             validateNotSymbolicLink(dir, attrs);
@@ -232,15 +185,21 @@ public class NioWorkspaceFileScanner implements WorkspaceFileScanner {
 
         @Override
         public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-            if (isIgnored(rootPath, file, ignorePrefixes)) {
+            if (WorkspacePatternValidator.isIgnored(rootPath, file, ignorePrefixes)) {
                 return FileVisitResult.CONTINUE;
             }
             validateNotSymbolicLink(file, attrs);
-            if (attrs.isRegularFile() && matchesPattern(file) && isIncluded(file)) {
+            if (attrs.isRegularFile() && matchesPattern(file) && fileFilter.test(file)) {
                 RepoPath repoPath = RepoPath.of(file, rootPath);
                 uniqueFiles.putIfAbsent(repoPath.toPath(), repoPath);
             }
             return FileVisitResult.CONTINUE;
+        }
+
+        private static void validateNotSymbolicLink(Path path, BasicFileAttributes attrs) {
+            if (attrs.isSymbolicLink() || Files.isSymbolicLink(path)) {
+                throw new SecurityException("Jailbreak attempt: Symbolic links are forbidden for repository paths: " + path);
+            }
         }
 
         private boolean matchesPattern(Path file) {
@@ -251,36 +210,5 @@ public class NioWorkspaceFileScanner implements WorkspaceFileScanner {
             Path normalizedRel = Path.of(rel.toString().replace('\\', '/'));
             return matchers.stream().anyMatch(m -> m.matches(normalizedRel));
         }
-
-        private boolean isIncluded(Path file) {
-            return fileFilter.test(file);
-        }
-    }
-
-    private static int findFirstWildcard(String str) {
-        int star = str.indexOf('*');
-        int q = str.indexOf('?');
-        if (star >= 0 && q >= 0) {
-            return Math.min(star, q);
-        }
-        if (star >= 0) {
-            return star;
-        }
-        return q;
-    }
-
-    private static boolean isIgnored(Path root, Path target, Set<String> ignorePrefixes) {
-        if (root.equals(target)) {
-            return false;
-        }
-        Path rel = root.relativize(target);
-        String relStr = rel.toString().replace('\\', '/');
-        for (String prefix : ignorePrefixes) {
-            String normPrefix = prefix.replace('\\', '/');
-            if (relStr.equals(normPrefix) || relStr.startsWith(normPrefix + "/")) {
-                return true;
-            }
-        }
-        return false;
     }
 }

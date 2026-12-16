@@ -2,7 +2,11 @@ package guru.thomasweber.devagent.cli;
 
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.ChatMessage;
 import guru.thomasweber.devagent.model.ImplementationPlan;
+import guru.thomasweber.devagent.model.Pid;
+import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorkerProcess;
@@ -142,22 +146,21 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
             config.isolation(),
             targetDir
         );
-        String projectId = projectResolver.resolveForPath(repoRoot).idString();
+        ProjectId projectId = projectResolver.resolveForPath(repoRoot);
         Instant now = Instant.now();
 
         WorkerProcess currentProcess = WorkerProcess.current();
         WorktreeState initialState = WorktreeState.builder()
-            .taskId(taskId)
+            .taskId(generatedTaskId)
             .projectId(projectId)
             .status(TaskStatus.PLANNING)
-            .phase(TaskStatus.PLANNING.name())
-            .pid(currentProcess.pid())
+            .pid(Pid.of(currentProcess.pid()))
             .pidStartedAt(currentProcess.startedAt().orElse(Instant.EPOCH))
-            .branch(allocation.branch())
-            .worktreePath(allocation.worktreePath().toString())
+            .branch(BranchName.of(allocation.branch()))
+            .worktreePath(allocation.worktreePath())
             .startedAt(now)
             .updatedAt(now)
-            .lastMessage("Worktree allocated on branch " + allocation.branch())
+            .lastMessage(ChatMessage.of("Worktree allocated on branch " + allocation.branch()))
             .build();
         socketService.writeHeartbeat(repoRoot, initialState);
 
@@ -186,10 +189,10 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
         if (stillInitialPlanning) {
             WorkerProcess childProcess = WorkerProcess.of(childPid);
             WorktreeState detachedState = initialState.toBuilder()
-                .pid(childProcess.pid())
+                .pid(Pid.of(childProcess.pid()))
                 .pidStartedAt(childProcess.startedAt().orElse(Instant.EPOCH))
                 .updatedAt(Instant.now())
-                .lastMessage("Detached worker started (PID " + childPid + ")")
+                .lastMessage(ChatMessage.of("Detached worker started (PID " + childPid + ")"))
                 .build();
             socketService.writeHeartbeat(repoRoot, detachedState);
             lifecycleCoordinator.persistTaskRun(detachedState, allocation, instruction);

@@ -1,5 +1,6 @@
 package guru.thomasweber.devagent.cli;
 
+import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
@@ -30,7 +31,7 @@ class DetachedWorkerIT {
         StateSocketService socketService = JacksonTestFixture.stateSocketService();
         WorktreeState seeded = WorktreeStateMother.crashed("TASK-IT-CLI")
             .toBuilder()
-            .branch("feature/TASK-IT-CLI-demo")
+            .branch(BranchName.of("feature/TASK-IT-CLI-demo"))
             .build();
         socketService.writeHeartbeat(tempDir, seeded);
         Path logFile = socketService.resolveWorkerLogFile(tempDir, "TASK-IT-CLI");

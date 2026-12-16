@@ -7,6 +7,7 @@ import guru.thomasweber.devagent.workspace.BackendBuildService;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.PathGuard;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
+import guru.thomasweber.devagent.workspace.TargetDir;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -55,7 +56,7 @@ public class PrePushChangeVerifier {
 
     public boolean verifyChanges(
         Path worktreePath,
-        String targetDir,
+        TargetDir targetDir,
         String diffBaseRef,
         String retrievedAdrs
     ) {
@@ -65,7 +66,7 @@ public class PrePushChangeVerifier {
         return verifyArchitectGate(worktreePath, diffBaseRef, retrievedAdrs);
     }
 
-    private boolean verifyBuildAndTests(Path worktreePath, String targetDir) {
+    private boolean verifyBuildAndTests(Path worktreePath, TargetDir targetDir) {
         if (isNull(buildService) || !buildService.hasApplicableBuildSystem(worktreePath)) {
             return true;
         }

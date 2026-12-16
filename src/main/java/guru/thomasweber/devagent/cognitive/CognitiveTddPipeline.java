@@ -9,6 +9,7 @@ import guru.thomasweber.devagent.model.ImplementationPlan;
 import guru.thomasweber.devagent.model.LoopAction;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.UiEvent;
+import guru.thomasweber.devagent.workspace.TargetDir;
 import guru.thomasweber.devagent.workspace.WorktreeVerificationService;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -124,7 +125,7 @@ public class CognitiveTddPipeline {
                 codeStepRunner.executeStep(taskId, prompt, request.context());
 
                 Optional<String> buildError = verificationService.verifyCompileAndTest(
-                    taskId, request.worktreePath(), request.targetDir()
+                    taskId, request.worktreePath(), TargetDir.of(request.targetDir())
                 );
                 if (buildError.isEmpty()) {
                     circuitBreaker.recordSuccess(taskId.value());
@@ -194,7 +195,7 @@ public class CognitiveTddPipeline {
         codeStepRunner.executeStep(taskId, fixPrompt, request.context());
 
         Optional<String> buildError = verificationService.verifyCompileAndTest(
-            taskId, request.worktreePath(), request.targetDir()
+            taskId, request.worktreePath(), TargetDir.of(request.targetDir())
         );
         if (buildError.isPresent()) {
             Optional<String> buildHaltedReason = healPostGatekeeperBuild(progress, buildError.get());
@@ -226,7 +227,7 @@ public class CognitiveTddPipeline {
                 + buildLoopFeedback(buildAction, buildError.get());
             codeStepRunner.executeStep(taskId, buildFixPrompt, request.context());
             buildError = verificationService.verifyCompileAndTest(
-                taskId, request.worktreePath(), request.targetDir()
+                taskId, request.worktreePath(), TargetDir.of(request.targetDir())
             );
             if (buildError.isEmpty()) {
                 circuitBreaker.recordSuccess(taskId.value());

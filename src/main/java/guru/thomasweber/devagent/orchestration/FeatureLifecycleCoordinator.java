@@ -5,10 +5,10 @@ import guru.thomasweber.devagent.cognitive.CognitiveTddPipeline;
 import guru.thomasweber.devagent.cognitive.RetrospectiveDistillationService;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.ChatMessage;
 import guru.thomasweber.devagent.model.CognitiveContext;
 import guru.thomasweber.devagent.model.CognitiveExecutionResult;
 import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
-import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
@@ -131,9 +131,8 @@ public class FeatureLifecycleCoordinator {
             String failureSummary = cognitiveResultOpt.get().summaryMessage();
             return initialState.toBuilder()
                 .status(TaskStatus.FAILED)
-                .phase(TaskStatus.FAILED.name())
                 .updatedAt(Instant.now())
-                .lastMessage(failureSummary.isBlank() ? "Cognitive TDD execution failed" : failureSummary)
+                .lastMessage(ChatMessage.of(failureSummary.isBlank() ? "Cognitive TDD execution failed" : failureSummary))
                 .build();
         }
 
@@ -181,9 +180,8 @@ public class FeatureLifecycleCoordinator {
         }
         WorktreeState codingState = initialState.toBuilder()
             .status(TaskStatus.GREEN_PATCH)
-            .phase(TaskStatus.GREEN_PATCH.name())
             .updatedAt(Instant.now())
-            .lastMessage("Running cognitive planning and inner TDD loop")
+            .lastMessage(ChatMessage.of("Running cognitive planning and inner TDD loop"))
             .build();
         worktreeTaskExecutor.writeHeartbeat(repoRoot, codingState);
         CognitiveContext context = contextLoader.load(repoRoot, executionRoot, request.instruction(), effectiveConfig);
@@ -191,7 +189,7 @@ public class FeatureLifecycleCoordinator {
             CognitiveTddPipeline.PipelineRequest.builder()
                 .repoRoot(repoRoot)
                 .worktreePath(executionRoot)
-                .taskId(TaskId.of(codingState.taskId()))
+                .taskId(codingState.taskId())
                 .instruction(request.instruction())
                 .context(context)
                 .baseCommit(baseCommit)
@@ -250,18 +248,16 @@ public class FeatureLifecycleCoordinator {
         if (deliveryOutcome.executed() && !deliveryOutcome.deliverySucceeded()) {
             return buildOutcome.toBuilder()
                 .status(TaskStatus.FAILED)
-                .phase(TaskStatus.FAILED.name())
                 .updatedAt(Instant.now())
-                .lastMessage(deliveryOutcome.summaryMessage())
+                .lastMessage(ChatMessage.of(deliveryOutcome.summaryMessage()))
                 .build();
         }
-        String lastMessage = buildOutcome.lastMessage();
+        ChatMessage lastMessage = buildOutcome.lastMessage();
         if (!deliveryOutcome.summaryMessage().isBlank()) {
-            lastMessage = deliveryOutcome.summaryMessage();
+            lastMessage = ChatMessage.of(deliveryOutcome.summaryMessage());
         }
         return buildOutcome.toBuilder()
             .status(TaskStatus.COMPLETED)
-            .phase(TaskStatus.COMPLETED.name())
             .updatedAt(Instant.now())
             .lastMessage(lastMessage)
             .build();
@@ -282,7 +278,7 @@ public class FeatureLifecycleCoordinator {
         );
         long taskRunId = savedRunOpt.map(TaskRun::id).orElse(0L);
         if (deliveryOutcome.skipped()) {
-            worktreeTaskExecutor.commitPendingLocalChangesSafely(executionRoot, terminalOutcome.taskId());
+            worktreeTaskExecutor.commitPendingLocalChangesSafely(executionRoot, terminalOutcome.taskId().value());
         }
         String firstCandidateSha = cognitiveResult.firstCandidateSha();
         String initialPrSha = resolveInitialPrSha(firstCandidateSha, deliveryOutcome);
@@ -295,9 +291,9 @@ public class FeatureLifecycleCoordinator {
                 RetrospectiveDistillationService.DistillationRequest.builder()
                     .repoRoot(repoRoot)
                     .worktreePath(executionRoot)
-                    .projectId(terminalOutcome.projectId())
+                    .projectId(terminalOutcome.projectId().idString())
                     .taskRunId(taskRunId)
-                    .taskId(terminalOutcome.taskId())
+                    .taskId(terminalOutcome.taskId().value())
                     .prNumber(extractPrNumber(deliveryOutcome).orElse(0))
                     .firstCandidateSha(firstCandidateSha)
                     .initialPrSha(initialPrSha)

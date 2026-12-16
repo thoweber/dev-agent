@@ -8,6 +8,7 @@ import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.ImplementationPlan;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
+import guru.thomasweber.devagent.model.Pid;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
@@ -21,6 +22,7 @@ import guru.thomasweber.devagent.workspace.LocalWorkerLimiter;
 import guru.thomasweber.devagent.workspace.ProjectIdResolver;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import guru.thomasweber.devagent.workspace.StateSocketService;
+import guru.thomasweber.devagent.workspace.TargetDir;
 import guru.thomasweber.devagent.workspace.StateSyncService;
 import guru.thomasweber.devagent.workspace.SubprocessExecutor;
 import guru.thomasweber.devagent.workspace.WorkspaceContextResolver;
@@ -204,7 +206,7 @@ class FeatureCommandTest {
         assertThat(socketService.readAllStates(tempDir))
             .singleElement()
             .satisfies(state -> {
-                assertThat(state.pid()).isEqualTo(77777L);
+                assertThat(state.pid()).isEqualTo(Pid.of(77777L));
                 assertThat(state.status()).isEqualTo(TaskStatus.PLANNING);
             });
 
@@ -296,7 +298,7 @@ class FeatureCommandTest {
                 "abc123"
             ));
         when(buildService.hasApplicableBuildSystem(wtOk)).thenReturn(true);
-        when(buildService.compile(wtOk, "", "target-agent"))
+        when(buildService.compile(wtOk, "", TargetDir.DEFAULT))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(2).build())
             .thenThrow(new IllegalStateException("build crash"));
@@ -531,9 +533,9 @@ class FeatureCommandTest {
             WorktreeTaskExecutor.ExecutionRequest req = inv.getArgument(0);
             boolean approved = req.planApprovalHandler().test(samplePlan);
             if (approved) {
-                return WorktreeStateMother.completed(req.initialState().taskId());
+                return WorktreeStateMother.completed(req.initialState().taskId().value());
             }
-            return req.initialState().toBuilder().status(TaskStatus.FAILED).phase("FAILED").build();
+            return req.initialState().toBuilder().status(TaskStatus.FAILED).build();
         });
 
         FeatureCommand interactiveYes = new FeatureCommand(
@@ -597,8 +599,7 @@ class FeatureCommandTest {
                 String id = inv.getArgument(1);
                 socketService.writeHeartbeat(normalizedRoot, WorktreeStateMother.builder(id)
                     .status(TaskStatus.GREEN_PATCH)
-                    .phase("GREEN_PATCH")
-                    .pid(77777L)
+                    .pid(Pid.of(77777L))
                     .build());
                 return 77777L;
             });

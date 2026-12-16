@@ -27,6 +27,7 @@ import guru.thomasweber.devagent.cli.MetricsCommand;
 import guru.thomasweber.devagent.cli.StatusCommand;
 import guru.thomasweber.devagent.cognitive.CognitiveTddPipeline;
 import guru.thomasweber.devagent.model.UiEvent;
+import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.remote.GitHubJobLogDownloader;
 import guru.thomasweber.devagent.remote.RemoteClientFactory;
 import guru.thomasweber.devagent.remote.RemoteDeliveryOrchestrator;
@@ -64,6 +65,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import java.lang.reflect.Method;
 import java.net.http.HttpClient;
 import java.nio.file.Path;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 
@@ -587,4 +589,56 @@ public class AgentArchitectureTest {
                 }
             })
             .as("Fields must not be of type Optional<T> (@Nullable internally is preferred so null never escapes)");
+
+    @ArchTest
+    public static final ArchRule worktreeStateMustUseDomainValueObjects =
+        fields()
+            .that().areDeclaredInClassesThat().areAssignableTo(WorktreeState.class)
+            .and().areNotStatic()
+            .should(new ArchCondition<>("not use raw String, long, Long, or BigDecimal primitives") {
+                @Override
+                public void check(JavaField field, ConditionEvents events) {
+                    JavaClass rawType = field.getRawType();
+                    if (rawType.isEquivalentTo(String.class)
+                        || rawType.isEquivalentTo(long.class)
+                        || rawType.isEquivalentTo(Long.class)
+                        || rawType.isEquivalentTo(BigDecimal.class)) {
+                        events.add(SimpleConditionEvent.violated(
+                            field,
+                            String.format(
+                                "WorktreeState field %s uses raw %s instead of a strongly-typed domain value object",
+                                field.getName(),
+                                rawType.getSimpleName()
+                            )
+                        ));
+                    }
+                }
+            })
+            .as("WorktreeState must use strongly-typed domain value objects instead of raw primitives/Strings");
+
+    @ArchTest
+    public static final ArchRule publicServiceMethodsMustNotExceedSixParameters =
+        methods()
+            .that().areDeclaredInClassesThat().resideInAnyPackage(
+                "..workspace..", "..cognitive..", "..remote..", "..orchestration.."
+            )
+            .and().areDeclaredInClassesThat().haveNameNotMatching(".*(Test|IT|Mother|Fixture|Assert)(\\$.*)?$")
+            .and().areDeclaredInClassesThat().areNotInterfaces()
+            .and().arePublic()
+            .should(new ArchCondition<>("declare at most 6 parameters") {
+                @Override
+                public void check(JavaMethod method, ConditionEvents events) {
+                    if (method.getRawParameterTypes().size() > 6) {
+                        events.add(SimpleConditionEvent.violated(
+                            method,
+                            String.format(
+                                "Public method %s has %d parameters (> 6); group related inputs into a request or value record",
+                                method.getFullName(),
+                                method.getRawParameterTypes().size()
+                            )
+                        ));
+                    }
+                }
+            })
+            .as("Public service methods must not exceed 6 parameters (group co-occurring arguments into domain/request records)");
 }

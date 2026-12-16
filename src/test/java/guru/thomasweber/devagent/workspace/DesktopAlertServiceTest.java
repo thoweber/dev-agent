@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.workspace;
 
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.ChatMessage;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.testutil.ProcessResultMother;
@@ -64,7 +65,7 @@ class DesktopAlertServiceTest {
 
         WorktreeState state = WorktreeStateMother.completed("TASK-601")
             .toBuilder()
-            .lastMessage("Done with token ghp_1234567890abcdefghijklmnopqrstuvwxyz1234")
+            .lastMessage(ChatMessage.of("Done with token ghp_1234567890abcdefghijklmnopqrstuvwxyz1234"))
             .build();
         service.notifyTaskOutcome(tempDir, state);
 
@@ -82,7 +83,7 @@ class DesktopAlertServiceTest {
 
         WorktreeState dashMsg = WorktreeStateMother.completed("TASK-601")
             .toBuilder()
-            .lastMessage("--expire-time=9999999")
+            .lastMessage(ChatMessage.of("--expire-time=9999999"))
             .build();
         service.notifyTaskOutcome(tempDir, dashMsg);
         verify(executor, times(2)).execute(cmdCaptor.capture(), eq(tempDir), eq(Duration.ofSeconds(3)));
@@ -125,7 +126,7 @@ class DesktopAlertServiceTest {
 
         WorktreeState failed = WorktreeStateMother.builder("TASK-603")
             .status(TaskStatus.FAILED)
-            .lastMessage("Build \"failed\" at C:\\repo")
+            .lastMessage(ChatMessage.of("Build \"failed\" at C:\\repo"))
             .build();
         service.notifyTaskOutcome(tempDir, failed);
 
@@ -155,7 +156,7 @@ class DesktopAlertServiceTest {
 
         WorktreeState failed = WorktreeStateMother.builder("TASK-604")
             .status(TaskStatus.ABORTED)
-            .lastMessage("User's \u2019abort <tag> & request")
+            .lastMessage(ChatMessage.of("User's \u2019abort <tag> & request"))
             .build();
         service.notifyTaskOutcome(tempDir, failed);
 
@@ -204,7 +205,7 @@ class DesktopAlertServiceTest {
         // Verify failure alert still fires when on-success=false and on-failure=true, and repoRoot without config/blank message works
         Path unconfiguredRoot = tempDir.resolve("no-config-root");
         when(executor.execute(any(), any(), any(Duration.class))).thenReturn(ProcessResultMother.success(""));
-        service.notifyTaskOutcome(unconfiguredRoot, WorktreeStateMother.builder("TASK-608").status(TaskStatus.FAILED).lastMessage("  ").build());
+        service.notifyTaskOutcome(unconfiguredRoot, WorktreeStateMother.builder("TASK-608").status(TaskStatus.FAILED).lastMessage(ChatMessage.of("  ")).build());
         verify(executor).execute(any(), eq(unconfiguredRoot), eq(Duration.ofSeconds(3)));
 
         DesktopAlertService defaultService = new DesktopAlertService();

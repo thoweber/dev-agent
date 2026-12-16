@@ -56,7 +56,7 @@ class WorkerProcessTest {
             .build();
         Optional<WorkerProcess> fromState = WorkerProcess.fromState(state);
         assertThat(fromState).isPresent().contains(current);
-        assertThat(WorkerProcess.fromState(state.toBuilder().pid(0L).build())).isEmpty();
+        assertThat(WorkerProcess.fromState(state.toBuilder().pid(Pid.NONE).build())).isEmpty();
         assertThat(WorkerProcess.fromState(state.toBuilder().pidStartedAt(Instant.EPOCH).build()))
             .contains(unknownStart);
         assertThat(current)

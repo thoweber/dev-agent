@@ -13,6 +13,7 @@ import guru.thomasweber.devagent.testutil.PullRequestRefMother;
 import guru.thomasweber.devagent.workspace.BackendBuildService;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
+import guru.thomasweber.devagent.workspace.TargetDir;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -124,7 +125,7 @@ class SonarCloudRemediationServiceTest {
         when(adrRetriever.retrieveTopAdrs(any(), anyString(), anyInt())).thenReturn(List.of());
         when(adrRetriever.formatAdrs(any())).thenReturn("No ADRs");
         PrePushChangeVerifier verifier = mock(PrePushChangeVerifier.class);
-        when(verifier.verifyChanges(eq(tempDir), eq("target-agent"), eq("sha-1"), anyString()))
+        when(verifier.verifyChanges(eq(tempDir), eq(TargetDir.DEFAULT), eq("sha-1"), anyString()))
             .thenReturn(true);
 
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
@@ -227,7 +228,7 @@ class SonarCloudRemediationServiceTest {
         AdrContextRetriever adrRetriever = mock(AdrContextRetriever.class);
         when(adrRetriever.formatAdrs(any())).thenReturn("ADRs");
         PrePushChangeVerifier verifier = mock(PrePushChangeVerifier.class);
-        when(verifier.verifyChanges(eq(tempDir), eq("target-agent"), eq("sha-1"), anyString()))
+        when(verifier.verifyChanges(eq(tempDir), eq(TargetDir.DEFAULT), eq("sha-1"), anyString()))
             .thenReturn(false)
             .thenReturn(true);
 
@@ -277,7 +278,7 @@ class SonarCloudRemediationServiceTest {
         AdrContextRetriever adrRetriever = mock(AdrContextRetriever.class);
         when(adrRetriever.formatAdrs(any())).thenReturn("ADRs");
         PrePushChangeVerifier verifier = mock(PrePushChangeVerifier.class);
-        when(verifier.verifyChanges(eq(tempDir), eq("target-agent"), eq("sha-1"), anyString()))
+        when(verifier.verifyChanges(eq(tempDir), eq(TargetDir.DEFAULT), eq("sha-1"), anyString()))
             .thenReturn(true);
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         when(worktreeService.commitChanges(tempDir, "fix(sonar): resolve quality gate issues")).thenReturn(true);
@@ -332,7 +333,7 @@ class SonarCloudRemediationServiceTest {
         AdrContextRetriever adrRetriever = mock(AdrContextRetriever.class);
         when(adrRetriever.formatAdrs(any())).thenReturn("ADRs");
         PrePushChangeVerifier verifier = mock(PrePushChangeVerifier.class);
-        when(verifier.verifyChanges(eq(tempDir), eq("target-agent"), eq("sha-1"), anyString()))
+        when(verifier.verifyChanges(eq(tempDir), eq(TargetDir.DEFAULT), eq("sha-1"), anyString()))
             .thenReturn(false)
             .thenReturn(true);
 
@@ -421,7 +422,7 @@ class SonarCloudRemediationServiceTest {
         AdrContextRetriever adrRetriever = mock(AdrContextRetriever.class);
         when(adrRetriever.formatAdrs(any())).thenReturn("ADRs");
         PrePushChangeVerifier verifier = mock(PrePushChangeVerifier.class);
-        when(verifier.verifyChanges(eq(tempDir), eq("target-agent"), eq("sha-1"), anyString()))
+        when(verifier.verifyChanges(eq(tempDir), eq(TargetDir.DEFAULT), eq("sha-1"), anyString()))
             .thenReturn(true);
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         when(worktreeService.commitChanges(tempDir, "fix(sonar): resolve quality gate issues")).thenReturn(true);

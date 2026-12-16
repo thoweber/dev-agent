@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import guru.thomasweber.devagent.DevAgentCommand;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
+import guru.thomasweber.devagent.model.Pid;
 import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
@@ -457,7 +458,7 @@ class ResumeCommandTest {
             .isPresent()
             .get()
             .extracting(WorktreeState::pid)
-            .isEqualTo(88888L);
+            .isEqualTo(Pid.of(88888L));
     }
 
     @Test

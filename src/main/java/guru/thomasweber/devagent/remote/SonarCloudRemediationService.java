@@ -5,6 +5,10 @@ import guru.thomasweber.devagent.cognitive.LoopCircuitBreaker;
 import guru.thomasweber.devagent.cognitive.RemoteRemediationAiService;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.model.ArchitecturalRecord;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.CommitMessage;
+import guru.thomasweber.devagent.model.CommitSha;
+import guru.thomasweber.devagent.workspace.TargetDir;
 import guru.thomasweber.devagent.model.CiCheckStatus;
 import guru.thomasweber.devagent.model.GitHubCoordinate;
 import guru.thomasweber.devagent.model.LoopAction;
@@ -249,11 +253,11 @@ public class SonarCloudRemediationService {
         int fixesApplied = fixesAppliedBefore + 1;
         VerifiedBranchPublisher.VerificationOutcome commitOutcome = branchPublisher.verifyCommitAndPush(
             request.worktreePath(),
-            request.targetDir(),
-            currentSha,
+            TargetDir.of(request.targetDir()),
+            CommitSha.of(currentSha),
             formattedAdrs,
-            buildSonarCommitMessage(gate.issues()),
-            request.branch()
+            CommitMessage.of(buildSonarCommitMessage(gate.issues())),
+            BranchName.of(request.branch())
         );
         if (commitOutcome == VerifiedBranchPublisher.VerificationOutcome.REJECTED_ROLLED_BACK) {
             if (fixesApplied >= maxTurns) {
@@ -269,7 +273,7 @@ public class SonarCloudRemediationService {
             );
         }
 
-        String updatedSha = branchPublisher.resolveCurrentCommit(request.worktreePath());
+        String updatedSha = branchPublisher.resolveCurrentCommit(request.worktreePath()).value();
         recordCircuitSuccess(request);
         return handlePostPushVerification(request, updatedSha, fixesApplied);
     }

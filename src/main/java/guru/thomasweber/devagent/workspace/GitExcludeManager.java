@@ -24,7 +24,7 @@ public class GitExcludeManager {
     private static final List<String> STANDARD_AGENT_EXCLUDES = List.of(".cache-agent/", "state.json", "worker.log");
     private static final Object EXCLUDE_WRITE_LOCK = new Object();
 
-    public void ensureExcluded(Path repoRoot, String targetDir) {
+    public void ensureExcluded(Path repoRoot, TargetDir targetDir) {
         Objects.requireNonNull(repoRoot, "repoRoot must not be null");
         Optional<Path> excludeFileOpt = resolveExcludeFile(repoRoot);
         if (excludeFileOpt.isEmpty()) {
@@ -117,9 +117,9 @@ public class GitExcludeManager {
         }
     }
 
-    private List<String> buildRequiredEntries(String targetDir) {
+    private List<String> buildRequiredEntries(TargetDir targetDir) {
         List<String> entries = new ArrayList<>();
-        entries.add(TargetDir.of(targetDir).excludeEntry());
+        entries.add(targetDir.excludeEntry());
         entries.addAll(STANDARD_AGENT_EXCLUDES);
         return entries;
     }

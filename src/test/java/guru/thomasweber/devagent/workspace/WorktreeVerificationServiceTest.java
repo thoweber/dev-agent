@@ -39,25 +39,25 @@ class WorktreeVerificationServiceTest {
         );
 
         when(buildService.hasApplicableBuildSystem(tempDir)).thenReturn(false);
-        assertThat(service.verifyCompileAndTest(taskId, tempDir, "target-agent")).isEmpty();
+        assertThat(service.verifyCompileAndTest(taskId, tempDir, TargetDir.DEFAULT)).isEmpty();
 
         when(buildService.hasApplicableBuildSystem(tempDir)).thenReturn(true);
-        when(buildService.compile(tempDir, "", "target-agent"))
+        when(buildService.compile(tempDir, "", TargetDir.DEFAULT))
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(1).errorLines(List.of("err-1")).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(1).errorLines(List.of()).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
-        when(buildService.test(tempDir, "", "*Test", "target-agent"))
+        when(buildService.test(tempDir, "", "*Test", TargetDir.DEFAULT))
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(0).errorLines(List.of("test-fail")).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
 
-        assertThat(service.verifyCompileAndTest(taskId, tempDir, "target-agent"))
+        assertThat(service.verifyCompileAndTest(taskId, tempDir, TargetDir.DEFAULT))
             .contains("Compilation failed: err-1");
-        assertThat(service.verifyCompileAndTest(taskId, tempDir, "target-agent"))
+        assertThat(service.verifyCompileAndTest(taskId, tempDir, TargetDir.DEFAULT))
             .contains("Compilation failed (exit code 0)");
-        assertThat(service.verifyCompileAndTest(taskId, tempDir, "target-agent"))
+        assertThat(service.verifyCompileAndTest(taskId, tempDir, TargetDir.DEFAULT))
             .contains("Tests failed: test-fail");
-        assertThat(service.verifyCompileAndTest(taskId, tempDir, "target-agent")).isEmpty();
+        assertThat(service.verifyCompileAndTest(taskId, tempDir, TargetDir.DEFAULT)).isEmpty();
         assertThat(uiEvents.events())
             .filteredOn(DiagnosticEvent.class::isInstance)
             .map(DiagnosticEvent.class::cast)

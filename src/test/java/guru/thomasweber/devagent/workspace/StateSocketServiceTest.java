@@ -1,5 +1,9 @@
 package guru.thomasweber.devagent.workspace;
 
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.ChatMessage;
+import guru.thomasweber.devagent.model.Pid;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorkerProcess;
 import guru.thomasweber.devagent.model.WorktreeState;
@@ -31,7 +35,7 @@ class StateSocketServiceTest {
         StateSocketService service = JacksonTestFixture.stateSocketService();
         WorktreeState state = WorktreeStateMother.active("TASK-501", ProcessHandle.current().pid())
             .toBuilder()
-            .lastMessage("Auth failed with token ghp_1234567890abcdefghijklmnopqrstuvwxyz1234")
+            .lastMessage(ChatMessage.of("Auth failed with token ghp_1234567890abcdefghijklmnopqrstuvwxyz1234"))
             .build();
 
         service.writeHeartbeat(tempDir, state);
@@ -42,9 +46,9 @@ class StateSocketServiceTest {
 
         Optional<WorktreeState> loaded = service.readState(tempDir, "TASK-501");
         assertThat(loaded).isPresent();
-        assertThat(loaded.get().taskId()).isEqualTo("TASK-501");
+        assertThat(loaded.get().taskId()).isEqualTo(TaskId.of("TASK-501"));
         assertThat(loaded.get().status()).isEqualTo(TaskStatus.VERIFYING);
-        assertThat(loaded.get().lastMessage()).doesNotContain("ghp_1234567890").contains("***REDACTED_CREDENTIAL***");
+        assertThat(loaded.get().lastMessage().value()).doesNotContain("ghp_1234567890").contains("***REDACTED_CREDENTIAL***");
         assertThat(service.isProcessAlive(loaded.get())).isTrue();
     }
 
@@ -62,7 +66,7 @@ class StateSocketServiceTest {
         Files.writeString(malformedDir.resolve("state.json"), "{not-valid-json");
 
         List<WorktreeState> states = service.readAllStates(tempDir);
-        assertThat(states).extracting(WorktreeState::taskId).containsExactly("TASK-NEW", "TASK-OLD");
+        assertThat(states).extracting(WorktreeState::taskId).containsExactly(TaskId.of("TASK-NEW"), TaskId.of("TASK-OLD"));
         assertThat(service.readState(tempDir, "TASK-MISSING")).isEmpty();
         assertThat(service.readState(tempDir, "TASK-BAD")).isEmpty();
         assertThat(service.resolveWorkerLogFile(tempDir, "TASK-NEW"))
@@ -106,14 +110,14 @@ class StateSocketServiceTest {
         StateSocketService service = JacksonTestFixture.stateSocketService(new SecretRedactionFilter());
 
         WorktreeState blankMsg = WorktreeStateMother.builder("TASK-EDGE")
-            .lastMessage("   ")
+            .lastMessage(ChatMessage.of("   "))
             .build();
         service.writeHeartbeat(tempDir, blankMsg);
 
         Optional<WorktreeState> loaded = service.readState(tempDir, "TASK-EDGE");
         assertThat(loaded).isPresent();
         assertThat(loaded.get().updatedAt()).isNotNull();
-        assertThat(loaded.get().lastMessage()).isEqualTo("   ");
+        assertThat(loaded.get().lastMessage()).isEqualTo(ChatMessage.of("   "));
 
         // Directory named state.json is ignored gracefully
         Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-DIR/state.json"));
@@ -140,15 +144,15 @@ class StateSocketServiceTest {
     void givenSecretBranchAndStalePidStart_whenInvoked_thenSanitizesAndDetectsReuse() throws IOException {
         StateSocketService service = JacksonTestFixture.stateSocketService();
         WorktreeState dirtyBranch = WorktreeStateMother.builder("TASK-REDACT-BR")
-            .branch("feature/ghp_1234567890abcdef1234567890abcdef1234")
-            .lastMessage("ok")
+            .branch(BranchName.of("feature/ghp_1234567890abcdef1234567890abcdef1234"))
+            .lastMessage(ChatMessage.of("ok"))
             .build();
         service.writeHeartbeat(tempDir, dirtyBranch);
 
         assertThat(service.readState(tempDir, "TASK-REDACT-BR"))
             .isPresent()
             .get()
-            .extracting(WorktreeState::branch)
+            .extracting(state -> state.branch().value())
             .asString()
             .doesNotContain("ghp_1234567890abcdef1234567890abcdef1234");
 
@@ -164,7 +168,7 @@ class StateSocketServiceTest {
             .pidStartedAt(WorkerProcess.current().startedAt().orElseThrow())
             .build();
         assertThat(service.isProcessAlive(matchingPidState)).isTrue();
-        assertThat(service.isProcessAlive(WorktreeStateMother.builder("TASK-ZERO").pid(0L).build())).isFalse();
+        assertThat(service.isProcessAlive(WorktreeStateMother.builder("TASK-ZERO").pid(Pid.NONE).build())).isFalse();
 
         // Non-directory .git pointer file blocks mkdirs -> WorkspaceException; regular file in dev-agent-worktrees skipped cleanly
         Path blockedRepo = Files.createDirectories(tempDir.resolve("blocked-socket-repo"));
