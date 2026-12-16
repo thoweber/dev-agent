@@ -197,16 +197,16 @@ class RetrospectiveLearningCoordinatorTest {
         RetrospectiveLearningCoordinator noDbCoordinator = new RetrospectiveLearningCoordinator(distillation, null, uiEvents);
         assertThat(noDbCoordinator.recordAndDistill(
             RetrospectiveDistillationService.DistillationRequest.builder().repoRoot(tempDir).projectId("p").taskId("T-NODB").build()
-        ).taskRunId()).isNull();
+        ).taskRunId()).isZero();
 
         RetrospectiveLearningCoordinator dbCoordinator = new RetrospectiveLearningCoordinator(distillation, persistence, uiEvents);
         assertThat(dbCoordinator.recordAndDistill(
             RetrospectiveDistillationService.DistillationRequest.builder().repoRoot(tempDir).projectId("p").taskId("T-NULLID").build()
-        ).taskRunId()).isNull();
+        ).taskRunId()).isZero();
     }
 
     @Test
-    @DisplayName("Given null retrospective in outcome - when recordAndDistill called - then returns null")
+    @DisplayName("Given empty retrospective in outcome - when recordAndDistill called - then returns normalized default")
     void givenNullRetrospectiveOutcome_whenRecordAndDistill_thenReturnsNull() {
         RetrospectiveDistillationService distillation = mock(RetrospectiveDistillationService.class);
         RetrospectivePersistenceService persistence = mock(RetrospectivePersistenceService.class);
@@ -219,7 +219,7 @@ class RetrospectiveLearningCoordinatorTest {
         );
         assertThat(coordinator.recordAndDistill(
             RetrospectiveDistillationService.DistillationRequest.builder().repoRoot(tempDir).projectId("p").taskId("T-NULLRETRO").build()
-        )).isNull();
+        ).taskRunId()).isZero();
     }
 
     @Test

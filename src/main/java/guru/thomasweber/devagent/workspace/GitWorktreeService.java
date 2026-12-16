@@ -246,12 +246,15 @@ public class GitWorktreeService {
 
     public String createCandidateSnapshot(Path worktreePath) {
         String head = resolveHeadCommit(worktreePath);
-        Optional<ProcessResult> statusOpt = Optional.ofNullable(subprocessExecutor.execute(
-            List.of("git", GIT_STATUS, GIT_PORCELAIN),
-            worktreePath,
-            GIT_TIMEOUT
-        ));
-        if (statusOpt.isEmpty() || !statusOpt.get().isSuccess() || statusOpt.get().stdOut().isBlank()) {
+        ProcessResult status = Objects.requireNonNullElseGet(
+            subprocessExecutor.execute(
+                List.of("git", GIT_STATUS, GIT_PORCELAIN),
+                worktreePath,
+                GIT_TIMEOUT
+            ),
+            GitWorktreeService::emptyFailureResult
+        );
+        if (!status.isSuccess() || status.stdOut().isBlank()) {
             return head;
         }
         Optional<Path> tempIndexOpt = resolveSnapshotIndexPath(worktreePath);
@@ -317,15 +320,18 @@ public class GitWorktreeService {
     }
 
     private Optional<Path> resolveSnapshotIndexPath(Path worktreePath) {
-        Optional<ProcessResult> gitDirOpt = Optional.ofNullable(subprocessExecutor.execute(
-            List.of("git", GIT_REV_PARSE, "--git-dir"),
-            worktreePath,
-            GIT_TIMEOUT
-        ));
-        if (gitDirOpt.isEmpty() || !gitDirOpt.get().isSuccess() || gitDirOpt.get().stdOut().isBlank()) {
+        ProcessResult gitDirResult = Objects.requireNonNullElseGet(
+            subprocessExecutor.execute(
+                List.of("git", GIT_REV_PARSE, "--git-dir"),
+                worktreePath,
+                GIT_TIMEOUT
+            ),
+            GitWorktreeService::emptyFailureResult
+        );
+        if (!gitDirResult.isSuccess() || gitDirResult.stdOut().isBlank()) {
             return Optional.empty();
         }
-        Path gitDir = Path.of(gitDirOpt.get().stdOut().trim());
+        Path gitDir = Path.of(gitDirResult.stdOut().trim());
         if (!gitDir.isAbsolute()) {
             gitDir = worktreePath.resolve(gitDir);
         }
@@ -389,15 +395,18 @@ public class GitWorktreeService {
     }
 
     private void appendUntrackedDiffs(Path worktreePath, StringBuilder diff) {
-        Optional<ProcessResult> untrackedOpt = Optional.ofNullable(subprocessExecutor.execute(
-            List.of("git", "ls-files", "--others", "--exclude-standard"),
-            worktreePath,
-            GIT_TIMEOUT
-        ));
-        if (untrackedOpt.isEmpty() || !untrackedOpt.get().isSuccess() || untrackedOpt.get().stdOut().isBlank()) {
+        ProcessResult untracked = Objects.requireNonNullElseGet(
+            subprocessExecutor.execute(
+                List.of("git", "ls-files", "--others", "--exclude-standard"),
+                worktreePath,
+                GIT_TIMEOUT
+            ),
+            GitWorktreeService::emptyFailureResult
+        );
+        if (!untracked.isSuccess() || untracked.stdOut().isBlank()) {
             return;
         }
-        List<String> files = untrackedOpt.get().stdOut().lines()
+        List<String> files = untracked.stdOut().lines()
             .map(String::trim)
             .filter(line -> !line.isEmpty())
             .filter(GitWorktreeService::isDiffableUntrackedPath)
@@ -420,6 +429,10 @@ public class GitWorktreeService {
                 diff.append(noIndex.stdOut());
             }
         }
+    }
+
+    private static ProcessResult emptyFailureResult() {
+        return ProcessResult.builder().exitCode(-1).build();
     }
 
     private static boolean isDiffableUntrackedPath(String relative) {

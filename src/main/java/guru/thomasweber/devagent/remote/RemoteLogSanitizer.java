@@ -26,6 +26,7 @@ public class RemoteLogSanitizer {
 
     public static final int MAX_PROMPT_CHARS = 8000;
 
+    private static final String RAW_LOG_REQUIRED = "rawLog must not be null";
     private static final Pattern ANSI_PATTERN = Pattern.compile("\\u001B\\[[0-9;]*[A-Za-z]");
     private static final Pattern ACTIONS_TIMESTAMP = Pattern.compile("(?m)^\\d{4}-\\d{2}-\\d{2}T[\\d:.]+Z\\s?");
 
@@ -49,7 +50,7 @@ public class RemoteLogSanitizer {
     }
 
     public SanitizedLog sanitizeFailureLog(String rawLog) {
-        Objects.requireNonNull(rawLog, "rawLog must not be null");
+        Objects.requireNonNull(rawLog, RAW_LOG_REQUIRED);
         if (rawLog.isBlank()) {
             return SanitizedLog.builder().exitCode(1).errorCount(0).errorLines(List.of()).build();
         }
@@ -57,7 +58,7 @@ public class RemoteLogSanitizer {
     }
 
     public SanitizedLog sanitizeFailureLog(Path projectRoot, String rawLog) {
-        Objects.requireNonNull(rawLog, "rawLog must not be null");
+        Objects.requireNonNull(rawLog, RAW_LOG_REQUIRED);
         if (rawLog.isBlank()) {
             return SanitizedLog.builder().exitCode(1).errorCount(0).errorLines(List.of()).build();
         }

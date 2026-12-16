@@ -139,7 +139,8 @@ class GitHubRemoteResolverTest {
         DevAgentConfig config = configLoader.loadFromYaml("");
         GitHubRemoteResolver resolver = new GitHubRemoteResolver(subprocess);
 
-        assertThatThrownBy(() -> resolver.resolve(null, config.delivery().github()))
+        DevAgentConfig.DeliveryConfig.GithubConfig githubConfig = config.delivery().github();
+        assertThatThrownBy(() -> resolver.resolve(null, githubConfig))
             .isInstanceOf(NullPointerException.class);
         assertThat(resolver.resolve(tempDir, config.delivery().github())).isEmpty();
         assertThat(resolver.resolve(tempDir, config.delivery().github())).isEmpty();

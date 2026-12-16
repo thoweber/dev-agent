@@ -34,8 +34,6 @@ import static java.util.Objects.nonNull;
 @RegisterForReflection
 public class RetrospectiveDistillationService {
 
-    private static final String DEFAULT_LESSONS_DIR = ".agents/lessons";
-    private static final String DEFAULT_LEARNED_RULES_DIR = ".agents/rules/learned";
     private static final String DEFAULT_ROOT_CAUSE = "OTHER";
     private static final Pattern NON_SLUG_CHARS = Pattern.compile("[^a-z0-9]+");
     private static final int MAX_SLUG_LENGTH = 64;
@@ -97,6 +95,7 @@ public class RetrospectiveDistillationService {
         BigDecimal costUsd
     ) {
         public DistillationOutcome {
+            retrospective = Objects.requireNonNullElseGet(retrospective, () -> LessonRetrospective.builder().build());
             if (isNull(modelName) || modelName.isBlank()) {
                 modelName = "architect-gate";
             }
@@ -124,27 +123,7 @@ public class RetrospectiveDistillationService {
 
         boolean zeroTurns = request.internalReviewTurns() == 0 && request.remoteRemediationTurns() == 0;
         if (!learningEnabled || (cleanRunSkipEnabled && (zeroTurns || firstSha.equals(finalSha)))) {
-            return DistillationOutcome.builder()
-                .llmInvoked(false)
-                .retrospective(LessonRetrospective.builder()
-                    .projectId(request.projectId())
-                    .taskRunId(request.taskRunId())
-                    .taskId(request.taskId())
-                    .prNumber(request.prNumber())
-                    .firstCandidateSha(firstSha)
-                    .initialPrSha(initialPrSha)
-                    .finalCommitSha(finalSha)
-                    .internalReviewTurns(request.internalReviewTurns())
-                    .remoteRemediationTurns(request.remoteRemediationTurns())
-                    .generalizable(false)
-                    .rootCauseCategory("NONE")
-                    .triggerSource(String.join(",", request.triggerSources()))
-                    .affectedPaths("")
-                    .ruleOutcome(RuleOutcome.NO_RULE)
-                    .bm25RetrievalCount(0)
-                    .createdAt(now)
-                    .build())
-                .build();
+            return buildSkippedOutcome(request, firstSha, initialPrSha, finalSha, now);
         }
 
         Path diffRoot = Objects.requireNonNullElse(request.worktreePath(), request.repoRoot());
@@ -159,40 +138,30 @@ public class RetrospectiveDistillationService {
         }
 
         LlmTelemetryRecorder.startCapture();
-        PostMortemVerdict rawVerdict;
+        PostMortemVerdict verdict;
         Optional<LlmTelemetryRecorder.TokenTelemetry> telemetryOpt;
         try {
-            rawVerdict = architectGatekeeper.conductPostMortem(diff, dossier, existingLearnedRules);
+            verdict = Objects.requireNonNullElseGet(
+                architectGatekeeper.conductPostMortem(diff, dossier, existingLearnedRules),
+                () -> PostMortemVerdict.builder()
+                    .generalizable(false)
+                    .rootCauseCategory("UNKNOWN")
+                    .ruleOutcome(RuleOutcome.NO_RULE)
+                    .lessonTitle("Retrospective for " + request.taskId())
+                    .lessonMarkdown(dossier)
+                    .build()
+            );
             telemetryOpt = LlmTelemetryRecorder.consumeCapture();
         } finally {
             LlmTelemetryRecorder.clear();
         }
-        PostMortemVerdict verdict = Objects.requireNonNullElseGet(
-            rawVerdict,
-            () -> PostMortemVerdict.builder()
-                .generalizable(false)
-                .rootCauseCategory("UNKNOWN")
-                .ruleOutcome(RuleOutcome.NO_RULE)
-                .lessonTitle("Retrospective for " + request.taskId())
-                .lessonMarkdown(dossier)
-                .build()
-        );
 
         Optional<String> lessonRelPath = Optional.empty();
         if (nonNull(request.repoRoot())) {
             lessonRelPath = writeLessonMarkdown(request.repoRoot(), lessonsDirRel, request.taskId(), verdict, dossier);
         }
-        RuleOutcome effectiveOutcome = verdict.ruleOutcome();
-        String sanitizedSlug = null;
-        if (verdict.generalizable()
-            && (effectiveOutcome == RuleOutcome.PROPOSED_NEW || effectiveOutcome == RuleOutcome.AMENDED_EXISTING)) {
-            sanitizedSlug = normalizeSlug(verdict.targetRuleSlug(), request.taskId());
-            if (nonNull(request.repoRoot())) {
-                writeProposedLearnedRule(request.repoRoot(), learnedDirRel, sanitizedSlug, request, verdict);
-            }
-        } else {
-            effectiveOutcome = RuleOutcome.NO_RULE;
-        }
+        String sanitizedSlug = persistProposedRuleIfApplicable(request, verdict, learnedDirRel);
+        RuleOutcome effectiveOutcome = resolveEffectiveRuleOutcome(verdict);
 
         LessonRetrospective retro = LessonRetrospective.builder()
             .projectId(request.projectId())
@@ -210,29 +179,88 @@ public class RetrospectiveDistillationService {
             .affectedPaths(String.join(",", changedFiles))
             .ruleOutcome(effectiveOutcome)
             .targetRuleSlug(sanitizedSlug)
-            .lessonMarkdownPath(lessonRelPath.orElse(null))
+            .lessonMarkdownPath(lessonRelPath.orElse(""))
             .bm25RetrievalCount(0)
             .createdAt(now)
             .build();
 
+        LlmTelemetryRecorder.TokenTelemetry telemetry = telemetryOpt.orElse(
+            new LlmTelemetryRecorder.TokenTelemetry("architect-gate", 0, 0)
+        );
+        return buildCompletedOutcome(retro, telemetry);
+    }
+
+    private static DistillationOutcome buildSkippedOutcome(
+        DistillationRequest request,
+        String firstSha,
+        String initialPrSha,
+        String finalSha,
+        Instant now
+    ) {
+        return DistillationOutcome.builder()
+            .llmInvoked(false)
+            .retrospective(LessonRetrospective.builder()
+                .projectId(request.projectId())
+                .taskRunId(request.taskRunId())
+                .taskId(request.taskId())
+                .prNumber(request.prNumber())
+                .firstCandidateSha(firstSha)
+                .initialPrSha(initialPrSha)
+                .finalCommitSha(finalSha)
+                .internalReviewTurns(request.internalReviewTurns())
+                .remoteRemediationTurns(request.remoteRemediationTurns())
+                .generalizable(false)
+                .rootCauseCategory("NONE")
+                .triggerSource(String.join(",", request.triggerSources()))
+                .affectedPaths("")
+                .ruleOutcome(RuleOutcome.NO_RULE)
+                .bm25RetrievalCount(0)
+                .createdAt(now)
+                .build())
+            .build();
+    }
+
+    private String persistProposedRuleIfApplicable(
+        DistillationRequest request,
+        PostMortemVerdict verdict,
+        String learnedDirRel
+    ) {
+        RuleOutcome outcome = verdict.ruleOutcome();
+        if (!verdict.generalizable()
+            || (outcome != RuleOutcome.PROPOSED_NEW && outcome != RuleOutcome.AMENDED_EXISTING)) {
+            return "";
+        }
+        String sanitizedSlug = normalizeSlug(verdict.targetRuleSlug(), request.taskId());
+        if (nonNull(request.repoRoot())) {
+            writeProposedLearnedRule(request.repoRoot(), learnedDirRel, sanitizedSlug, request, verdict);
+        }
+        return sanitizedSlug;
+    }
+
+    private static RuleOutcome resolveEffectiveRuleOutcome(PostMortemVerdict verdict) {
+        RuleOutcome outcome = verdict.ruleOutcome();
+        if (verdict.generalizable()
+            && (outcome == RuleOutcome.PROPOSED_NEW || outcome == RuleOutcome.AMENDED_EXISTING)) {
+            return outcome;
+        }
+        return RuleOutcome.NO_RULE;
+    }
+
+    private static DistillationOutcome buildCompletedOutcome(
+        LessonRetrospective retro,
+        LlmTelemetryRecorder.TokenTelemetry telemetry
+    ) {
         String capturedModel = "architect-gate";
-        int promptTokens = 0;
-        int completionTokens = 0;
-        if (telemetryOpt.isPresent()) {
-            LlmTelemetryRecorder.TokenTelemetry telemetry = telemetryOpt.get();
-            if (!telemetry.modelName().isBlank()) {
-                capturedModel = telemetry.modelName();
-            }
-            promptTokens = telemetry.promptTokens();
-            completionTokens = telemetry.completionTokens();
+        if (!telemetry.modelName().isBlank()) {
+            capturedModel = telemetry.modelName();
         }
 
         return DistillationOutcome.builder()
             .llmInvoked(true)
             .retrospective(retro)
             .modelName(capturedModel)
-            .promptTokens(promptTokens)
-            .completionTokens(completionTokens)
+            .promptTokens(telemetry.promptTokens())
+            .completionTokens(telemetry.completionTokens())
             .costUsd(BigDecimal.ZERO)
             .build();
     }

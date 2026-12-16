@@ -38,7 +38,8 @@ public class RetrospectivePersistenceService {
 
     @Transactional
     public LessonRetrospective saveRetrospective(LessonRetrospective retrospective) {
-        if (isNull(retrospective) || isNull(retrospective.taskRunId()) || retrospective.taskRunId() <= 0) {
+        Objects.requireNonNull(retrospective, "retrospective must not be null");
+        if (retrospective.taskRunId() <= 0) {
             return retrospective;
         }
         try {
@@ -81,7 +82,8 @@ public class RetrospectivePersistenceService {
 
     @Transactional
     public MetricLog saveMetricLog(MetricLog metricLog) {
-        if (isNull(metricLog) || isNull(metricLog.taskRunId()) || metricLog.taskRunId() <= 0) {
+        Objects.requireNonNull(metricLog, "metricLog must not be null");
+        if (metricLog.taskRunId() <= 0) {
             return metricLog;
         }
         try {
@@ -105,13 +107,17 @@ public class RetrospectivePersistenceService {
     }
 
     private static LessonRetrospective toDomain(LessonRetrospectiveEntity entity) {
-        Long taskRunId = nonNull(entity.taskRun) ? entity.taskRun.id : null;
+        long taskRunId = 0L;
+        if (nonNull(entity.taskRun)) {
+            taskRunId = entity.taskRun.id;
+        }
+        int prNumber = Objects.requireNonNullElse(entity.prNumber, 0);
         return LessonRetrospective.builder()
             .id(entity.id)
             .projectId(entity.projectId)
             .taskRunId(taskRunId)
             .taskId(entity.taskId)
-            .prNumber(entity.prNumber)
+            .prNumber(prNumber)
             .firstCandidateSha(entity.firstCandidateSha)
             .initialPrSha(entity.initialPrSha)
             .finalCommitSha(entity.finalCommitSha)
@@ -147,7 +153,7 @@ public class RetrospectivePersistenceService {
     }
 
     private static String truncate(String value, int maxLen) {
-        if (isNull(value) || value.length() <= maxLen) {
+        if (value.length() <= maxLen) {
             return value;
         }
         return value.substring(0, maxLen);
