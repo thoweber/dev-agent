@@ -6,8 +6,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
-import static java.util.Objects.isNull;
-
 /**
  * Context-aware credential scrubber strictly quarantined for tool outputs and audit logs.
  */
@@ -55,7 +53,7 @@ public class SecretRedactionFilter {
     }
 
     public Optional<String> detectSecretMatchCategory(String input) {
-        if (isNull(input) || input.isBlank()) {
+        if (input.isBlank()) {
             return Optional.empty();
         }
         if (URL_CREDENTIALS.matcher(input).find()) {
@@ -84,7 +82,7 @@ public class SecretRedactionFilter {
     }
 
     public String scrub(String input) {
-        if (isNull(input) || input.isBlank()) {
+        if (input.isBlank()) {
             return input;
         }
         String result = URL_CREDENTIALS.matcher(input).replaceAll("$1" + REDACTED_PLACEHOLDER + "$3");

@@ -11,9 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
-import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 /**
@@ -29,7 +27,7 @@ public class DetachedWorkerLauncher {
 
     @Inject
     public DetachedWorkerLauncher(StateSocketService socketService) {
-        this.socketService = Objects.requireNonNull(socketService, "socketService must not be null");
+        this.socketService = socketService;
     }
 
     public long launchWorker(Path repoRoot, String taskId, String instruction) {
@@ -41,9 +39,6 @@ public class DetachedWorkerLauncher {
     }
 
     public long launchWorker(Path repoRoot, String taskId, String instruction, int verbosityCount, boolean offline) {
-        if (isNull(repoRoot)) {
-            throw new IllegalArgumentException("repoRoot must not be null");
-        }
         Path logFile = socketService.resolveWorkerLogFile(repoRoot, taskId);
         Path worktreeDir = logFile.getParent();
         Path workingDir = repoRoot;
@@ -70,7 +65,7 @@ public class DetachedWorkerLauncher {
         boolean offline
     ) {
         String safeTaskId = TaskId.of(taskId).value();
-        String effectiveInstruction = Objects.requireNonNullElse(instruction, "");
+        String effectiveInstruction = instruction;
         List<String> command = new ArrayList<>();
         String currentExecutable = ProcessHandle.current().info().command().orElse("java");
         String exeName = Path.of(currentExecutable).getFileName().toString().toLowerCase();
@@ -106,21 +101,17 @@ public class DetachedWorkerLauncher {
     }
 
     public long launchCommand(List<String> command, Path workingDir, Path logFile) {
-        if (isNull(command) || command.isEmpty()) {
+        if (command.isEmpty()) {
             throw new IllegalArgumentException("command must not be empty");
         }
         try {
-            if (nonNull(logFile) && nonNull(logFile.getParent())) {
+            if (nonNull(logFile.getParent())) {
                 Files.createDirectories(logFile.getParent());
             }
             ProcessBuilder pb = new ProcessBuilder(command);
-            if (nonNull(workingDir)) {
-                pb.directory(workingDir.toFile());
-            }
-            if (nonNull(logFile)) {
-                pb.redirectOutput(ProcessBuilder.Redirect.appendTo(logFile.toFile()));
-                pb.redirectErrorStream(true);
-            }
+            pb.directory(workingDir.toFile());
+            pb.redirectOutput(ProcessBuilder.Redirect.appendTo(logFile.toFile()));
+            pb.redirectErrorStream(true);
             Process process = pb.start();
             closeChildStdin(process);
             LOG.debugf("Spawned detached process pid=%d workDir=%s logFile=%s", process.pid(), workingDir, logFile);

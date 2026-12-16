@@ -31,9 +31,8 @@ class RemoteEndpointValidatorTest {
     }
 
     @Test
-    @DisplayName("Given null, blank, malformed, unsupported scheme, or non-loopback HTTP URL - when validated - then throws RemoteException")
+    @DisplayName("Given blank, malformed, unsupported scheme, or non-loopback HTTP URL - when validated - then throws RemoteException")
     void givenUnsafeOrInvalidUrl_whenValidated_thenThrowsRemoteException() {
-        assertThatThrownBy(() -> validator.validateEndpointUri(null)).isInstanceOf(RemoteException.class);
         assertThatThrownBy(() -> validator.validateEndpointUri("  ")).isInstanceOf(RemoteException.class);
         assertThatThrownBy(() -> validator.validateEndpointUri("ht!tp://bad uri")).isInstanceOf(RemoteException.class);
         assertThatThrownBy(() -> validator.validateEndpointUri("file:///etc/passwd")).isInstanceOf(RemoteException.class);
@@ -77,7 +76,6 @@ class RemoteEndpointValidatorTest {
         assertThat(RemoteEndpointValidator.isUnsafeRedirectAddress(InetAddress.getByName("fc00::1"))).isTrue();
         assertThat(RemoteEndpointValidator.isUnsafeRedirectAddress(InetAddress.getByName("2001:4860:4860::8888"))).isFalse();
         assertThat(RemoteEndpointValidator.isUnsafeRedirectAddress(InetAddress.getByName("8.8.8.8"))).isFalse();
-        assertThat(RemoteEndpointValidator.isLoopbackHost(null)).isFalse();
         assertThat(RemoteEndpointValidator.isLoopbackHost("::1")).isTrue();
         assertThat(RemoteEndpointValidator.isLoopbackHost("example.com")).isFalse();
     }

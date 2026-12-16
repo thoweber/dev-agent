@@ -66,7 +66,7 @@ class GitExcludeManagerTest {
 
         Files.createDirectories(tempDir.resolve(".git"));
         manager.ensureExcluded(tempDir, "   ");
-        manager.ensureExcluded(tempDir, null);
+        manager.ensureExcluded(tempDir, "");
 
         Path excludeFile = tempDir.resolve(".git/info/exclude");
         assertThat(Files.readAllLines(excludeFile)).contains("target-agent/", ".cache-agent/");

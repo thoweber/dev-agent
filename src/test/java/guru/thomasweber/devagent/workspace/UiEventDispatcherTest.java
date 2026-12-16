@@ -31,7 +31,7 @@ class UiEventDispatcherTest {
         dispatcher.onUiEvent(UiEvent.tokenDelta(
             "T-1", "CODER", "qwen", "token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234"
         ));
-        dispatcher.onUiEvent(UiEvent.toolStarted("T-1", "PLANNING", "GitHub", null));
+        dispatcher.onUiEvent(UiEvent.toolStarted("T-1", "PLANNING", "GitHub", ""));
         dispatcher.onUiEvent(DiffApprovalEvent.builder()
             .taskId("T-1")
             .relativePath("src/A.java")

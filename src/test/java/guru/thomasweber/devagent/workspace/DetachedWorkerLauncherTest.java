@@ -6,6 +6,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -47,7 +49,7 @@ class DetachedWorkerLauncherTest {
     }
 
     @Test
-    @DisplayName("Given invalid executable or null arguments - when launchCommand or launchWorker called - then throws WorkspaceException or SecurityException")
+    @DisplayName("Given invalid executable or empty command - when launchCommand or launchWorker called - then throws WorkspaceException or SecurityException")
     void givenInvalidArguments_whenCalled_thenThrowsExpectedException() {
         DetachedWorkerLauncher launcher = JacksonTestFixture.detachedWorkerLauncher();
 
@@ -60,41 +62,38 @@ class DetachedWorkerLauncherTest {
         List<String> missingCommand = List.of("/nonexistent/binary/xyz-999");
         assertThatThrownBy(() -> launcher.launchCommand(missingCommand, tempDir, logFile))
             .isInstanceOf(WorkspaceException.class);
-        assertThatThrownBy(() -> launcher.launchWorker(null, "TASK-1", "story"))
-            .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> launcher.launchCommand(List.of(), tempDir, logFile))
-            .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> launcher.launchCommand(null, tempDir, logFile))
             .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    @DisplayName("Given jar classpath or null workingDir/logFile - when buildWorkerCommand and launchCommand called - then resolves cleanly")
-    void givenJarClasspathAndNullOptionalPaths_whenInvoked_thenResolvesCleanly() {
+    @DisplayName("Given jar classpath and command launch - when buildWorkerCommand and launchCommand called - then resolves cleanly")
+    void givenJarClasspathAndValidPaths_whenInvoked_thenResolvesCleanly() throws IOException {
         DetachedWorkerLauncher launcher = JacksonTestFixture.detachedWorkerLauncher();
         String originalClasspath = System.getProperty("java.class.path");
         String originalSunCmd = System.getProperty("sun.java.command");
         try {
             System.setProperty("java.class.path", "/opt/dev-agent/quarkus-run.jar");
-            List<String> jarCmd = launcher.buildWorkerCommand(tempDir, "TASK-703", null);
+            List<String> jarCmd = launcher.buildWorkerCommand(tempDir, "TASK-703", "");
             assertThat(jarCmd).contains("-jar", "/opt/dev-agent/quarkus-run.jar", "worker", "--task-id", "TASK-703", "--instruction=");
 
-            System.setProperty("java.class.path", "/opt/a:/opt/b");
+            String multiJarClasspath = "/opt/a.jar" + File.pathSeparator + "/opt/b.jar";
+            System.setProperty("java.class.path", multiJarClasspath);
             System.setProperty("sun.java.command", "");
             List<String> fallbackMainCmd = launcher.buildWorkerCommand(tempDir, "TASK-704", "inst");
-            assertThat(fallbackMainCmd).contains("-cp", "/opt/a:/opt/b", "io.quarkus.runner.GeneratedMain");
+            assertThat(fallbackMainCmd).contains("-cp", multiJarClasspath, "io.quarkus.runner.GeneratedMain");
 
             System.setProperty("sun.java.command", "quarkus-run.jar --verbose");
             List<String> jarMainFallback = launcher.buildWorkerCommand(tempDir, "TASK-705", "inst");
-            assertThat(jarMainFallback).contains("-cp", "/opt/a:/opt/b", "io.quarkus.runner.GeneratedMain");
+            assertThat(jarMainFallback).contains("-cp", multiJarClasspath, "io.quarkus.runner.GeneratedMain");
 
             System.setProperty("sun.java.command", "guru.thomasweber.devagent.Main arg1");
             List<String> mainClassCmd = launcher.buildWorkerCommand(tempDir, "TASK-706", "inst");
-            assertThat(mainClassCmd).contains("-cp", "/opt/a:/opt/b", "guru.thomasweber.devagent.Main");
+            assertThat(mainClassCmd).contains("-cp", multiJarClasspath, "guru.thomasweber.devagent.Main");
 
             System.setProperty("sun.java.command", "quarkus");
             List<String> noDotMainCmd = launcher.buildWorkerCommand(tempDir, "TASK-707", "inst");
-            assertThat(noDotMainCmd).contains("-cp", "/opt/a:/opt/b", "io.quarkus.runner.GeneratedMain");
+            assertThat(noDotMainCmd).contains("-cp", multiJarClasspath, "io.quarkus.runner.GeneratedMain");
         } finally {
             if (originalClasspath != null) {
                 System.setProperty("java.class.path", originalClasspath);
@@ -104,10 +103,17 @@ class DetachedWorkerLauncherTest {
             }
         }
 
-        long pid = launcher.launchCommand(List.of("sh", "-c", "true"), tempDir, null);
+        Path nestedLog = tempDir.resolve("logs/worker.log");
+        long pid = launcher.launchCommand(List.of("sh", "-c", "true"), tempDir, nestedLog);
         assertThat(pid).isPositive();
-        long pidNoDirs = launcher.launchCommand(List.of("sh", "-c", "true"), null, null);
-        assertThat(pidNoDirs).isPositive();
+
+        Path relLog = Path.of("detached-test-worker.log");
+        try {
+            long relPid = launcher.launchCommand(List.of("sh", "-c", "true"), tempDir, relLog);
+            assertThat(relPid).isPositive();
+        } finally {
+            Files.deleteIfExists(relLog);
+        }
     }
 
     @Test
