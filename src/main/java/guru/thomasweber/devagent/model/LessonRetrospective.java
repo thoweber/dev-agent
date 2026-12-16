@@ -4,7 +4,6 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import lombok.Builder;
 
 import java.time.Instant;
-import java.util.Objects;
 
 /**
  * Immutable domain model mirroring {@code lesson_retrospectives} persistence records (ADR-012, ADR-017).
@@ -33,12 +32,22 @@ public record LessonRetrospective(
     Instant createdAt,
     Instant reviewedAt
 ) {
-    public LessonRetrospective {
-        taskRunId = Objects.requireNonNullElse(taskRunId, 0L);
-        prNumber = Objects.requireNonNullElse(prNumber, 0);
-        triggerSource = Objects.requireNonNullElse(triggerSource, "");
-        affectedPaths = Objects.requireNonNullElse(affectedPaths, "");
-        targetRuleSlug = Objects.requireNonNullElse(targetRuleSlug, "");
-        lessonMarkdownPath = Objects.requireNonNullElse(lessonMarkdownPath, "");
+    public static class LessonRetrospectiveBuilder {
+        private Long id = 0L;
+        private String projectId = "";
+        private Long taskRunId = 0L;
+        private String taskId = "";
+        private Integer prNumber = 0;
+        private String firstCandidateSha = "";
+        private String initialPrSha = "";
+        private String finalCommitSha = "";
+        private String rootCauseCategory = "";
+        private String triggerSource = "";
+        private String affectedPaths = "";
+        private RuleOutcome ruleOutcome = RuleOutcome.NO_RULE;
+        private String targetRuleSlug = "";
+        private String lessonMarkdownPath = "";
+        private Instant createdAt = Instant.EPOCH;
+        private Instant reviewedAt = Instant.EPOCH;
     }
 }

@@ -16,6 +16,7 @@ import picocli.CommandLine;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -194,8 +195,8 @@ class StatusCommandTest {
     void testStatusAllEdgeCasesAndJsonFailure() throws IOException {
         StateSocketService socketService = JacksonTestFixture.stateSocketService();
         socketService.writeHeartbeat(tempDir, WorktreeStateMother.queued("TASK-Q1").toBuilder()
-            .cost(null)
-            .branch(null)
+            .cost(BigDecimal.ZERO)
+            .branch("")
             .build());
         Files.createDirectories(tempDir.resolve(".agents/runs"));
         Files.writeString(tempDir.resolve(".agents/runs/ignore-no-id.md"), """

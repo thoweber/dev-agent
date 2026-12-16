@@ -40,14 +40,13 @@ public class MavenBuildSystem implements BackendBuildSystem {
     private static final String MVN_FALLBACK = "mvn";
     private static final String BUILD_DIR_PROPERTY = "-Dproject.build.directory=";
     private static final String GOAL_TEST_COMPILE = "test-compile";
-    private static final String PROJECT_ROOT_REQUIRED = "projectRoot must not be null";
     private static final Pattern POM_SONAR_KEY = Pattern.compile("<sonar\\.projectKey>([^<]+)</sonar\\.projectKey>");
 
     private final MavenOutputParser outputParser;
 
     @Inject
     public MavenBuildSystem(MavenOutputParser outputParser) {
-        this.outputParser = Objects.requireNonNullElseGet(outputParser, MavenOutputParser::new);
+        this.outputParser = outputParser;
     }
 
     public MavenBuildSystem() {
@@ -61,14 +60,12 @@ public class MavenBuildSystem implements BackendBuildSystem {
 
     @Override
     public boolean isApplicable(Path projectRoot) {
-        Objects.requireNonNull(projectRoot, PROJECT_ROOT_REQUIRED);
         Path pom = projectRoot.resolve(POM_XML);
         return Files.exists(pom, LinkOption.NOFOLLOW_LINKS) && Files.isRegularFile(pom, LinkOption.NOFOLLOW_LINKS);
     }
 
     @Override
     public String resolveExecutable(Path projectRoot) {
-        Objects.requireNonNull(projectRoot, PROJECT_ROOT_REQUIRED);
         boolean isWindows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
         if (isWindows) {
             return resolveWindowsWrapper(projectRoot);
@@ -132,7 +129,6 @@ public class MavenBuildSystem implements BackendBuildSystem {
         String targetDir,
         ErrorProneSpec errorProneSpec
     ) {
-        Objects.requireNonNull(projectRoot, PROJECT_ROOT_REQUIRED);
         if (!errorProneSpec.enabled()) {
             return buildCompileCommand(projectRoot, modulePath, targetDir);
         }
@@ -215,17 +211,16 @@ public class MavenBuildSystem implements BackendBuildSystem {
 
     @Override
     public SanitizedLog sanitizeOutput(String rawStdout, String rawStderr) {
-        return outputParser.parse(Objects.requireNonNullElse(rawStdout, ""), Objects.requireNonNullElse(rawStderr, ""));
+        return outputParser.parse(rawStdout, rawStderr);
     }
 
     @Override
     public SanitizedLog sanitizeOutput(int exitCode, String rawStdout, String rawStderr) {
-        return outputParser.parse(exitCode, Objects.requireNonNullElse(rawStdout, ""), Objects.requireNonNullElse(rawStderr, ""));
+        return outputParser.parse(exitCode, rawStdout, rawStderr);
     }
 
     @Override
     public Optional<String> resolveSonarProjectKey(Path projectRoot) {
-        Objects.requireNonNull(projectRoot, PROJECT_ROOT_REQUIRED);
         Path pom = projectRoot.resolve(POM_XML);
         if (!Files.isRegularFile(pom, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(pom)) {
             return Optional.empty();

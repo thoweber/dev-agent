@@ -4,7 +4,6 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import lombok.Builder;
 
 import java.util.List;
-import java.util.Objects;
 
 /**
  * Declarative static-analysis compiler configuration supplied by a framework convention SPI.
@@ -19,6 +18,13 @@ public record ErrorProneSpec(
     List<String> compilerArgs
 ) {
     public ErrorProneSpec {
-        compilerArgs = List.copyOf(Objects.requireNonNullElse(compilerArgs, List.of()));
+        compilerArgs = List.copyOf(compilerArgs);
+    }
+
+    public static class ErrorProneSpecBuilder {
+        private String groupId = "";
+        private String artifactId = "";
+        private String version = "";
+        private List<String> compilerArgs = List.of();
     }
 }

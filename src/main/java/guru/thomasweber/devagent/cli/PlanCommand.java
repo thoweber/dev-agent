@@ -12,6 +12,7 @@ import io.quarkus.arc.Unremovable;
 import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.event.Event;
 import jakarta.inject.Inject;
+import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
@@ -25,6 +26,7 @@ import java.util.Optional;
 import java.util.concurrent.Callable;
 
 import static java.util.Objects.isNull;
+import static java.util.Objects.nonNull;
 
 @Dependent
 @Unremovable
@@ -44,10 +46,10 @@ public class PlanCommand extends BaseAgentCommand implements Callable<Integer> {
     @Option(names = {"--offline"}, description = "Run strictly with offline local Ollama models")
     private boolean offline;
 
-    private final Optional<CognitivePlanner> cognitivePlanner;
-    private final Optional<CognitiveContextLoader> contextLoader;
+    private final @Nullable CognitivePlanner cognitivePlanner;
+    private final @Nullable CognitiveContextLoader contextLoader;
     private final DevAgentConfigLoader configLoader;
-    private final Optional<Event<UiEvent>> uiEvents;
+    private final @Nullable Event<UiEvent> uiEvents;
 
     @Inject
     public PlanCommand(
@@ -56,17 +58,17 @@ public class PlanCommand extends BaseAgentCommand implements Callable<Integer> {
         DevAgentConfigLoader configLoader,
         Event<UiEvent> uiEvents
     ) {
-        this.cognitivePlanner = Optional.ofNullable(cognitivePlanner);
-        this.contextLoader = Optional.ofNullable(contextLoader);
-        this.configLoader = Objects.requireNonNullElseGet(configLoader, DevAgentConfigLoader::new);
-        this.uiEvents = Optional.ofNullable(uiEvents);
+        this.cognitivePlanner = cognitivePlanner;
+        this.contextLoader = contextLoader;
+        this.configLoader = configLoader;
+        this.uiEvents = uiEvents;
     }
 
     public PlanCommand() {
-        this.cognitivePlanner = Optional.empty();
-        this.contextLoader = Optional.empty();
+        this.cognitivePlanner = null;
+        this.contextLoader = null;
         this.configLoader = new DevAgentConfigLoader();
-        this.uiEvents = Optional.empty();
+        this.uiEvents = null;
     }
 
     @Override
@@ -77,7 +79,7 @@ public class PlanCommand extends BaseAgentCommand implements Callable<Integer> {
     @Override
     public Integer call() {
         PrintWriter out = getOut();
-        if (isNull(story) || story.isBlank()) {
+        if (story.isBlank()) {
             out.println("[dev-agent] Please provide a requirement or story description to plan.");
             return 0;
         }
@@ -87,7 +89,7 @@ public class PlanCommand extends BaseAgentCommand implements Callable<Integer> {
             out.println("[dev-agent] " + offlineMsg);
             emitInfo(offlineMsg);
         }
-        if (cognitivePlanner.isEmpty() || contextLoader.isEmpty()) {
+        if (isNull(cognitivePlanner) || isNull(contextLoader)) {
             return 0;
         }
         Path repoRoot = getWorkspaceRoot();
@@ -101,17 +103,18 @@ public class PlanCommand extends BaseAgentCommand implements Callable<Integer> {
                 return 1;
             }
         }
-        CognitiveContext ctx = contextLoader.get().load(repoRoot, repoRoot, story, config);
-        Optional.ofNullable(cognitivePlanner.get().draftPlan("plan", story, ctx)).ifPresent(plan -> {
-            renderPlan(out, plan);
-            emitInfo("Plan drafted: " + plan.summary());
-            confirmInteractive(out);
-        });
+        CognitiveContext ctx = contextLoader.load(repoRoot, repoRoot, story, config);
+        ImplementationPlan plan = cognitivePlanner.draftPlan("plan", story, ctx);
+        renderPlan(out, plan);
+        emitInfo("Plan drafted: " + plan.summary());
+        confirmInteractive(out);
         return 0;
     }
 
     private void emitInfo(String message) {
-        uiEvents.ifPresent(events -> events.fire(UiEvent.info("plan", CognitivePhase.PLANNING.name(), message)));
+        if (nonNull(uiEvents)) {
+            uiEvents.fire(UiEvent.info("plan", CognitivePhase.PLANNING.name(), message));
+        }
     }
 
     private static boolean isLocalProvider(String provider) {
@@ -120,7 +123,7 @@ public class PlanCommand extends BaseAgentCommand implements Callable<Integer> {
     }
 
     private void renderPlan(PrintWriter out, ImplementationPlan plan) {
-        out.println("[dev-agent] Plan Summary: " + Objects.requireNonNullElse(plan.summary(), ""));
+        out.println("[dev-agent] Plan Summary: " + plan.summary());
         for (int i = 0; i < plan.phases().size(); i++) {
             out.printf("  %d. %s%n", i + 1, plan.phases().get(i));
         }

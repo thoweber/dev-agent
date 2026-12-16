@@ -258,14 +258,14 @@ class TaskPersistenceServiceTest {
             assertThat(saved.status()).isEqualTo(TaskStatus.GREEN_PATCH);
             assertThat(saved.branch()).isEqualTo("feature/TASK-2");
 
-            // Also test null createdAt triggers Instant.now()
-            TaskRun domainWithoutCreated = domainWithTimestamps.toBuilder().createdAt(null).build();
+            // Also verify persistence with defaulted Instant.EPOCH timestamps
+            TaskRun domainWithoutCreated = domainWithTimestamps.toBuilder().createdAt(Instant.EPOCH).build();
             TaskRun savedWithoutCreated = service.saveTask(domainWithoutCreated);
             assertThat(savedWithoutCreated.createdAt()).isNotNull();
         }
 
         try (MockedStatic<TaskRunEntity> mockedTask = mockStatic(TaskRunEntity.class)) {
-            // Case 2: Existing entity without timestamps provided in domain
+            // Case 2: Existing entity updated from completed domain model
             TaskRunEntity existing = new TaskRunEntity();
             existing.id = 15L;
             existing.projectId = "org/repo";
@@ -275,11 +275,7 @@ class TaskPersistenceServiceTest {
             mockedTask.when(() -> TaskRunEntity.findByProjectAndTask("org/repo", "TASK-2"))
                 .thenReturn(existing);
 
-            TaskRun domainWithoutTimestamps = TaskRunMother.completed("org/repo", "TASK-2")
-                .toBuilder()
-                .createdAt(null)
-                .updatedAt(null)
-                .build();
+            TaskRun domainWithoutTimestamps = TaskRunMother.completed("org/repo", "TASK-2");
 
             TaskRun savedExisting = service.saveTask(domainWithoutTimestamps);
             assertThat(savedExisting).isNotNull();

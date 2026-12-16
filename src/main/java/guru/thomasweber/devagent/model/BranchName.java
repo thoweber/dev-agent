@@ -42,18 +42,12 @@ public record BranchName(@JsonValue String value) {
     }
 
     public static BranchName forTask(TaskId taskId) {
-        if (isNull(taskId)) {
-            throw new SecurityException("TaskId must not be null when deriving branch name");
-        }
         return new BranchName("feature/" + taskId.value());
     }
 
     public static BranchName render(String template, TaskId taskId, String storySlug) {
-        if (isNull(taskId)) {
-            throw new SecurityException("TaskId must not be null when rendering branch name");
-        }
         String effectiveTemplate = DEFAULT_TEMPLATE;
-        if (!isNull(template) && !template.isBlank()) {
+        if (!template.isBlank()) {
             effectiveTemplate = template.trim();
         }
         String rendered = effectiveTemplate
@@ -68,7 +62,7 @@ public record BranchName(@JsonValue String value) {
     }
 
     private static String sanitizeSlug(String storySlug) {
-        if (isNull(storySlug) || storySlug.isBlank()) {
+        if (storySlug.isBlank()) {
             return "task";
         }
         String replaced = storySlug.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-");

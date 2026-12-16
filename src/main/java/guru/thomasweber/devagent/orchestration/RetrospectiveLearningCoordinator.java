@@ -10,10 +10,10 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Event;
 import jakarta.inject.Inject;
+import org.jspecify.annotations.Nullable;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.Objects;
 
 import static java.util.Objects.nonNull;
 
@@ -25,8 +25,8 @@ import static java.util.Objects.nonNull;
 public class RetrospectiveLearningCoordinator {
 
     private final RetrospectiveDistillationService distillationService;
-    private final RetrospectivePersistenceService persistenceService;
-    private final Event<UiEvent> uiEvents;
+    private final @Nullable RetrospectivePersistenceService persistenceService;
+    private final @Nullable Event<UiEvent> uiEvents;
 
     @Inject
     public RetrospectiveLearningCoordinator(
@@ -36,6 +36,15 @@ public class RetrospectiveLearningCoordinator {
     ) {
         this.distillationService = distillationService;
         this.persistenceService = persistenceService;
+        this.uiEvents = uiEvents;
+    }
+
+    public RetrospectiveLearningCoordinator(
+        RetrospectiveDistillationService distillationService,
+        Event<UiEvent> uiEvents
+    ) {
+        this.distillationService = distillationService;
+        this.persistenceService = null;
         this.uiEvents = uiEvents;
     }
 
@@ -54,7 +63,7 @@ public class RetrospectiveLearningCoordinator {
             String modelName = outcome.modelName();
             int promptTokens = outcome.promptTokens();
             int completionTokens = outcome.completionTokens();
-            BigDecimal costUsd = Objects.requireNonNullElse(outcome.costUsd(), BigDecimal.ZERO);
+            BigDecimal costUsd = outcome.costUsd();
             if (nonNull(persistenceService) && retro.taskRunId() > 0) {
                 try {
                     persistenceService.saveMetricLog(MetricLog.builder()

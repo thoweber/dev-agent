@@ -73,7 +73,7 @@ class RemoteLogSanitizerTest {
         assertThat(sanitizer.sanitizeFailureLog("   ").errorLines()).isEmpty();
         assertThat(sanitizer.sanitizeFailureLog(tempDir, "").errorLines()).isEmpty();
         assertThat(sanitizer.sanitizeFailureLog(tempDir, "   ").errorLines()).isEmpty();
-        assertThat(new RemoteLogSanitizer(null, null).formatForPrompt("Plain stdout line without error prefix"))
+        assertThat(new RemoteLogSanitizer().formatForPrompt("Plain stdout line without error prefix"))
             .isEqualTo("Plain stdout line without error prefix");
     }
 }

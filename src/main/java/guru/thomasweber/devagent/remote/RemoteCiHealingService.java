@@ -11,7 +11,6 @@ import guru.thomasweber.devagent.model.DeliveryDuration;
 import guru.thomasweber.devagent.model.GitHubCoordinate;
 import guru.thomasweber.devagent.model.LoopAction;
 import guru.thomasweber.devagent.tool.CodeWorkspaceTools;
-import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -24,7 +23,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -91,16 +89,13 @@ public class RemoteCiHealingService {
         Clock clock,
         Consumer<Duration> sleeper
     ) {
-        this.ciGateway = Objects.requireNonNullElseGet(ciGateway, GitHubCiGateway::new);
+        this.ciGateway = ciGateway;
         this.remediationAiService = remediationAiService;
-        this.adrRetriever = Objects.requireNonNullElseGet(adrRetriever, AdrContextRetriever::new);
-        this.branchPublisher = Objects.requireNonNullElseGet(
-            branchPublisher,
-            () -> new VerifiedBranchPublisher(new GitWorktreeService())
-        );
-        this.circuitBreaker = Objects.requireNonNullElseGet(circuitBreaker, LoopCircuitBreaker::new);
-        this.clock = Objects.requireNonNullElseGet(clock, Clock::systemUTC);
-        this.sleeper = Objects.requireNonNullElse(sleeper, PollingBackoff::sleepSafely);
+        this.adrRetriever = adrRetriever;
+        this.branchPublisher = branchPublisher;
+        this.circuitBreaker = circuitBreaker;
+        this.clock = clock;
+        this.sleeper = sleeper;
     }
 
     @RegisterForReflection
@@ -129,6 +124,11 @@ public class RemoteCiHealingService {
         int turnsUsed,
         String summary
     ) {
+        public static class CiHealingResultBuilder {
+            private CiCheckStatus status = CiCheckStatus.PASSED;
+            private String headSha = "";
+            private String summary = "";
+        }
     }
 
     public CiHealingResult pollAndHeal(CiHealingRequest request) {
@@ -297,13 +297,10 @@ public class RemoteCiHealingService {
         int limit = Math.min(failingRuns.size(), 3);
         for (int i = 0; i < limit; i++) {
             CiCheckRun candidate = failingRuns.get(i);
-            CiCheckRun enriched = Objects.requireNonNullElse(
-                ciGateway.fetchFailingCheckRunWithLog(coord, token, candidate, worktreePath),
-                candidate
-            );
+            CiCheckRun enriched = ciGateway.fetchFailingCheckRunWithLog(coord, token, candidate, worktreePath);
             sb.append("### Failing CI Job: ").append(enriched.name())
                 .append(" (conclusion=").append(enriched.conclusion()).append(")\n")
-                .append(Objects.requireNonNullElse(enriched.logExcerpt(), ""))
+                .append(enriched.logExcerpt())
                 .append('\n');
         }
         return sb.toString();

@@ -26,13 +26,12 @@ public class RetrospectiveArtifactStore {
     private static final int MAX_LEARNED_RULES_READ = 20;
     private static final int MAX_LEARNED_RULE_BYTES = 4096;
     private static final String NO_LEARNED_RULES_MESSAGE = "No existing learned rules.";
-    private static final String REPO_ROOT_REQUIRED = "repoRoot must not be null";
 
     private final SecretRedactionFilter secretFilter;
 
     @Inject
     public RetrospectiveArtifactStore(SecretRedactionFilter secretFilter) {
-        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
+        this.secretFilter = secretFilter;
     }
 
     public RetrospectiveArtifactStore() {
@@ -40,10 +39,6 @@ public class RetrospectiveArtifactStore {
     }
 
     public Optional<String> writeLessonMarkdown(Path repoRoot, String lessonsDirRel, String safeTaskId, String markdownContent) {
-        Objects.requireNonNull(repoRoot, REPO_ROOT_REQUIRED);
-        Objects.requireNonNull(lessonsDirRel, "lessonsDirRel must not be null");
-        Objects.requireNonNull(safeTaskId, "safeTaskId must not be null");
-        Objects.requireNonNull(markdownContent, "markdownContent must not be null");
         String relPath = Path.of(lessonsDirRel, safeTaskId + ".md").toString().replace('\\', '/');
         try {
             WorkspaceJailValidator jail = new WorkspaceJailValidator(repoRoot);
@@ -58,10 +53,6 @@ public class RetrospectiveArtifactStore {
     }
 
     public void writeProposedLearnedRule(Path repoRoot, String learnedDirRel, String slug, String markdownContent) {
-        Objects.requireNonNull(repoRoot, REPO_ROOT_REQUIRED);
-        Objects.requireNonNull(learnedDirRel, "learnedDirRel must not be null");
-        Objects.requireNonNull(slug, "slug must not be null");
-        Objects.requireNonNull(markdownContent, "markdownContent must not be null");
         String relPath = Path.of(learnedDirRel, slug + ".md").toString().replace('\\', '/');
         try {
             WorkspaceJailValidator jail = new WorkspaceJailValidator(repoRoot);
@@ -81,8 +72,6 @@ public class RetrospectiveArtifactStore {
     }
 
     public String readExistingLearnedRules(Path repoRoot, String learnedDirRel) {
-        Objects.requireNonNull(repoRoot, REPO_ROOT_REQUIRED);
-        Objects.requireNonNull(learnedDirRel, "learnedDirRel must not be null");
         try {
             WorkspaceJailValidator jail = new WorkspaceJailValidator(repoRoot);
             Path learnedDir = jail.validateAndResolve(learnedDirRel);

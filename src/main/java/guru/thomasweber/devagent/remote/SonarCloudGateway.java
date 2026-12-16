@@ -6,12 +6,10 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
-import org.jspecify.annotations.Nullable;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-
+import java.util.Optional;
 
 /**
  * Boundary gateway mapping SonarCloud Web API payloads into immutable
@@ -28,7 +26,7 @@ public class SonarCloudGateway {
 
     @Inject
     public SonarCloudGateway(RemoteClientFactory clientFactory) {
-        this.clientFactory = Objects.requireNonNullElseGet(clientFactory, RemoteClientFactory::new);
+        this.clientFactory = clientFactory;
     }
 
     public SonarCloudGateway() {
@@ -37,11 +35,7 @@ public class SonarCloudGateway {
 
     public String fetchQualityGateStatus(String hostUrl, String sonarToken, String projectKey, long prNumber) {
         SonarCloudRestClient sonarClient = clientFactory.createSonarCloudRestClient(hostUrl);
-        @Nullable String authHeader = RemoteAuthHeaders.formatSonarBasicAuth(sonarToken).orElse(null);
-        SonarCloudDtos.SonarQualityGateResponse gate = sonarClient.getQualityGateStatus(
-            authHeader, projectKey, prNumber, null
-        );
-        return extractGateStatus(gate);
+        return extractGateStatus(fetchGateResponse(sonarClient, sonarToken, projectKey, prNumber));
     }
 
     public SonarQualityGateResult fetchQualityGateAndIssues(
@@ -51,30 +45,50 @@ public class SonarCloudGateway {
         long prNumber
     ) {
         SonarCloudRestClient sonarClient = clientFactory.createSonarCloudRestClient(hostUrl);
-        @Nullable String authHeader = RemoteAuthHeaders.formatSonarBasicAuth(sonarToken).orElse(null);
-        SonarCloudDtos.SonarQualityGateResponse gate = sonarClient.getQualityGateStatus(
-            authHeader, projectKey, prNumber, null
-        );
-        String status = extractGateStatus(gate);
+        String status = extractGateStatus(fetchGateResponse(sonarClient, sonarToken, projectKey, prNumber));
         if ("OK".equalsIgnoreCase(status) || "NONE".equalsIgnoreCase(status)) {
             return new SonarQualityGateResult(status, List.of());
         }
-        List<SonarIssue> issues = fetchAllOpenPrIssues(sonarClient, authHeader, projectKey, prNumber);
+        List<SonarIssue> issues = fetchAllOpenPrIssues(sonarClient, sonarToken, projectKey, prNumber);
         return new SonarQualityGateResult(status, issues);
+    }
+
+    private static SonarCloudDtos.SonarQualityGateResponse fetchGateResponse(
+        SonarCloudRestClient sonarClient,
+        String sonarToken,
+        String projectKey,
+        long prNumber
+    ) {
+        Optional<String> authHeader = RemoteAuthHeaders.formatSonarBasicAuth(sonarToken);
+        if (authHeader.isPresent()) {
+            return sonarClient.getPullRequestQualityGateStatus(authHeader.get(), projectKey, prNumber);
+        }
+        return sonarClient.getPublicPullRequestQualityGateStatus(projectKey, prNumber);
     }
 
     private static List<SonarIssue> fetchAllOpenPrIssues(
         SonarCloudRestClient sonarClient,
-        @Nullable String authHeader,
+        String sonarToken,
         String projectKey,
         long prNumber
     ) {
+        Optional<String> authHeader = RemoteAuthHeaders.formatSonarBasicAuth(sonarToken);
         List<SonarIssue> all = new ArrayList<>();
         int page = 1;
         boolean hasMorePages = true;
         while (hasMorePages && all.size() < MAX_SONARCLOUD_RESULTS && (page * PAGE_SIZE) <= MAX_SONARCLOUD_RESULTS) {
+            SonarCloudDtos.SonarIssuesSearchResponse rawResponse;
+            if (authHeader.isPresent()) {
+                rawResponse = sonarClient.searchPullRequestIssues(
+                    authHeader.get(), projectKey, prNumber, "false", PAGE_SIZE, page
+                );
+            } else {
+                rawResponse = sonarClient.searchPublicPullRequestIssues(
+                    projectKey, prNumber, "false", PAGE_SIZE, page
+                );
+            }
             SonarCloudDtos.SonarIssuesSearchResponse resp = Objects.requireNonNullElseGet(
-                sonarClient.searchIssues(authHeader, projectKey, prNumber, "false", PAGE_SIZE, page),
+                rawResponse,
                 () -> SonarCloudDtos.SonarIssuesSearchResponse.builder().build()
             );
             if (resp.issues().isEmpty()) {

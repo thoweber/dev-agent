@@ -1,5 +1,6 @@
 package guru.thomasweber.devagent.entity;
 
+import guru.thomasweber.devagent.model.CognitivePhase;
 import guru.thomasweber.devagent.model.LessonRetrospective;
 import guru.thomasweber.devagent.model.MetricLog;
 import guru.thomasweber.devagent.model.RuleOutcome;
@@ -54,20 +55,23 @@ public class RetrospectivePersistenceService {
                 entity = new LessonRetrospectiveEntity();
                 entity.projectId = projectId;
                 entity.taskId = taskId;
-                entity.createdAt = Objects.requireNonNullElseGet(retrospective.createdAt(), Instant::now);
+                entity.createdAt = retrospective.createdAt();
             }
             entity.taskRun = taskRun;
             entity.prNumber = retrospective.prNumber();
-            entity.firstCandidateSha = truncate(Objects.requireNonNullElse(retrospective.firstCandidateSha(), "HEAD"), 64);
-            entity.initialPrSha = truncate(Objects.requireNonNullElse(retrospective.initialPrSha(), entity.firstCandidateSha), 64);
-            entity.finalCommitSha = truncate(Objects.requireNonNullElse(retrospective.finalCommitSha(), entity.initialPrSha), 64);
+            String firstSha = defaultIfBlank(retrospective.firstCandidateSha(), "HEAD");
+            String initialSha = defaultIfBlank(retrospective.initialPrSha(), firstSha);
+            String finalSha = defaultIfBlank(retrospective.finalCommitSha(), initialSha);
+            entity.firstCandidateSha = truncate(firstSha, 64);
+            entity.initialPrSha = truncate(initialSha, 64);
+            entity.finalCommitSha = truncate(finalSha, 64);
             entity.internalReviewTurns = retrospective.internalReviewTurns();
             entity.remoteRemediationTurns = retrospective.remoteRemediationTurns();
             entity.generalizable = retrospective.generalizable();
-            entity.rootCauseCategory = truncate(Objects.requireNonNullElse(retrospective.rootCauseCategory(), "NONE"), 64);
+            entity.rootCauseCategory = truncate(defaultIfBlank(retrospective.rootCauseCategory(), "NONE"), 64);
             entity.triggerSource = truncate(retrospective.triggerSource(), 128);
             entity.affectedPaths = truncate(retrospective.affectedPaths(), 512);
-            entity.ruleOutcome = Objects.requireNonNullElse(retrospective.ruleOutcome(), RuleOutcome.NO_RULE);
+            entity.ruleOutcome = retrospective.ruleOutcome();
             entity.targetRuleSlug = truncate(retrospective.targetRuleSlug(), 255);
             entity.lessonMarkdownPath = truncate(retrospective.lessonMarkdownPath(), 512);
             entity.bm25RetrievalCount = retrospective.bm25RetrievalCount();
@@ -89,15 +93,15 @@ public class RetrospectivePersistenceService {
         try {
             MetricLogEntity entity = new MetricLogEntity();
             entity.taskRunId = metricLog.taskRunId();
-            entity.phaseName = Objects.requireNonNullElse(metricLog.phaseName(), "EXECUTION");
+            entity.phaseName = defaultIfBlank(metricLog.phaseName(), "EXECUTION");
             entity.cognitivePhase = metricLog.cognitivePhase();
-            entity.modelName = Objects.requireNonNullElse(metricLog.modelName(), "unknown");
+            entity.modelName = defaultIfBlank(metricLog.modelName(), "unknown");
             entity.promptTokens = metricLog.promptTokens();
             entity.completionTokens = metricLog.completionTokens();
-            entity.costUsd = Objects.requireNonNullElse(metricLog.costUsd(), BigDecimal.ZERO);
+            entity.costUsd = metricLog.costUsd();
             entity.cacheHit = metricLog.cacheHit();
             entity.retrievedAdrs = metricLog.retrievedAdrs();
-            entity.createdAt = Objects.requireNonNullElseGet(metricLog.createdAt(), Instant::now);
+            entity.createdAt = metricLog.createdAt();
             entity.persist();
             return toDomain(entity);
         } catch (IllegalStateException | NullPointerException e) {
@@ -109,47 +113,54 @@ public class RetrospectivePersistenceService {
     private static LessonRetrospective toDomain(LessonRetrospectiveEntity entity) {
         long taskRunId = 0L;
         if (nonNull(entity.taskRun)) {
-            taskRunId = entity.taskRun.id;
+            taskRunId = Objects.requireNonNullElse(entity.taskRun.id, 0L);
         }
         int prNumber = Objects.requireNonNullElse(entity.prNumber, 0);
         return LessonRetrospective.builder()
-            .id(entity.id)
-            .projectId(entity.projectId)
+            .id(Objects.requireNonNullElse(entity.id, 0L))
+            .projectId(Objects.requireNonNullElse(entity.projectId, ""))
             .taskRunId(taskRunId)
-            .taskId(entity.taskId)
+            .taskId(Objects.requireNonNullElse(entity.taskId, ""))
             .prNumber(prNumber)
-            .firstCandidateSha(entity.firstCandidateSha)
-            .initialPrSha(entity.initialPrSha)
-            .finalCommitSha(entity.finalCommitSha)
+            .firstCandidateSha(Objects.requireNonNullElse(entity.firstCandidateSha, ""))
+            .initialPrSha(Objects.requireNonNullElse(entity.initialPrSha, ""))
+            .finalCommitSha(Objects.requireNonNullElse(entity.finalCommitSha, ""))
             .internalReviewTurns(entity.internalReviewTurns)
             .remoteRemediationTurns(entity.remoteRemediationTurns)
             .generalizable(entity.generalizable)
-            .rootCauseCategory(entity.rootCauseCategory)
-            .triggerSource(entity.triggerSource)
-            .affectedPaths(entity.affectedPaths)
-            .ruleOutcome(entity.ruleOutcome)
-            .targetRuleSlug(entity.targetRuleSlug)
-            .lessonMarkdownPath(entity.lessonMarkdownPath)
+            .rootCauseCategory(Objects.requireNonNullElse(entity.rootCauseCategory, ""))
+            .triggerSource(Objects.requireNonNullElse(entity.triggerSource, ""))
+            .affectedPaths(Objects.requireNonNullElse(entity.affectedPaths, ""))
+            .ruleOutcome(Objects.requireNonNullElse(entity.ruleOutcome, RuleOutcome.NO_RULE))
+            .targetRuleSlug(Objects.requireNonNullElse(entity.targetRuleSlug, ""))
+            .lessonMarkdownPath(Objects.requireNonNullElse(entity.lessonMarkdownPath, ""))
             .bm25RetrievalCount(entity.bm25RetrievalCount)
-            .createdAt(entity.createdAt)
-            .reviewedAt(entity.reviewedAt)
+            .createdAt(Objects.requireNonNullElse(entity.createdAt, Instant.EPOCH))
+            .reviewedAt(Objects.requireNonNullElse(entity.reviewedAt, Instant.EPOCH))
             .build();
     }
 
     private static MetricLog toDomain(MetricLogEntity entity) {
         return MetricLog.builder()
-            .id(entity.id)
-            .taskRunId(entity.taskRunId)
-            .phaseName(entity.phaseName)
-            .cognitivePhase(entity.cognitivePhase)
-            .modelName(entity.modelName)
+            .id(Objects.requireNonNullElse(entity.id, 0L))
+            .taskRunId(Objects.requireNonNullElse(entity.taskRunId, 0L))
+            .phaseName(Objects.requireNonNullElse(entity.phaseName, ""))
+            .cognitivePhase(Objects.requireNonNullElse(entity.cognitivePhase, CognitivePhase.PLANNING))
+            .modelName(Objects.requireNonNullElse(entity.modelName, ""))
             .promptTokens(entity.promptTokens)
             .completionTokens(entity.completionTokens)
-            .costUsd(entity.costUsd)
+            .costUsd(Objects.requireNonNullElse(entity.costUsd, BigDecimal.ZERO))
             .cacheHit(entity.cacheHit)
-            .retrievedAdrs(entity.retrievedAdrs)
-            .createdAt(entity.createdAt)
+            .retrievedAdrs(Objects.requireNonNullElse(entity.retrievedAdrs, ""))
+            .createdAt(Objects.requireNonNullElse(entity.createdAt, Instant.EPOCH))
             .build();
+    }
+
+    private static String defaultIfBlank(String value, String fallback) {
+        if (value.isBlank()) {
+            return fallback;
+        }
+        return value;
     }
 
     private static String truncate(String value, int maxLen) {

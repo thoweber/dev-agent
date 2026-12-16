@@ -8,13 +8,13 @@ import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.memory.ChatMemory;
 import guru.thomasweber.devagent.model.SessionId;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
@@ -36,11 +36,11 @@ public class HierarchicalMemoryStore implements ChatMemory {
     private final SessionId sessionId;
     private final Object lock = new Object();
     private final List<SystemMessage> pinnedInvariants = new ArrayList<>();
-    private Optional<UserMessage> pinnedTaskSpec = Optional.empty();
+    private @Nullable UserMessage pinnedTaskSpec;
     private final Deque<ChatMessage> slidingScratchpad = new ArrayDeque<>();
 
     public HierarchicalMemoryStore(SessionId sessionId) {
-        this.sessionId = Objects.requireNonNull(sessionId, "sessionId cannot be null");
+        this.sessionId = sessionId;
     }
 
     @Override
@@ -62,11 +62,13 @@ public class HierarchicalMemoryStore implements ChatMemory {
     }
 
     public void pinTaskSpecification(String story, String planJson) {
+        String effectiveStory = story.isBlank() ? "No story specified" : story;
+        String effectivePlan = planJson.isBlank() ? "{}" : planJson;
         String content = String.format("### TASK SPECIFICATION%n%s%n%n### APPROVED IMPLEMENTATION PLAN%n%s",
-            Objects.requireNonNullElse(story, "No story specified"),
-            Objects.requireNonNullElse(planJson, "{}"));
+            effectiveStory,
+            effectivePlan);
         synchronized (lock) {
-            this.pinnedTaskSpec = Optional.of(new UserMessage(content));
+            this.pinnedTaskSpec = new UserMessage(content);
         }
     }
 
@@ -160,7 +162,9 @@ public class HierarchicalMemoryStore implements ChatMemory {
     public List<ChatMessage> messages() {
         synchronized (lock) {
             List<ChatMessage> assembled = new ArrayList<>(pinnedInvariants);
-            pinnedTaskSpec.ifPresent(assembled::add);
+            if (nonNull(pinnedTaskSpec)) {
+                assembled.add(pinnedTaskSpec);
+            }
             assembled.addAll(slidingScratchpad);
             return List.copyOf(assembled);
         }
@@ -170,7 +174,7 @@ public class HierarchicalMemoryStore implements ChatMemory {
     public void clear() {
         synchronized (lock) {
             pinnedInvariants.clear();
-            pinnedTaskSpec = Optional.empty();
+            pinnedTaskSpec = null;
             slidingScratchpad.clear();
         }
     }

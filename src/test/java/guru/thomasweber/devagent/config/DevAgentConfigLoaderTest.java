@@ -19,9 +19,9 @@ class DevAgentConfigLoaderTest {
     private final DevAgentConfigLoader loader = new DevAgentConfigLoader();
 
     @Test
-    @DisplayName("Given null or non-existent file - when load - then returns workspace, isolation, and logging defaults")
+    @DisplayName("Given non-existent file - when load - then returns workspace, isolation, and logging defaults")
     void givenMissingFile_whenLoad_thenReturnsWorkspaceAndRuntimeDefaults() {
-        DevAgentConfig config1 = loader.load(null);
+        DevAgentConfig config1 = loader.load(Path.of("missing-config.yaml"));
         DevAgentConfig config2 = loader.load(Path.of("non-existent-file.yaml"));
 
         assertThat(config1).isNotNull();
@@ -48,9 +48,9 @@ class DevAgentConfigLoaderTest {
     }
 
     @Test
-    @DisplayName("Given null path - when load - then returns budget, delivery, Error Prone, pre-commit, and learning defaults")
+    @DisplayName("Given non-existent path - when load - then returns budget, delivery, Error Prone, pre-commit, and learning defaults")
     void givenMissingFile_whenLoad_thenReturnsQualityAndLearningDefaults() {
-        DevAgentConfig config1 = loader.load(null);
+        DevAgentConfig config1 = loader.load(Path.of("missing-config.yaml"));
 
         assertThat(config1.budget().maxTaskCostUsd()).isEqualTo(2.00);
         assertThat(config1.delivery().github().apiBaseUrl()).isEqualTo("https://api.github.com");
@@ -70,11 +70,9 @@ class DevAgentConfigLoaderTest {
     @Test
     @DisplayName("Given empty or blank YAML string - when loadFromYaml - then returns default configuration")
     void givenEmptyYaml_whenLoadFromYaml_thenReturnsDefaults() {
-        DevAgentConfig configNull = loader.loadFromYaml(null);
         DevAgentConfig configEmpty = loader.loadFromYaml("");
         DevAgentConfig configBlank = loader.loadFromYaml("   \n\t  ");
 
-        assertThat(configNull.workspace().backendRoot()).isEqualTo(".");
         assertThat(configEmpty.workspace().backendRoot()).isEqualTo(".");
         assertThat(configBlank.knowledge().retrieval().engine()).isEqualTo("bm25");
     }
@@ -324,7 +322,6 @@ class DevAgentConfigLoaderTest {
     @Test
     @DisplayName("Given workspace root with or without dev-agent.yaml - when loadForWorkspace called - then resolves defaults or parsed config")
     void givenWorkspaceRoot_whenLoadForWorkspace_thenResolvesConfig(@TempDir Path tempDir) throws IOException {
-        assertThat(loader.loadForWorkspace(null).maxConcurrentWorkers()).isEqualTo(2);
         assertThat(loader.loadForWorkspace(tempDir).maxConcurrentWorkers()).isEqualTo(2);
 
         Files.createDirectories(tempDir.resolve(".agents"));
@@ -471,8 +468,8 @@ class DevAgentConfigLoaderTest {
     @Test
     @DisplayName("Given learning path normalization edge cases - when normalized or validated - then enforces containment cleanly")
     void givenLearningPathEdgeCases_whenNormalizedOrValidated_thenEnforcesContainment() {
-        DevAgentConfigLoader.validateWorkspaceLearningPolicy(null);
-        assertThat(DevAgentConfigLoader.normalizeLessonsDir(null)).isEqualTo(".agents/lessons");
+        DevAgentConfigLoader.validateWorkspaceLearningPolicy(loader.loadFromYaml("").learning());
+        assertThat(DevAgentConfigLoader.normalizeLessonsDir("")).isEqualTo(".agents/lessons");
         assertThat(DevAgentConfigLoader.normalizeLessonsDir("   ")).isEqualTo(".agents/lessons");
         assertThat(DevAgentConfigLoader.normalizeLessonsDir(".agents\\lessons\\team-b/")).isEqualTo(".agents/lessons/team-b");
         assertThatThrownBy(() -> DevAgentConfigLoader.normalizeLearnedRulesDir("/"))

@@ -10,11 +10,7 @@ import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.regex.Pattern;
-
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Cached Gatekeeper service memoizing deterministic invariant evaluations backed by Caffeine (ADR-009).
@@ -36,7 +32,7 @@ public class ArchitectGatekeeper {
         SecretRedactionFilter secretFilter
     ) {
         this.gatekeeperAiService = gatekeeperAiService;
-        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
+        this.secretFilter = secretFilter;
     }
 
     public ArchitectGatekeeper(UniversalArchitectGatekeeperAiService gatekeeperAiService) {
@@ -55,7 +51,7 @@ public class ArchitectGatekeeper {
     public GateVerdict evaluate(String targetContent, List<ArchitecturalRecord> records) {
         String safeTarget = sanitizePromptData(targetContent);
         String safeAdrs = sanitizePromptData(formatRecords(records));
-        LOG.debugf("Evaluating gatekeeper invariants (targetChars=%d, recordCount=%d)", safeTarget.length(), isNull(records) ? 0 : records.size());
+        LOG.debugf("Evaluating gatekeeper invariants (targetChars=%d, recordCount=%d)", safeTarget.length(), records.size());
         return gatekeeperAiService.evaluate(safeTarget, safeAdrs);
     }
 
@@ -76,25 +72,25 @@ public class ArchitectGatekeeper {
     }
 
     static String sanitizeXmlPromptData(String raw, SecretRedactionFilter filter) {
-        if (isNull(raw) || raw.isEmpty()) {
-            return Objects.toString(raw, "");
+        if (raw.isEmpty()) {
+            return raw;
         }
         String scrubbed = filter.sanitize(raw).value();
         return DELIMITER_TAG_PATTERN.matcher(scrubbed).replaceAll(match -> "&lt;" + match.group().substring(1));
     }
 
     private static String formatRecords(List<ArchitecturalRecord> records) {
-        if (isNull(records) || records.isEmpty()) {
+        if (records.isEmpty()) {
             return "";
         }
         StringBuilder sb = new StringBuilder();
         sb.append(String.format("### RETRIEVED ARCHITECTURAL DECISIONS & RULES:%n"));
         for (ArchitecturalRecord rec : records) {
             sb.append(String.format("- [%s] %s (Status: %s)%n", rec.id(), rec.title(), rec.status()));
-            if (nonNull(rec.summary()) && !rec.summary().isBlank()) {
+            if (!rec.summary().isBlank()) {
                 sb.append(String.format("  Summary: %s%n", rec.summary().strip()));
             }
-            if (nonNull(rec.content()) && !rec.content().isBlank()) {
+            if (!rec.content().isBlank()) {
                 sb.append(String.format("  Content: %s%n", rec.content().strip()));
             }
         }

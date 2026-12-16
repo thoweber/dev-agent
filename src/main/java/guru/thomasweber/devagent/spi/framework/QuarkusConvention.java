@@ -10,11 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
-
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Axis 2 SPI implementation encoding Quarkus framework conventions, CDI invariants,
@@ -66,7 +62,7 @@ public class QuarkusConvention implements BackendFrameworkConvention {
 
     @Override
     public boolean isApplicable(Path projectRoot) {
-        if (isNull(projectRoot) || !Files.isDirectory(projectRoot, LinkOption.NOFOLLOW_LINKS)) {
+        if (!Files.isDirectory(projectRoot, LinkOption.NOFOLLOW_LINKS)) {
             return false;
         }
         return containsQuarkusMarker(projectRoot.resolve("pom.xml"))
@@ -98,8 +94,7 @@ public class QuarkusConvention implements BackendFrameworkConvention {
 
     @Override
     public List<String> getOpenApiExportFlags(Path targetDir) {
-        Path effectiveDir = Objects.requireNonNullElse(targetDir, Path.of("target-agent"));
-        String schemaDir = effectiveDir.resolve("openapi").toString();
+        String schemaDir = targetDir.resolve("openapi").toString();
         return List.of(
             "-Dquarkus.smallrye-openapi.store-schema-file=true",
             "-Dquarkus.smallrye-openapi.store-schema-directory=" + schemaDir
@@ -109,7 +104,7 @@ public class QuarkusConvention implements BackendFrameworkConvention {
     @Override
     public Optional<ErrorProneSpec> getErrorProneSpec(String versionOverride) {
         String effectiveVersion = DEFAULT_ERROR_PRONE_VERSION;
-        if (nonNull(versionOverride) && !versionOverride.isBlank()) {
+        if (!versionOverride.isBlank()) {
             effectiveVersion = versionOverride.trim();
         }
         return Optional.of(

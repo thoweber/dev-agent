@@ -112,13 +112,13 @@ class PreCommitGateServiceTest {
     }
 
     @Test
-    @DisplayName("Given blank or null diff - when evaluated - then passes immediately")
-    void givenBlankOrNullDiff_whenEvaluated_thenPasses() {
+    @DisplayName("Given empty or blank diff - when evaluated - then passes immediately")
+    void givenEmptyOrBlankDiff_whenEvaluated_thenPasses() {
         PreCommitGateService gate = newGate(mock(BackendBuildService.class), instanceOf(mock(DependencyVulnerabilityPort.class)));
         DevAgentConfig config = configLoader.loadFromYaml("");
 
         assertThat(gate.evaluate("TASK-1", worktreeDir, "   ", config, false).passed()).isTrue();
-        assertThat(gate.evaluate("TASK-1", worktreeDir, null, config, false).passed()).isTrue();
+        assertThat(gate.evaluate("TASK-1", worktreeDir, "", config, false).passed()).isTrue();
     }
 
     @Test
@@ -187,9 +187,6 @@ class PreCommitGateServiceTest {
         @SuppressWarnings("unchecked")
         Instance<DependencyVulnerabilityPort> unsatisfied = mock(Instance.class);
         when(unsatisfied.isUnsatisfied()).thenReturn(true);
-        PreCommitGateService gateWithoutPort = newGate(null, unsatisfied);
-        assertThat(gateWithoutPort.evaluate("TASK-1", worktreeDir, POM_DIFF, config, false).passed()).isTrue();
-
         PreCommitGateService gateWithUnsatisfiedOnly = newGate(buildService, unsatisfied);
         assertThat(gateWithUnsatisfiedOnly.evaluate("TASK-1", worktreeDir, POM_DIFF, config, false).passed()).isTrue();
     }

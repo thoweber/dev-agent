@@ -554,9 +554,9 @@ class AdrDiscoveryServiceTest {
     }
 
     @Test
-    @DisplayName("Given null root - when discovering - then returns empty list safely")
-    void givenNullRoot_whenDiscovering_thenReturnsEmptyList() {
-        List<ArchitecturalRecord> records = discoveryService.discoverRecords(null);
+    @DisplayName("Given missing root - when discovering - then returns empty list safely")
+    void givenMissingRoot_whenDiscovering_thenReturnsEmptyList() {
+        List<ArchitecturalRecord> records = discoveryService.discoverRecords(tempDir.resolve("missing"));
         assertThat(records).isEmpty();
     }
 

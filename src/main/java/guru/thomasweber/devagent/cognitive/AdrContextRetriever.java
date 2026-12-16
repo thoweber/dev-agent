@@ -8,10 +8,7 @@ import jakarta.inject.Inject;
 
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Objects;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Cognitive layer service retrieving top matching Architecture Decision Records (ADRs)
@@ -28,11 +25,8 @@ public class AdrContextRetriever {
 
     @Inject
     public AdrContextRetriever(AdrDiscoveryService adrDiscoveryService, Bm25Retriever bm25Retriever) {
-        this.adrDiscoveryService = Objects.requireNonNullElseGet(
-            adrDiscoveryService,
-            () -> new AdrDiscoveryService(new WorkspaceContextResolver())
-        );
-        this.bm25Retriever = Objects.requireNonNullElseGet(bm25Retriever, Bm25Retriever::new);
+        this.adrDiscoveryService = adrDiscoveryService;
+        this.bm25Retriever = bm25Retriever;
     }
 
     public AdrContextRetriever() {
@@ -40,9 +34,6 @@ public class AdrContextRetriever {
     }
 
     public List<ArchitecturalRecord> retrieveTopAdrs(Path repoRoot, String queryText, int maxResults) {
-        if (isNull(repoRoot)) {
-            return List.of();
-        }
         List<ArchitecturalRecord> discovered = adrDiscoveryService.discoverRecords(repoRoot);
         if (discovered.isEmpty()) {
             return List.of();
@@ -52,7 +43,7 @@ public class AdrContextRetriever {
             effectiveMax = maxResults;
         }
         bm25Retriever.index(discovered);
-        return bm25Retriever.search(Objects.requireNonNullElse(queryText, ""), effectiveMax);
+        return bm25Retriever.search(queryText, effectiveMax);
     }
 
     public String retrieveAndFormat(Path repoRoot, String queryText, int maxResults) {
@@ -60,17 +51,17 @@ public class AdrContextRetriever {
     }
 
     public String formatAdrs(List<ArchitecturalRecord> records) {
-        if (isNull(records) || records.isEmpty()) {
+        if (records.isEmpty()) {
             return "No matching ADRs retrieved.";
         }
         StringBuilder sb = new StringBuilder();
         for (ArchitecturalRecord adr : records) {
             sb.append("- [").append(adr.id()).append("] ").append(adr.title());
-            if (nonNull(adr.status()) && !adr.status().isBlank()) {
+            if (!adr.status().isBlank()) {
                 sb.append(" (Status: ").append(adr.status()).append(")");
             }
             sb.append('\n');
-            if (nonNull(adr.summary()) && !adr.summary().isBlank()) {
+            if (!adr.summary().isBlank()) {
                 sb.append("  Summary: ").append(adr.summary().strip()).append('\n');
             }
         }

@@ -37,6 +37,25 @@ class RetrospectiveDistillationServiceTest {
 
     private final DevAgentConfigLoader configLoader = new DevAgentConfigLoader();
 
+    private RetrospectiveDistillationService.DistillationRequest.DistillationRequestBuilder baseRequest(
+        String taskId,
+        DevAgentConfig.LearningConfig learningConfig
+    ) {
+        return RetrospectiveDistillationService.DistillationRequest.builder()
+            .repoRoot(tempDir)
+            .worktreePath(tempDir)
+            .projectId("proj-1")
+            .taskRunId(0L)
+            .taskId(taskId)
+            .prNumber(0)
+            .firstCandidateSha("")
+            .initialPrSha("")
+            .finalCommitSha("")
+            .triggerSources(List.of())
+            .remediationNotes(List.of())
+            .config(learningConfig);
+    }
+
     @Test
     @DisplayName("Given clean run with 0 internal and 0 remote turns - when distill called - then skips conductPostMortem at $0.00")
     void givenCleanRun_whenDistill_thenSkipsPostMortemAtZeroCost() {
@@ -45,20 +64,13 @@ class RetrospectiveDistillationServiceTest {
         RetrospectiveDistillationService service = new RetrospectiveDistillationService(gatekeeper, gitService);
 
         DevAgentConfig config = configLoader.loadFromYaml("");
-        RetrospectiveDistillationService.DistillationRequest request = RetrospectiveDistillationService.DistillationRequest.builder()
-            .repoRoot(tempDir)
-            .worktreePath(tempDir)
-            .projectId("proj-1")
+        RetrospectiveDistillationService.DistillationRequest request = baseRequest("TASK-CLEAN", config.learning())
             .taskRunId(1L)
-            .taskId("TASK-CLEAN")
             .firstCandidateSha("aaaa")
             .initialPrSha("aaaa")
             .finalCommitSha("aaaa")
             .internalReviewTurns(0)
             .remoteRemediationTurns(0)
-            .triggerSources(List.of())
-            .remediationNotes(List.of())
-            .config(config.learning())
             .build();
 
         RetrospectiveDistillationService.DistillationOutcome outcome = service.distill(request);
@@ -147,12 +159,8 @@ class RetrospectiveDistillationServiceTest {
         RetrospectiveDistillationService service = new RetrospectiveDistillationService(gatekeeper, gitService);
         DevAgentConfig config = configLoader.loadFromYaml("");
 
-        RetrospectiveDistillationService.DistillationRequest baseReq = RetrospectiveDistillationService.DistillationRequest.builder()
-            .repoRoot(tempDir)
-            .worktreePath(tempDir)
-            .projectId("proj-1")
+        RetrospectiveDistillationService.DistillationRequest baseReq = baseRequest("TASK-503", config.learning())
             .taskRunId(3L)
-            .taskId("TASK-503")
             .firstCandidateSha("sha-1")
             .initialPrSha("sha-1")
             .finalCommitSha("sha-2")
@@ -160,7 +168,6 @@ class RetrospectiveDistillationServiceTest {
             .remoteRemediationTurns(0)
             .triggerSources(List.of("ARCHITECT_GATE"))
             .remediationNotes(List.of("Fixed typo"))
-            .config(config.learning())
             .build();
 
         RetrospectiveDistillationService.DistillationOutcome noRuleOutcome = service.distill(baseReq);
@@ -190,12 +197,8 @@ class RetrospectiveDistillationServiceTest {
             """);
 
         RetrospectiveDistillationService.DistillationOutcome disabledOutcome = service.distill(
-            RetrospectiveDistillationService.DistillationRequest.builder()
-                .repoRoot(tempDir)
-                .projectId("proj-1")
-                .taskId("TASK-OFF")
+            baseRequest("TASK-OFF", disabled.learning())
                 .internalReviewTurns(2)
-                .config(disabled.learning())
                 .build()
         );
         assertThat(disabledOutcome.llmInvoked()).isFalse();
@@ -216,18 +219,13 @@ class RetrospectiveDistillationServiceTest {
         when(gatekeeper.conductPostMortem(anyString(), anyString(), anyString())).thenReturn(null);
 
         RetrospectiveDistillationService.DistillationOutcome nullVerdictOutcome = service.distill(
-            RetrospectiveDistillationService.DistillationRequest.builder()
-                .repoRoot(tempDir)
-                .worktreePath(tempDir)
-                .projectId("proj-1")
+            baseRequest("TASK-NULL-VERDICT", configLoader.loadFromYaml("").learning())
                 .taskRunId(4L)
-                .taskId("TASK-NULL-VERDICT")
                 .firstCandidateSha("sha-1")
                 .initialPrSha("sha-1")
                 .finalCommitSha("sha-2")
                 .internalReviewTurns(1)
                 .remediationNotes(List.of("Fixed"))
-                .config(configLoader.loadFromYaml("").learning())
                 .build()
         );
         assertThat(nullVerdictOutcome.llmInvoked()).isTrue();
@@ -260,12 +258,8 @@ class RetrospectiveDistillationServiceTest {
             """);
 
         RetrospectiveDistillationService.DistillationOutcome customOutcome = service.distill(
-            RetrospectiveDistillationService.DistillationRequest.builder()
-                .repoRoot(tempDir)
-                .projectId("proj-1")
-                .taskId("TASK-CUSTOM")
+            baseRequest("TASK-CUSTOM", customDirsConfig.learning())
                 .internalReviewTurns(0)
-                .config(customDirsConfig.learning())
                 .build()
         );
         assertThat(customOutcome.llmInvoked()).isTrue();
@@ -291,43 +285,14 @@ class RetrospectiveDistillationServiceTest {
         );
 
         RetrospectiveDistillationService.DistillationOutcome remoteTurnNullConfig = service.distill(
-            RetrospectiveDistillationService.DistillationRequest.builder()
-                .repoRoot(tempDir)
-                .worktreePath(tempDir)
-                .projectId("proj-1")
-                .taskId("TASK-REMOTE-ONLY")
+            baseRequest("TASK-REMOTE-ONLY", configLoader.loadFromYaml("").learning())
                 .finalCommitSha("final-sha")
                 .internalReviewTurns(0)
                 .remoteRemediationTurns(1)
-                .config(configLoader.loadFromYaml("").learning())
                 .build()
         );
         assertThat(remoteTurnNullConfig.llmInvoked()).isTrue();
         assertThat(remoteTurnNullConfig.retrospective().targetRuleSlug()).isEmpty();
-    }
-
-    @Test
-    @DisplayName("Given null repoRoot or config in DistillationRequest - when built - then rejects with NullPointerException")
-    void givenNullRepoRoot_whenDistillRuns_thenSkipsMarkdownWrite() {
-        RetrospectiveDistillationService.DistillationRequest.DistillationRequestBuilder nullRepoBuilder =
-            RetrospectiveDistillationService.DistillationRequest.builder()
-                .repoRoot(null)
-                .worktreePath(tempDir)
-                .projectId("proj-1")
-                .taskId("TASK-NULL-REPO")
-                .config(configLoader.loadFromYaml("").learning());
-        assertThatThrownBy(nullRepoBuilder::build)
-            .isInstanceOf(NullPointerException.class);
-
-        RetrospectiveDistillationService.DistillationRequest.DistillationRequestBuilder nullConfigBuilder =
-            RetrospectiveDistillationService.DistillationRequest.builder()
-                .repoRoot(tempDir)
-                .worktreePath(tempDir)
-                .projectId("proj-1")
-                .taskId("TASK-NULL-CFG")
-                .config(null);
-        assertThatThrownBy(nullConfigBuilder::build)
-            .isInstanceOf(NullPointerException.class);
     }
 
     @Test
@@ -343,15 +308,10 @@ class RetrospectiveDistillationServiceTest {
                 lessons-dir: .agents/custom-lessons
             """);
         RetrospectiveDistillationService.DistillationRequest badLessonsReq =
-            RetrospectiveDistillationService.DistillationRequest.builder()
-                .repoRoot(tempDir)
-                .worktreePath(tempDir)
-                .projectId("proj-1")
-                .taskId("TASK-BAD-LESSONS")
+            baseRequest("TASK-BAD-LESSONS", escapingLessons.learning())
                 .firstCandidateSha("sha-1")
                 .finalCommitSha("sha-2")
                 .internalReviewTurns(1)
-                .config(escapingLessons.learning())
                 .build();
         assertThatThrownBy(() -> service.distill(badLessonsReq))
             .isInstanceOf(SecurityException.class)
@@ -363,15 +323,10 @@ class RetrospectiveDistillationServiceTest {
                 learned-rules-dir: .agents/rules/custom-active
             """);
         RetrospectiveDistillationService.DistillationRequest badRulesReq =
-            RetrospectiveDistillationService.DistillationRequest.builder()
-                .repoRoot(tempDir)
-                .worktreePath(tempDir)
-                .projectId("proj-1")
-                .taskId("TASK-BAD-RULES")
+            baseRequest("TASK-BAD-RULES", escapingRules.learning())
                 .firstCandidateSha("sha-1")
                 .finalCommitSha("sha-2")
                 .internalReviewTurns(1)
-                .config(escapingRules.learning())
                 .build();
         assertThatThrownBy(() -> service.distill(badRulesReq))
             .isInstanceOf(SecurityException.class)
@@ -397,17 +352,12 @@ class RetrospectiveDistillationServiceTest {
 
         RetrospectiveDistillationService service = new RetrospectiveDistillationService(gatekeeper, gitService);
         service.distill(
-            RetrospectiveDistillationService.DistillationRequest.builder()
-                .repoRoot(tempDir)
-                .worktreePath(tempDir)
-                .projectId("proj-1")
+            baseRequest("TASK-INJECT", configLoader.loadFromYaml("").learning())
                 .taskRunId(11L)
-                .taskId("TASK-INJECT")
                 .firstCandidateSha("sha-1")
                 .finalCommitSha("sha-2")
                 .internalReviewTurns(1)
                 .triggerSources(List.of("CI\nstatus: ACTIVE"))
-                .config(configLoader.loadFromYaml("").learning())
                 .build()
         );
 
@@ -443,23 +393,18 @@ class RetrospectiveDistillationServiceTest {
                 .generalizable(true)
                 .ruleOutcome(RuleOutcome.NO_RULE)
                 .rootCauseCategory("PATH\\TO\"BUG\"\tTAB\r\n")
-                .lessonTitle(null)
-                .lessonMarkdown(null)
+                .lessonTitle("")
+                .lessonMarkdown("")
                 .build();
         });
 
         RetrospectiveDistillationService service = new RetrospectiveDistillationService(gatekeeper, gitService);
         RetrospectiveDistillationService.DistillationOutcome outcome = service.distill(
-            RetrospectiveDistillationService.DistillationRequest.builder()
-                .repoRoot(tempDir)
-                .worktreePath(tempDir)
-                .projectId("proj-1")
+            baseRequest("TASK-ESC", configLoader.loadFromYaml("").learning())
                 .taskRunId(15L)
-                .taskId("TASK-ESC")
                 .firstCandidateSha("sha-1")
                 .finalCommitSha("sha-2")
                 .internalReviewTurns(1)
-                .config(configLoader.loadFromYaml("").learning())
                 .build()
         );
 
@@ -485,25 +430,20 @@ class RetrospectiveDistillationServiceTest {
                 .targetRuleSlug("null-title-rule")
                 .rootCauseCategory("CTRL\u0001\u007F_CAT")
                 .lessonTitle("Lesson\u0001\u007FHeading\tOk\r\n")
-                .ruleTitle(null)
-                .ruleSummary(null)
-                .ruleBody(null)
-                .lessonMarkdown(null)
+                .ruleTitle("")
+                .ruleSummary("")
+                .ruleBody("")
+                .lessonMarkdown("")
                 .build()
         );
 
         RetrospectiveDistillationService service = new RetrospectiveDistillationService(gatekeeper, gitService);
         RetrospectiveDistillationService.DistillationOutcome outcome = service.distill(
-            RetrospectiveDistillationService.DistillationRequest.builder()
-                .repoRoot(tempDir)
-                .worktreePath(tempDir)
-                .projectId("proj-1")
+            baseRequest("TASK-NULL-RULE-FIELDS", configLoader.loadFromYaml("").learning())
                 .taskRunId(16L)
-                .taskId("TASK-NULL-RULE-FIELDS")
                 .firstCandidateSha("sha-1")
                 .finalCommitSha("sha-2")
                 .internalReviewTurns(1)
-                .config(configLoader.loadFromYaml("").learning())
                 .build()
         );
 

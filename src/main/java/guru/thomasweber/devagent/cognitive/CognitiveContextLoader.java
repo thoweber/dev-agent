@@ -12,10 +12,7 @@ import jakarta.inject.Inject;
 
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
-
-import static java.util.Objects.nonNull;
 
 /**
  * Loads workspace rules, top BM25 ADRs, and active Axis 2 framework conventions
@@ -37,9 +34,9 @@ public class CognitiveContextLoader {
         AdrContextRetriever adrRetriever,
         WorkspaceContextResolver contextResolver
     ) {
-        this.rulesLoader = Objects.requireNonNullElseGet(rulesLoader, WorkspaceRulesLoader::new);
-        this.adrRetriever = Objects.requireNonNullElseGet(adrRetriever, AdrContextRetriever::new);
-        this.contextResolver = Objects.requireNonNullElseGet(contextResolver, WorkspaceContextResolver::new);
+        this.rulesLoader = rulesLoader;
+        this.adrRetriever = adrRetriever;
+        this.contextResolver = contextResolver;
     }
 
     public CognitiveContextLoader() {
@@ -48,18 +45,14 @@ public class CognitiveContextLoader {
 
     public CognitiveContext load(Path repoRoot, Path executionRoot, String queryText, DevAgentConfig config) {
         String rules = rulesLoader.loadRulesContext(repoRoot);
-        int maxAdrs = DEFAULT_MAX_ADRS;
-        if (nonNull(config) && nonNull(config.knowledge()) && nonNull(config.knowledge().retrieval())) {
-            maxAdrs = Math.max(1, config.knowledge().retrieval().maxAdrsPerPrompt());
-        }
-        Path adrRoot = Objects.requireNonNullElse(executionRoot, repoRoot);
-        List<ArchitecturalRecord> adrs = adrRetriever.retrieveTopAdrs(adrRoot, queryText, maxAdrs);
+        int maxAdrs = Math.max(1, config.knowledge().retrieval().maxAdrsPerPrompt());
+        List<ArchitecturalRecord> adrs = adrRetriever.retrieveTopAdrs(executionRoot, queryText, maxAdrs);
         String formattedAdrs = adrRetriever.formatAdrs(adrs);
-        String frameworkGuidance = resolveFrameworkGuidance(adrRoot);
+        String frameworkGuidance = resolveFrameworkGuidance(executionRoot);
         return CognitiveContext.builder()
-            .rulesContext(Objects.requireNonNullElse(rules, ""))
+            .rulesContext(rules)
             .adrs(adrs)
-            .formattedAdrs(Objects.requireNonNullElse(formattedAdrs, ""))
+            .formattedAdrs(formattedAdrs)
             .frameworkGuidance(frameworkGuidance)
             .build();
     }

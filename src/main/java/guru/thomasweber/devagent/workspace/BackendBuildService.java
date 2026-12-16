@@ -16,7 +16,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -29,8 +28,6 @@ public class BackendBuildService {
 
     public static final String DEFAULT_TARGET_DIR = TargetDir.DEFAULT_VALUE;
     public static final Duration DEFAULT_TIMEOUT = Duration.ofMinutes(5);
-
-    private static final String PROJECT_ROOT_REQUIRED = "projectRoot must not be null";
 
     private final WorkspaceContextResolver contextResolver;
     private final SubprocessExecutor subprocessExecutor;
@@ -73,21 +70,20 @@ public class BackendBuildService {
      * @return SanitizedLog containing exit code, clean stdout/stderr, and isolated error lines
      */
     public SanitizedLog compile(Path projectRoot, String modulePath, String targetDir) {
-        Path effectiveRoot = Objects.requireNonNullElseGet(projectRoot, this::resolveActiveRoot);
         String effectiveTarget = TargetDir.of(targetDir).value();
-        String safeModule = BackendBuildSystem.normalizeModulePath(effectiveRoot, modulePath).orElse("");
-        ensureExcludes(effectiveRoot, effectiveTarget);
+        String safeModule = BackendBuildSystem.normalizeModulePath(projectRoot, modulePath).orElse("");
+        ensureExcludes(effectiveTarget);
 
-        BackendBuildSystem buildSystem = resolveBuildSystem(effectiveRoot);
-        Optional<ErrorProneSpec> errorProneSpec = resolveErrorProneSpec(effectiveRoot);
+        BackendBuildSystem buildSystem = resolveBuildSystem(projectRoot);
+        Optional<ErrorProneSpec> errorProneSpec = resolveErrorProneSpec(projectRoot);
         List<String> command;
         if (errorProneSpec.isPresent()) {
-            command = buildSystem.buildCompileCommand(effectiveRoot, safeModule, effectiveTarget, errorProneSpec.get());
+            command = buildSystem.buildCompileCommand(projectRoot, safeModule, effectiveTarget, errorProneSpec.get());
         } else {
-            command = buildSystem.buildCompileCommand(effectiveRoot, safeModule, effectiveTarget);
+            command = buildSystem.buildCompileCommand(projectRoot, safeModule, effectiveTarget);
         }
 
-        return executeAndSanitize(buildSystem, command, effectiveRoot);
+        return executeAndSanitize(buildSystem, command, projectRoot);
     }
 
     /**
@@ -111,21 +107,19 @@ public class BackendBuildService {
      * @return SanitizedLog containing exit code, clean stdout/stderr, and isolated error lines
      */
     public SanitizedLog test(Path projectRoot, String modulePath, String testPattern, String targetDir) {
-        Path effectiveRoot = Objects.requireNonNullElseGet(projectRoot, this::resolveActiveRoot);
         String effectiveTarget = TargetDir.of(targetDir).value();
-        String safeModule = BackendBuildSystem.normalizeModulePath(effectiveRoot, modulePath).orElse("");
+        String safeModule = BackendBuildSystem.normalizeModulePath(projectRoot, modulePath).orElse("");
         String safePattern = BackendBuildSystem.normalizeTestPattern(testPattern).orElse("");
-        ensureExcludes(effectiveRoot, effectiveTarget);
+        ensureExcludes(effectiveTarget);
 
-        BackendBuildSystem buildSystem = resolveBuildSystem(effectiveRoot);
-        List<String> baseCommand = buildSystem.buildTestCommand(effectiveRoot, safeModule, safePattern, effectiveTarget);
-        List<String> command = appendFrameworkTestFlags(effectiveRoot, baseCommand);
+        BackendBuildSystem buildSystem = resolveBuildSystem(projectRoot);
+        List<String> baseCommand = buildSystem.buildTestCommand(projectRoot, safeModule, safePattern, effectiveTarget);
+        List<String> command = appendFrameworkTestFlags(projectRoot, baseCommand);
 
-        return executeAndSanitize(buildSystem, command, effectiveRoot);
+        return executeAndSanitize(buildSystem, command, projectRoot);
     }
 
     public List<DependencyCoordinate> extractChangedDependencies(Path projectRoot, String unifiedDiff) {
-        Objects.requireNonNull(projectRoot, PROJECT_ROOT_REQUIRED);
         if (unifiedDiff.isBlank()) {
             return List.of();
         }
@@ -137,7 +131,6 @@ public class BackendBuildService {
     }
 
     public boolean hasApplicableBuildSystem(Path projectRoot) {
-        Objects.requireNonNull(projectRoot, PROJECT_ROOT_REQUIRED);
         if (contextResolver.hasRegisteredBackendBuildSystems()) {
             return contextResolver.resolveBackendBuildSystem(projectRoot).isPresent();
         }
@@ -145,7 +138,6 @@ public class BackendBuildService {
     }
 
     public Optional<String> resolveSonarProjectKey(Path projectRoot) {
-        Objects.requireNonNull(projectRoot, PROJECT_ROOT_REQUIRED);
         if (contextResolver.hasRegisteredBackendBuildSystems()) {
             return contextResolver.resolveBackendBuildSystem(projectRoot)
                 .flatMap(buildSystem -> buildSystem.resolveSonarProjectKey(projectRoot));
@@ -158,19 +150,15 @@ public class BackendBuildService {
     }
 
     public SanitizedLog sanitizeBuildLog(int exitCode, String rawStdout, String rawStderr) {
-        String safeStdout = Objects.requireNonNullElse(rawStdout, "");
-        String safeStderr = Objects.requireNonNullElse(rawStderr, "");
-        return fallbackSanitize(exitCode, safeStdout, safeStderr);
+        return fallbackSanitize(exitCode, rawStdout, rawStderr);
     }
 
     public SanitizedLog sanitizeBuildLog(Path projectRoot, int exitCode, String rawStdout, String rawStderr) {
-        String safeStdout = Objects.requireNonNullElse(rawStdout, "");
-        String safeStderr = Objects.requireNonNullElse(rawStderr, "");
         Optional<BackendBuildSystem> buildSystem = resolveBuildSystemOptional(projectRoot);
         if (buildSystem.isPresent()) {
-            return buildSystem.get().sanitizeOutput(exitCode, safeStdout, safeStderr);
+            return buildSystem.get().sanitizeOutput(exitCode, rawStdout, rawStderr);
         }
-        return fallbackSanitize(exitCode, safeStdout, safeStderr);
+        return fallbackSanitize(exitCode, rawStdout, rawStderr);
     }
 
     private static SanitizedLog fallbackSanitize(int exitCode, String safeStdout, String safeStderr) {
@@ -188,7 +176,6 @@ public class BackendBuildService {
     }
 
     private Optional<BackendBuildSystem> resolveBuildSystemOptional(Path projectRoot) {
-        Objects.requireNonNull(projectRoot, PROJECT_ROOT_REQUIRED);
         if (!contextResolver.hasRegisteredBackendBuildSystems()) {
             return Optional.empty();
         }
@@ -196,14 +183,13 @@ public class BackendBuildService {
     }
 
     public static boolean hasBackendBuildMarker(Path projectRoot) {
-        Objects.requireNonNull(projectRoot, PROJECT_ROOT_REQUIRED);
         return Files.isRegularFile(projectRoot.resolve("pom.xml"))
             || Files.isRegularFile(projectRoot.resolve("build.gradle"))
             || Files.isRegularFile(projectRoot.resolve("build.gradle.kts"));
     }
 
     private Path resolveActiveRoot() {
-        return Objects.requireNonNullElseGet(contextResolver.resolveExecutionRoot(), contextResolver::resolveRepoRoot);
+        return contextResolver.resolveExecutionRoot();
     }
 
     private String resolveConfiguredTargetDir() {
@@ -211,10 +197,7 @@ public class BackendBuildService {
     }
 
     private DevAgentConfig loadWorkspaceConfig() {
-        Path configFile = Objects.requireNonNullElse(
-            contextResolver.resolveConfigFile(),
-            Path.of("nonexistent-dev-agent-config.yaml")
-        );
+        Path configFile = contextResolver.resolveConfigFile();
         if (!Files.isRegularFile(configFile)) {
             return configLoader.loadFromYaml("");
         }
@@ -244,7 +227,7 @@ public class BackendBuildService {
         if (loadWorkspaceConfig().build().backend().devServices().enabled()) {
             return baseCommand;
         }
-        List<String> flags = Objects.requireNonNullElse(convention.get().getTestExecutionFlags(), List.of());
+        List<String> flags = convention.get().getTestExecutionFlags();
         if (flags.isEmpty()) {
             return baseCommand;
         }
@@ -253,8 +236,8 @@ public class BackendBuildService {
         return Collections.unmodifiableList(combined);
     }
 
-    private void ensureExcludes(Path effectiveRoot, String targetDir) {
-        Path repoRoot = Objects.requireNonNullElse(contextResolver.resolveRepoRoot(), effectiveRoot);
+    private void ensureExcludes(String targetDir) {
+        Path repoRoot = contextResolver.resolveRepoRoot();
         gitExcludeManager.ensureExcluded(repoRoot, targetDir);
     }
 

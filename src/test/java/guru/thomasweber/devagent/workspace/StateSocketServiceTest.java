@@ -92,32 +92,26 @@ class StateSocketServiceTest {
     }
 
     @Test
-    @DisplayName("Given WorktreeState with dead or null PID - when isProcessAlive called - then returns false")
-    void givenDeadOrNullPid_whenIsProcessAlive_thenReturnsFalse() {
+    @DisplayName("Given WorktreeState with dead PID - when isProcessAlive called - then returns false")
+    void givenDeadPid_whenIsProcessAlive_thenReturnsFalse() {
         StateSocketService service = JacksonTestFixture.stateSocketService();
-        assertThatThrownBy(() -> service.isProcessAlive(null))
-            .isInstanceOf(NullPointerException.class);
         assertThat(service.isProcessAlive(WorktreeStateMother.queued("TASK-Q"))).isFalse();
         assertThat(service.isProcessAlive(WorktreeStateMother.crashed("TASK-C"))).isFalse();
         assertThat(service.readAllStates(tempDir)).isEmpty();
     }
 
     @Test
-    @DisplayName("Given null state, blank message, null updatedAt, or directory named state.json - when invoked - then handles edge cases safely")
+    @DisplayName("Given blank message or directory named state.json - when invoked - then handles edge cases safely")
     void givenEdgeCases_whenInvoked_thenHandlesSafely() throws IOException {
         WorkspaceContextResolver resolver = new WorkspaceContextResolver(tempDir);
         StateSocketService service = JacksonTestFixture.stateSocketService(new SecretRedactionFilter(), resolver);
 
-        assertThatThrownBy(() -> service.writeHeartbeat(tempDir, null))
-            .isInstanceOf(NullPointerException.class);
-
         WorktreeState blankMsg = WorktreeStateMother.builder("TASK-EDGE")
             .lastMessage("   ")
-            .updatedAt(null)
             .build();
-        service.writeHeartbeat(null, blankMsg);
+        service.writeHeartbeat(tempDir, blankMsg);
 
-        Optional<WorktreeState> loaded = service.readState(null, "TASK-EDGE");
+        Optional<WorktreeState> loaded = service.readState(tempDir, "TASK-EDGE");
         assertThat(loaded).isPresent();
         assertThat(loaded.get().updatedAt()).isNotNull();
         assertThat(loaded.get().lastMessage()).isEqualTo("   ");
@@ -168,7 +162,7 @@ class StateSocketServiceTest {
 
         WorktreeState matchingPidState = WorktreeStateMother.active("TASK-MATCH", currentPid)
             .toBuilder()
-            .pidStartedAt(WorkerProcess.current().startedAt())
+            .pidStartedAt(WorkerProcess.current().startedAt().orElseThrow())
             .build();
         assertThat(service.isProcessAlive(matchingPidState)).isTrue();
         assertThat(service.isProcessAlive(WorktreeStateMother.builder("TASK-ZERO").pid(0L).build())).isFalse();

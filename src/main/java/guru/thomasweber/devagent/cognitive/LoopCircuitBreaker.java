@@ -48,8 +48,8 @@ public class LoopCircuitBreaker {
 
     @Inject
     public LoopCircuitBreaker(ErrorSignatureExtractor signatureExtractor, SubprocessExecutor subprocessExecutor) {
-        this.signatureExtractor = Objects.requireNonNull(signatureExtractor, "signatureExtractor must not be null");
-        this.subprocessExecutor = Objects.requireNonNull(subprocessExecutor, "subprocessExecutor must not be null");
+        this.signatureExtractor = signatureExtractor;
+        this.subprocessExecutor = subprocessExecutor;
     }
 
     public LoopCircuitBreaker() {
@@ -70,7 +70,6 @@ public class LoopCircuitBreaker {
     }
 
     public LoopAction recordFailure(String taskId, String rawOutput, Path workingDir) {
-        Objects.requireNonNull(workingDir, "workingDir must not be null");
         return recordFailureInternal(taskId, rawOutput, () -> rollback(workingDir));
     }
 

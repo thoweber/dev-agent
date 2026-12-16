@@ -6,7 +6,6 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
 import java.nio.file.Path;
-import java.util.Objects;
 
 /**
  * Coordinates verified remote branch publishing: runs {@link PrePushChangeVerifier} before committing
@@ -30,15 +29,12 @@ public class VerifiedBranchPublisher {
         PrePushChangeVerifier changeVerifier,
         GitWorktreeService gitWorktreeService
     ) {
-        this.gitWorktreeService = Objects.requireNonNullElseGet(gitWorktreeService, GitWorktreeService::new);
-        this.changeVerifier = Objects.requireNonNullElseGet(
-            changeVerifier,
-            () -> new PrePushChangeVerifier(this.gitWorktreeService)
-        );
+        this.gitWorktreeService = gitWorktreeService;
+        this.changeVerifier = changeVerifier;
     }
 
     public VerifiedBranchPublisher(GitWorktreeService gitWorktreeService) {
-        this.gitWorktreeService = Objects.requireNonNull(gitWorktreeService, "gitWorktreeService must not be null");
+        this.gitWorktreeService = gitWorktreeService;
         this.changeVerifier = new PrePushChangeVerifier(this.gitWorktreeService);
     }
 
@@ -67,7 +63,6 @@ public class VerifiedBranchPublisher {
     }
 
     public void rollbackSafely(Path worktreePath, String baseSha, String targetDir) {
-        Objects.requireNonNull(worktreePath, "worktreePath must not be null");
         if (baseSha.isBlank()) {
             return;
         }

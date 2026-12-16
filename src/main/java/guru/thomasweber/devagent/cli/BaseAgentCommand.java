@@ -13,8 +13,6 @@ import java.io.Console;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.nio.file.Path;
-import java.util.Objects;
-import java.util.Optional;
 
 import static java.util.Objects.nonNull;
 
@@ -32,23 +30,23 @@ public abstract class BaseAgentCommand implements Runnable {
     @Option(names = {"-d", "--dir", "--workspace"}, description = "Target workspace root directory", defaultValue = ".")
     protected String dir = ".";
 
-    private Optional<BufferedReader> in = Optional.empty();
+    private @Nullable BufferedReader in;
 
     public void setIn(BufferedReader in) {
-        this.in = Optional.ofNullable(in);
+        this.in = in;
     }
 
     @SuppressWarnings("java:S8450")
     protected BufferedReader getIn() {
-        if (in.isPresent()) {
-            return in.get();
+        if (nonNull(in)) {
+            return in;
         }
         return new BufferedReader(new InputStreamReader(System.in));
     }
 
     protected boolean isInteractive() {
         Console console = System.console();
-        return in.isPresent() || (nonNull(console) && console.isTerminal());
+        return nonNull(in) || (nonNull(console) && console.isTerminal());
     }
 
     @SuppressWarnings("java:S106")
@@ -70,9 +68,9 @@ public abstract class BaseAgentCommand implements Runnable {
     public Path getWorkspaceRoot() {
         String parentDir = "";
         if (nonNull(parentCommand)) {
-            parentDir = Objects.requireNonNullElse(parentCommand.getDir(), "");
+            parentDir = parentCommand.getDir();
         }
-        return WorkspaceContextResolver.resolveEffectiveRoot(Objects.requireNonNullElse(dir, "."), parentDir);
+        return WorkspaceContextResolver.resolveEffectiveRoot(dir, parentDir);
     }
 
     public String getDir() {

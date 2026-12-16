@@ -144,7 +144,7 @@ class LessonRetrospectiveEntityIT {
                 .affectedPaths("F".repeat(600))
                 .targetRuleSlug("G".repeat(300))
                 .lessonMarkdownPath("L".repeat(600))
-                .ruleOutcome(null)
+                .ruleOutcome(RuleOutcome.NO_RULE)
                 .createdAt(now)
                 .build()
         );

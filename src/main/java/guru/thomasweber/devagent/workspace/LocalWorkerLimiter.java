@@ -34,7 +34,7 @@ public class LocalWorkerLimiter {
 
     @Inject
     public LocalWorkerLimiter(StateSocketService socketService, DevAgentConfigLoader configLoader) {
-        this.socketService = Objects.requireNonNull(socketService, "socketService must not be null");
+        this.socketService = socketService;
         this.configLoader = configLoader;
     }
 

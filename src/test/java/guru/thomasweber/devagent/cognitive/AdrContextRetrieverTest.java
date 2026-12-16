@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.cognitive;
 
 import guru.thomasweber.devagent.model.ArchitecturalRecord;
 import guru.thomasweber.devagent.testutil.ArchitecturalRecordMother;
+import guru.thomasweber.devagent.workspace.RepoPath;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -42,9 +43,8 @@ class AdrContextRetrieverTest {
         when(emptyDiscovery.discoverRecords(tempDir)).thenReturn(List.of());
         AdrContextRetriever retriever = new AdrContextRetriever(emptyDiscovery, mock(Bm25Retriever.class));
 
-        assertThat(retriever.retrieveTopAdrs(null, "q", 2)).isEmpty();
-        assertThat(retriever.retrieveTopAdrs(tempDir, null, 2)).isEmpty();
-        assertThat(retriever.formatAdrs(null)).contains("No matching ADRs");
+        assertThat(retriever.retrieveTopAdrs(tempDir.resolve("missing"), "q", 2)).isEmpty();
+        assertThat(retriever.retrieveTopAdrs(tempDir, "", 2)).isEmpty();
         assertThat(retriever.formatAdrs(List.of())).contains("No matching ADRs");
 
         AdrContextRetriever defaultRetriever = new AdrContextRetriever();
@@ -53,16 +53,22 @@ class AdrContextRetrieverTest {
         ArchitecturalRecord minimalAdr = ArchitecturalRecord.builder()
             .id("ADR-999")
             .title("Minimal")
-            .status(null)
+            .path(RepoPath.of(tempDir.resolve("docs/adr/ADR-999.md"), tempDir))
+            .status("")
+            .tags(List.of())
             .summary("")
+            .content("")
             .build();
         assertThat(retriever.formatAdrs(List.of(minimalAdr))).isEqualTo("- [ADR-999] Minimal");
 
         ArchitecturalRecord blankStatusAdr = ArchitecturalRecord.builder()
             .id("ADR-998")
             .title("BlankStatus")
+            .path(RepoPath.of(tempDir.resolve("docs/adr/ADR-998.md"), tempDir))
             .status(" ")
-            .summary(null)
+            .tags(List.of())
+            .summary("")
+            .content("")
             .build();
         assertThat(retriever.formatAdrs(List.of(blankStatusAdr))).isEqualTo("- [ADR-998] BlankStatus");
     }

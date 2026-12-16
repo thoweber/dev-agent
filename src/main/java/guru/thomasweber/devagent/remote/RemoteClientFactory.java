@@ -7,7 +7,6 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
 import java.net.URI;
-import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -26,8 +25,8 @@ public class RemoteClientFactory {
 
     @Inject
     public RemoteClientFactory(SecretRedactionFilter secretFilter, RemoteEndpointValidator endpointValidator) {
-        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
-        this.endpointValidator = Objects.requireNonNullElseGet(endpointValidator, RemoteEndpointValidator::new);
+        this.secretFilter = secretFilter;
+        this.endpointValidator = endpointValidator;
     }
 
     public RemoteClientFactory(SecretRedactionFilter secretFilter) {

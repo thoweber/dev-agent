@@ -7,12 +7,9 @@ import dev.langchain4j.model.chat.response.ChatResponse;
 import io.quarkus.runtime.LaunchMode;
 import jakarta.enterprise.inject.Instance;
 
-import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
-
-import static java.util.Objects.requireNonNull;
 
 /**
  * Shared factory resolving active CDI {@link ChatModel} beans or deterministic launch-mode fallbacks
@@ -23,12 +20,10 @@ final class FallbackChatModelFactory {
     private FallbackChatModelFactory() {}
 
     static Supplier<LaunchMode> fixedLaunchMode(LaunchMode launchModeOverride) {
-        LaunchMode validated = Objects.requireNonNull(launchModeOverride, "launchModeOverride must not be null");
-        return () -> validated;
+        return () -> launchModeOverride;
     }
 
     static Supplier<Optional<ChatModel>> toSupplier(Instance<ChatModel> chatModelInstance) {
-        requireNonNull(chatModelInstance, "chatModelInstance must not be null");
         return () -> {
             if (chatModelInstance.isResolvable()) {
                 return Optional.of(chatModelInstance.get());
@@ -61,9 +56,8 @@ final class FallbackChatModelFactory {
         if (resolved.isPresent()) {
             return LlmTelemetryRecorder.wrap(resolved.get());
         }
-        LaunchMode effectiveMode = Objects.requireNonNullElseGet(launchMode, LaunchMode::current);
         Function<ChatRequest, String> selector = normalResponseFn;
-        if (effectiveMode == LaunchMode.TEST) {
+        if (launchMode == LaunchMode.TEST) {
             selector = testResponseFn;
         }
         Function<ChatRequest, String> activeSelector = selector;

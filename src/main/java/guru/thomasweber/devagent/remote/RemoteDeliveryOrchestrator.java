@@ -21,7 +21,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
-import static java.util.Objects.isNull;
 
 /**
  * Coordinates the automated remote delivery lifecycle inside an isolated worktree:
@@ -57,16 +56,16 @@ public class RemoteDeliveryOrchestrator {
         RemotePhaseTracker phaseTracker,
         DevAgentConfigLoader configLoader
     ) {
-        this.gitWorktreeService = Objects.requireNonNullElseGet(gitWorktreeService, GitWorktreeService::new);
-        this.remoteResolver = Objects.requireNonNullElseGet(remoteResolver, GitHubRemoteResolver::new);
-        this.credentialsResolver = Objects.requireNonNullElseGet(credentialsResolver, RemoteCredentialsResolver::new);
+        this.gitWorktreeService = gitWorktreeService;
+        this.remoteResolver = remoteResolver;
+        this.credentialsResolver = credentialsResolver;
         this.draftPullRequestService = draftPullRequestService;
         this.ciHealingService = ciHealingService;
         this.sonarRemediationService = sonarRemediationService;
         this.codeRabbitTriageService = codeRabbitTriageService;
-        this.rulesLoader = Objects.requireNonNullElseGet(rulesLoader, WorkspaceRulesLoader::new);
-        this.phaseTracker = Objects.requireNonNull(phaseTracker, "phaseTracker must not be null");
-        this.configLoader = Objects.requireNonNullElseGet(configLoader, DevAgentConfigLoader::new);
+        this.rulesLoader = rulesLoader;
+        this.phaseTracker = phaseTracker;
+        this.configLoader = configLoader;
     }
 
     @RegisterForReflection
@@ -148,7 +147,7 @@ public class RemoteDeliveryOrchestrator {
         }
         int totalSonarFixes = sonarResult.fixesApplied();
         if (totalSonarFixes > 0 && !Objects.equals(sonarResult.headSha(), headSha)) {
-            headSha = Objects.requireNonNullElse(sonarResult.headSha(), headSha);
+            headSha = sonarResult.headSha();
             RemoteCiHealingService.CiHealingResult postSonarCi = runCiCheck(ctx, headSha);
             totalCiTurns += postSonarCi.turnsUsed();
             if (postSonarCi.status() != CiCheckStatus.PASSED) {
@@ -166,7 +165,7 @@ public class RemoteDeliveryOrchestrator {
     }
 
     private PreparationOutcome prepareDelivery(DeliveryRequest request) {
-        if (isNull(request) || request.offline()) {
+        if (request.offline()) {
             return new Skipped(skipped("Offline mode enabled (--offline); skipping remote delivery."));
         }
         Path repoRoot = request.repoRoot();
@@ -226,10 +225,10 @@ public class RemoteDeliveryOrchestrator {
         int totalSonarFixes = initialSonarFixes;
         String finalCommitSha = headSha;
         if (triageResult.pushedCommit()) {
-            String nextSha = Objects.requireNonNullElse(triageResult.headSha(), headSha);
+            String nextSha = triageResult.headSha();
             RemoteCiHealingService.CiHealingResult postReviewCi = runCiCheck(ctx, nextSha);
             totalCiTurns += postReviewCi.turnsUsed();
-            finalCommitSha = Objects.requireNonNullElse(postReviewCi.headSha(), nextSha);
+            finalCommitSha = postReviewCi.headSha();
             if (postReviewCi.status() != CiCheckStatus.PASSED) {
                 return failedOutcome(
                     pr,
@@ -249,7 +248,7 @@ public class RemoteDeliveryOrchestrator {
                     ctx, pr, finalCommitSha, sonarToken
                 );
                 totalSonarFixes += postReviewSonar.fixesApplied();
-                finalCommitSha = Objects.requireNonNullElse(postReviewSonar.headSha(), finalCommitSha);
+                finalCommitSha = postReviewSonar.headSha();
                 if (!postReviewSonar.passed()) {
                     return failedOutcome(
                         pr,

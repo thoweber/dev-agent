@@ -19,7 +19,6 @@ class QuarkusConventionTest {
     @Test
     @DisplayName("Given Quarkus pom.xml or build.gradle - when isApplicable checked - then returns true; otherwise false")
     void givenQuarkusProject_whenIsApplicable_thenDetectsMarker(@TempDir Path tempDir) throws IOException {
-        assertThat(convention.isApplicable(null)).isFalse();
         assertThat(convention.isApplicable(tempDir)).isFalse();
 
         Path mavenDir = Files.createDirectories(tempDir.resolve("maven-quarkus"));
@@ -66,7 +65,7 @@ class QuarkusConventionTest {
         assertThat(convention.getOpenApiExportFlags(tempDir.resolve("target-agent"))).contains(
             "-Dquarkus.smallrye-openapi.store-schema-file=true"
         );
-        assertThat(convention.getOpenApiExportFlags(null)).contains(
+        assertThat(convention.getOpenApiExportFlags(Path.of("target-agent"))).contains(
             "-Dquarkus.smallrye-openapi.store-schema-directory=target-agent/openapi"
         );
     }
@@ -74,7 +73,7 @@ class QuarkusConventionTest {
     @Test
     @DisplayName("Given default or custom Error Prone version - when getErrorProneSpec called - then returns full coordinates and compiler flags")
     void givenVersionOverride_whenGetErrorProneSpec_thenAssemblesFlags() {
-        Optional<ErrorProneSpec> defaultSpec = convention.getErrorProneSpec(null);
+        Optional<ErrorProneSpec> defaultSpec = convention.getErrorProneSpec("");
         assertThat(defaultSpec).isPresent();
         assertThat(defaultSpec.get().enabled()).isTrue();
         assertThat(defaultSpec.get().groupId()).isEqualTo("com.google.errorprone");

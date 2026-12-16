@@ -5,8 +5,6 @@ import org.jboss.logmanager.ExtFormatter;
 import org.jboss.logmanager.ExtLogRecord;
 import org.jboss.logmanager.formatters.PatternFormatter;
 
-import java.util.Objects;
-
 import static java.util.Objects.isNull;
 
 /**
@@ -20,8 +18,8 @@ public class SecretRedactingFormatter extends ExtFormatter {
     private final SecretRedactionFilter secretFilter;
 
     public SecretRedactingFormatter(SecretRedactionFilter secretFilter, String pattern) {
-        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
-        String effectivePattern = (isNull(pattern) || pattern.isBlank()) ? DEFAULT_PATTERN : pattern;
+        this.secretFilter = secretFilter;
+        String effectivePattern = pattern.isBlank() ? DEFAULT_PATTERN : pattern;
         this.delegate = new PatternFormatter(effectivePattern);
     }
 

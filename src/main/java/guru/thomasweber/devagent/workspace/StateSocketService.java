@@ -12,14 +12,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
-
-import static java.util.Objects.nonNull;
 
 /**
  * Non-locking ephemeral state socket manager reading and atomically writing
@@ -41,13 +38,12 @@ public class StateSocketService {
         SecretRedactionFilter secretFilter,
         WorkspaceContextResolver workspaceResolver
     ) {
-        this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper must not be null");
-        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
-        this.workspaceResolver = Objects.requireNonNullElseGet(workspaceResolver, WorkspaceContextResolver::new);
+        this.objectMapper = objectMapper;
+        this.secretFilter = secretFilter;
+        this.workspaceResolver = workspaceResolver;
     }
 
     public Path resolveStateFile(Path repoRoot, TaskId taskId) {
-        Objects.requireNonNull(taskId, "taskId must not be null");
         return layoutFor(repoRoot).stateFile(taskId);
     }
 
@@ -56,7 +52,6 @@ public class StateSocketService {
     }
 
     public Path resolveWorkerLogFile(Path repoRoot, TaskId taskId) {
-        Objects.requireNonNull(taskId, "taskId must not be null");
         return layoutFor(repoRoot).workerLogFile(taskId);
     }
 
@@ -65,7 +60,6 @@ public class StateSocketService {
     }
 
     public void writeHeartbeat(Path repoRoot, WorktreeState state) {
-        Objects.requireNonNull(state, "WorktreeState must not be null");
         TaskId safeTaskId = TaskId.of(state.taskId());
         WorktreeLayout layout = layoutFor(repoRoot);
         Path stateFile = layout.stateFile(safeTaskId);
@@ -111,7 +105,7 @@ public class StateSocketService {
                 .flatMap(Optional::stream)
                 .sorted(Comparator.comparing(
                     WorktreeState::updatedAt,
-                    Comparator.nullsLast(Comparator.reverseOrder())
+                    Comparator.reverseOrder()
                 ))
                 .toList();
         } catch (IOException e) {
@@ -144,24 +138,22 @@ public class StateSocketService {
     }
 
     private WorktreeLayout layoutFor(Path repoRoot) {
-        Path base = Objects.requireNonNullElseGet(repoRoot, workspaceResolver::resolveRepoRoot);
-        return WorktreeLayout.forRoot(base);
+        return WorktreeLayout.forRoot(repoRoot);
     }
 
     private WorktreeState sanitizeState(WorktreeState state) {
         String cleanMessage = state.lastMessage();
-        if (nonNull(cleanMessage) && !cleanMessage.isBlank()) {
+        if (!cleanMessage.isBlank()) {
             cleanMessage = secretFilter.sanitize(cleanMessage).value();
         }
         String cleanBranch = state.branch();
-        if (nonNull(cleanBranch) && !cleanBranch.isBlank()) {
+        if (!cleanBranch.isBlank()) {
             cleanBranch = secretFilter.sanitize(cleanBranch).value();
         }
-        Instant now = Objects.requireNonNullElseGet(state.updatedAt(), Instant::now);
         return state.toBuilder()
             .branch(cleanBranch)
             .lastMessage(cleanMessage)
-            .updatedAt(now)
+            .updatedAt(state.updatedAt())
             .build();
     }
 }

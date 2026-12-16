@@ -20,24 +20,14 @@ class RetrospectiveArtifactStoreTest {
     private final RetrospectiveArtifactStore store = new RetrospectiveArtifactStore();
 
     @Test
-    @DisplayName("Given null arguments - when writing or reading artifacts - then fails fast with NullPointerException")
-    void givenNullArguments_whenWritingOrReading_thenHandlesSafely() {
-        assertThatThrownBy(() -> store.writeLessonMarkdown(null, ".agents/lessons", "TASK-1", "# Title"))
-            .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> store.writeLessonMarkdown(tempDir, ".agents/lessons", null, "# Title"))
-            .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> store.writeLessonMarkdown(tempDir, ".agents/lessons", "TASK-1", null))
-            .isInstanceOf(NullPointerException.class);
-
-        assertThatThrownBy(() -> store.writeProposedLearnedRule(null, ".agents/rules/learned", "slug", "# Rule"))
-            .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> store.writeProposedLearnedRule(tempDir, ".agents/rules/learned", null, "# Rule"))
-            .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> store.writeProposedLearnedRule(tempDir, ".agents/rules/learned", "slug", null))
-            .isInstanceOf(NullPointerException.class);
-
-        assertThatThrownBy(() -> store.readExistingLearnedRules(null, ".agents/rules/learned"))
-            .isInstanceOf(NullPointerException.class);
+    @DisplayName("Given jailbreaking artifact paths - when writing or reading artifacts - then fails fast with SecurityException")
+    void givenJailbreakingPaths_whenWritingOrReading_thenRejectsSafely() {
+        assertThatThrownBy(() -> store.writeLessonMarkdown(tempDir, "../escape", "TASK-1", "# Title"))
+            .isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> store.writeProposedLearnedRule(tempDir, "../escape", "slug", "# Rule"))
+            .isInstanceOf(SecurityException.class);
+        assertThat(store.readExistingLearnedRules(tempDir, "../escape"))
+            .isEqualTo("No existing learned rules.");
         assertThat(tempDir.resolve(".agents")).doesNotExist();
     }
 

@@ -172,8 +172,8 @@ class GitWorktreeServiceTest {
         when(blankTemplate.autoStashUncommitted()).thenReturn(false);
         WorktreeAllocation fallbackSlug = service.allocateWorktree(tempDir, "TASK-414", "!!!", blankTemplate, "target-agent");
         assertThat(fallbackSlug.branch()).isEqualTo("feature/TASK-414-task");
-        WorktreeAllocation nullSlug = service.allocateWorktree(tempDir, "TASK-415", null, noStash, "target-agent");
-        assertThat(nullSlug.branch()).isEqualTo("feature/TASK-415-task");
+        WorktreeAllocation blankSlug = service.allocateWorktree(tempDir, "TASK-415", "", noStash, "target-agent");
+        assertThat(blankSlug.branch()).isEqualTo("feature/TASK-415-task");
     }
 
     @Test
@@ -464,7 +464,7 @@ class GitWorktreeServiceTest {
         SubprocessExecutor mocked = mock(SubprocessExecutor.class);
         GitWorktreeService service = new GitWorktreeService(mocked, new GitExcludeManager());
 
-        assertThatThrownBy(() -> service.hasRemote(edgeRepo, null)).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> service.hasRemote(edgeRepo, "")).isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> service.hasRemote(edgeRepo, "  ")).isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> service.hasRemote(edgeRepo, "-origin")).isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> service.hasRemote(null, "origin")).isInstanceOf(NullPointerException.class);
@@ -480,14 +480,14 @@ class GitWorktreeServiceTest {
         assertThat(service.hasRemote(edgeRepo, "origin")).isFalse();
         assertThat(service.hasRemote(edgeRepo, "origin")).isTrue();
 
-        assertThatThrownBy(() -> service.computeDiffAgainstBase(edgeRepo, null)).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> service.computeDiffAgainstBase(edgeRepo, "")).isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> service.computeDiffAgainstBase(edgeRepo, "   ")).isInstanceOf(SecurityException.class);
 
         when(mocked.execute(eq(List.of("git", "diff", "main")), eq(edgeRepo), any(Duration.class)))
             .thenReturn(ProcessResultMother.success("  "))
             .thenReturn(ProcessResultMother.success("tracked diff\n"));
         when(mocked.execute(eq(List.of("git", "ls-files", "--others", "--exclude-standard")), eq(edgeRepo), any(Duration.class)))
-            .thenReturn(null)
+            .thenReturn(ProcessResultMother.failure(1, "", ""))
             .thenReturn(ProcessResultMother.success("   "));
         assertThat(service.computeDiffAgainstBase(edgeRepo, "main")).isEmpty();
         assertThat(service.computeDiffAgainstBase(edgeRepo, "main")).isEqualTo("tracked diff\n");
@@ -558,7 +558,7 @@ class GitWorktreeServiceTest {
         assertThat(service.listChangedFilesBetween(snapRepo, "a", "b")).containsExactly("A.java", "B.java");
         assertThat(service.listChangedFilesBetween(snapRepo, "a", "b")).isEmpty();
 
-        assertThatThrownBy(() -> service.computeDiffBetween(snapRepo, null, "b")).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> service.computeDiffBetween(snapRepo, "", "b")).isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> service.computeDiffBetween(snapRepo, "a", "-b")).isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> service.listChangedFilesBetween(snapRepo, " ", "b")).isInstanceOf(SecurityException.class);
     }

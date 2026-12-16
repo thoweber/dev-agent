@@ -12,9 +12,6 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Locale;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
-
 /**
  * Loads and validates {@link DevAgentConfig} declarative configuration from YAML sources.
  */
@@ -28,9 +25,6 @@ public class DevAgentConfigLoader {
     public static final String DEFAULT_LEARNED_RULES_DIR = ".agents/rules/learned";
 
     public DevAgentConfig loadForWorkspace(Path repoRoot) {
-        if (isNull(repoRoot)) {
-            return loadFromYaml("");
-        }
         DevAgentConfig config = load(repoRoot.resolve(".agents").resolve("dev-agent.yaml"));
         validateWorkspaceEndpointPolicy(config);
         validateWorkspaceLearningPolicy(config.learning());
@@ -38,9 +32,6 @@ public class DevAgentConfigLoader {
     }
 
     public DevAgentConfig load(Path configFile) {
-        if (isNull(configFile)) {
-            return loadFromYaml("");
-        }
         if (Files.isSymbolicLink(configFile)) {
             throw new SecurityException("Refusing to read symbolic link configuration file: " + configFile);
         }
@@ -62,7 +53,7 @@ public class DevAgentConfigLoader {
             .withMapping(DevAgentConfig.class)
             .withValidateUnknown(false);
 
-        if (nonNull(yamlContent) && !yamlContent.isBlank()) {
+        if (!yamlContent.isBlank()) {
             builder.withSources(new YamlConfigSource("dev-agent.yaml", yamlContent));
         }
 
@@ -92,9 +83,6 @@ public class DevAgentConfigLoader {
     }
 
     public static void validateWorkspaceLearningPolicy(DevAgentConfig.LearningConfig learning) {
-        if (isNull(learning)) {
-            return;
-        }
         normalizeLessonsDir(learning.lessonsDir());
         normalizeLearnedRulesDir(learning.learnedRulesDir());
     }
@@ -108,7 +96,7 @@ public class DevAgentConfigLoader {
     }
 
     private static String normalizeContainedLearningDir(String rawDir, String requiredPrefix, String propertyName) {
-        if (isNull(rawDir) || rawDir.isBlank()) {
+        if (rawDir.isBlank()) {
             return requiredPrefix;
         }
         String replaced = rawDir.trim().replace('\\', '/');

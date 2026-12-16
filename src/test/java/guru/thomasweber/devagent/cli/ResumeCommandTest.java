@@ -272,9 +272,9 @@ class ResumeCommandTest {
     }
 
     @Test
-    @DisplayName("Given single candidate with null currentPhase - falls back to status name")
-    void testSingleCandidateNullPhaseFallsBackToStatus() {
-        TaskRun task = TaskRunMother.builder("TASK-105").status(TaskStatus.RED_TEST).currentPhase(null).build();
+    @DisplayName("Given single candidate with blank currentPhase - falls back to status name")
+    void testSingleCandidateBlankPhaseFallsBackToStatus() {
+        TaskRun task = TaskRunMother.builder("TASK-105").status(TaskStatus.RED_TEST).currentPhase("").build();
         CrashRecoveryDetector crashDetector = new CrashRecoveryDetector() {
             @Override
             public List<TaskRun> findAllResumableTasks(ProjectId projectId) {
@@ -513,7 +513,7 @@ class ResumeCommandTest {
         // Fallback WorktreeState when socket file does not exist yet on --detach with dead/null PID
         WorktreeTestFixture.createWorktree(otherRepo, "TASK-NO-SOCK");
         when(mockPersistence.findByProjectAndTask(any(ProjectId.class), eq("TASK-NO-SOCK")))
-            .thenReturn(Optional.of(TaskRunMother.builder("TASK-NO-SOCK").status(TaskStatus.GREEN_PATCH).pid(null).build()));
+            .thenReturn(Optional.of(TaskRunMother.builder("TASK-NO-SOCK").status(TaskStatus.GREEN_PATCH).pid(0L).build()));
         when(launcher.launchWorker(otherRepo.toAbsolutePath().normalize(), "TASK-NO-SOCK", ""))
             .thenReturn(77779L);
         int fallbackExit = cl.execute("--dir=" + otherRepo, "--detach", "TASK-NO-SOCK");
@@ -528,7 +528,7 @@ class ResumeCommandTest {
         WorktreeTestFixture.createWorktree(repo, "TASK-VERB-RES");
         TaskPersistenceService mockPersistence = mock(TaskPersistenceService.class);
         when(mockPersistence.findByProjectAndTask(any(ProjectId.class), eq("TASK-VERB-RES")))
-            .thenReturn(Optional.of(TaskRunMother.builder("TASK-VERB-RES").status(TaskStatus.GREEN_PATCH).pid(null).build()));
+            .thenReturn(Optional.of(TaskRunMother.builder("TASK-VERB-RES").status(TaskStatus.GREEN_PATCH).pid(0L).build()));
 
         DetachedWorkerLauncher launcher = mock(DetachedWorkerLauncher.class);
         when(launcher.launchWorker(repo.toAbsolutePath().normalize(), "TASK-VERB-RES", "", 2))

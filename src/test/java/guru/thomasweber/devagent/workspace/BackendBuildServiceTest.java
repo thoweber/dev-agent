@@ -31,14 +31,21 @@ class BackendBuildServiceTest {
     @TempDir
     Path repoRoot;
 
+    private static WorkspaceContextResolver mockResolver(Path root) {
+        WorkspaceContextResolver resolver = mock(WorkspaceContextResolver.class);
+        when(resolver.resolveRepoRoot()).thenReturn(root);
+        when(resolver.resolveExecutionRoot()).thenReturn(root);
+        when(resolver.resolveConfigFile()).thenReturn(root.resolve(".agents/dev-agent.yaml"));
+        return resolver;
+    }
+
     @Test
     @DisplayName("Given applicable build system - when compile called - then executes compile command and returns sanitized log")
     void givenApplicableBuildSystem_whenCompileCalled_thenExecutesCompileCommandAndReturnsSanitizedLog() {
-        WorkspaceContextResolver contextResolver = mock(WorkspaceContextResolver.class);
+        WorkspaceContextResolver contextResolver = mockResolver(repoRoot);
         SubprocessExecutor subprocessExecutor = mock(SubprocessExecutor.class);
         BackendBuildSystem buildSystem = mock(BackendBuildSystem.class);
 
-        when(contextResolver.resolveRepoRoot()).thenReturn(repoRoot);
         when(contextResolver.resolveBackendBuildSystem(repoRoot)).thenReturn(Optional.of(buildSystem));
 
         List<String> command = List.of("./mvnw", "-B", "-Dproject.build.directory=target-agent", "-pl", "core", "-am", "test-compile");
@@ -65,11 +72,10 @@ class BackendBuildServiceTest {
     @Test
     @DisplayName("Given applicable build system - when test called - then executes test command with testPattern and returns sanitized log")
     void givenApplicableBuildSystem_whenTestCalled_thenExecutesTestCommandWithTestPatternAndReturnsSanitizedLog() {
-        WorkspaceContextResolver contextResolver = mock(WorkspaceContextResolver.class);
+        WorkspaceContextResolver contextResolver = mockResolver(repoRoot);
         SubprocessExecutor subprocessExecutor = mock(SubprocessExecutor.class);
         BackendBuildSystem buildSystem = mock(BackendBuildSystem.class);
 
-        when(contextResolver.resolveRepoRoot()).thenReturn(repoRoot);
         when(contextResolver.resolveBackendBuildSystem(repoRoot)).thenReturn(Optional.of(buildSystem));
 
         List<String> command = List.of("./mvnw", "-B", "-Dproject.build.directory=target-agent", "test", "-Dtest=OrderServiceTest");
@@ -86,7 +92,7 @@ class BackendBuildServiceTest {
         when(buildSystem.sanitizeOutput(1, "[ERROR] Tests run: 1, Failures: 1", "")).thenReturn(expectedLog);
 
         BackendBuildService service = new BackendBuildService(contextResolver, subprocessExecutor);
-        SanitizedLog actualLog = service.test("OrderServiceTest", null);
+        SanitizedLog actualLog = service.test("OrderServiceTest", "");
 
         assertThat(actualLog).isEqualTo(expectedLog);
         assertThat(actualLog.hasErrors()).isTrue();
@@ -95,10 +101,9 @@ class BackendBuildServiceTest {
     @Test
     @DisplayName("Given no applicable build system - when compile called - then throws IllegalStateException")
     void givenNoApplicableBuildSystem_whenCompileCalled_thenThrowsIllegalStateException() {
-        WorkspaceContextResolver contextResolver = mock(WorkspaceContextResolver.class);
+        WorkspaceContextResolver contextResolver = mockResolver(repoRoot);
         SubprocessExecutor subprocessExecutor = mock(SubprocessExecutor.class);
 
-        when(contextResolver.resolveRepoRoot()).thenReturn(repoRoot);
         when(contextResolver.resolveBackendBuildSystem(repoRoot)).thenReturn(Optional.empty());
 
         BackendBuildService service = new BackendBuildService(contextResolver, subprocessExecutor);
@@ -111,7 +116,7 @@ class BackendBuildServiceTest {
     @Test
     @DisplayName("Given custom projectRoot and targetDir - when compile called - then uses explicit parameters")
     void givenCustomProjectRootAndTargetDir_whenCompileCalled_thenUsesExplicitParameters(@TempDir Path customRoot) {
-        WorkspaceContextResolver contextResolver = mock(WorkspaceContextResolver.class);
+        WorkspaceContextResolver contextResolver = mockResolver(customRoot);
         SubprocessExecutor subprocessExecutor = mock(SubprocessExecutor.class);
         BackendBuildSystem buildSystem = mock(BackendBuildSystem.class);
 
@@ -135,7 +140,7 @@ class BackendBuildServiceTest {
     @Test
     @DisplayName("Given custom projectRoot and targetDir - when test called - then uses explicit parameters")
     void givenCustomProjectRootAndTargetDir_whenTestCalled_thenUsesExplicitParameters(@TempDir Path customRoot) {
-        WorkspaceContextResolver contextResolver = mock(WorkspaceContextResolver.class);
+        WorkspaceContextResolver contextResolver = mockResolver(customRoot);
         SubprocessExecutor subprocessExecutor = mock(SubprocessExecutor.class);
         BackendBuildSystem buildSystem = mock(BackendBuildSystem.class);
 
@@ -157,13 +162,12 @@ class BackendBuildServiceTest {
     }
 
     @Test
-    @DisplayName("Given null or blank parameters in explicit overloads - when called - then falls back to defaults")
-    void givenNullOrBlankParametersInExplicitOverloads_whenCalled_thenFallsBackToDefaults() {
-        WorkspaceContextResolver contextResolver = mock(WorkspaceContextResolver.class);
+    @DisplayName("Given blank parameters in explicit overloads - when called - then falls back to defaults")
+    void givenBlankParametersInExplicitOverloads_whenCalled_thenFallsBackToDefaults() {
+        WorkspaceContextResolver contextResolver = mockResolver(repoRoot);
         SubprocessExecutor subprocessExecutor = mock(SubprocessExecutor.class);
         BackendBuildSystem buildSystem = mock(BackendBuildSystem.class);
 
-        when(contextResolver.resolveRepoRoot()).thenReturn(repoRoot);
         when(contextResolver.resolveBackendBuildSystem(repoRoot)).thenReturn(Optional.of(buildSystem));
 
         ProcessResult processResult = ProcessResultMother.success("");
@@ -173,13 +177,11 @@ class BackendBuildServiceTest {
 
         BackendBuildService service = new BackendBuildService(contextResolver, subprocessExecutor);
 
-        // Test compile with null root, null target, blank target
-        service.compile(null, "mod", null);
-        service.compile(null, "mod", "   ");
+        service.compile(repoRoot, "mod", "");
+        service.compile(repoRoot, "mod", "   ");
 
-        // Test test with null root, null target, blank target
-        service.test(null, "mod", "*Test", null);
-        service.test(null, "mod", "*Test", "   ");
+        service.test(repoRoot, "mod", "*Test", "");
+        service.test(repoRoot, "mod", "*Test", "   ");
 
         verify(buildSystem, atLeast(2)).buildCompileCommand(repoRoot, "mod", "target-agent");
         verify(buildSystem, atLeast(2)).buildTestCommand(repoRoot, "mod", "*Test", "target-agent");
@@ -188,11 +190,10 @@ class BackendBuildServiceTest {
     @Test
     @DisplayName("Given subprocess timeout - when executed - then injects timeout notice and exit code 124")
     void givenSubprocessTimeout_whenExecuted_thenInjectsTimeoutNoticeAndExitCode124() {
-        WorkspaceContextResolver contextResolver = mock(WorkspaceContextResolver.class);
+        WorkspaceContextResolver contextResolver = mockResolver(repoRoot);
         SubprocessExecutor subprocessExecutor = mock(SubprocessExecutor.class);
         BackendBuildSystem buildSystem = mock(BackendBuildSystem.class);
 
-        when(contextResolver.resolveRepoRoot()).thenReturn(repoRoot);
         when(contextResolver.resolveBackendBuildSystem(repoRoot)).thenReturn(Optional.of(buildSystem));
 
         List<String> command = List.of("./mvnw", "test-compile");
@@ -205,7 +206,7 @@ class BackendBuildServiceTest {
         when(buildSystem.sanitizeOutput(124, "", "Process timed out")).thenReturn(baseLog);
 
         BackendBuildService service = new BackendBuildService(contextResolver, subprocessExecutor);
-        SanitizedLog actualLog = service.compile((String) null);
+        SanitizedLog actualLog = service.compile("");
 
         assertThat(actualLog.exitCode()).isEqualTo(124);
         assertThat(actualLog.errorLines()).contains("Build process timed out after 5 minutes");
@@ -215,11 +216,10 @@ class BackendBuildServiceTest {
     @Test
     @DisplayName("Given truncated subprocess output - when executed - then appends truncation notice to error lines")
     void givenTruncatedSubprocessOutput_whenExecuted_thenAppendsTruncationNotice() {
-        WorkspaceContextResolver contextResolver = mock(WorkspaceContextResolver.class);
+        WorkspaceContextResolver contextResolver = mockResolver(repoRoot);
         SubprocessExecutor subprocessExecutor = mock(SubprocessExecutor.class);
         BackendBuildSystem buildSystem = mock(BackendBuildSystem.class);
 
-        when(contextResolver.resolveRepoRoot()).thenReturn(repoRoot);
         when(contextResolver.resolveBackendBuildSystem(repoRoot)).thenReturn(Optional.of(buildSystem));
 
         List<String> command = List.of("./mvnw", "test");
@@ -232,7 +232,7 @@ class BackendBuildServiceTest {
         when(buildSystem.sanitizeOutput(0, "huge output", "")).thenReturn(baseLog);
 
         BackendBuildService service = new BackendBuildService(contextResolver, subprocessExecutor);
-        SanitizedLog actualLog = service.test(null, null);
+        SanitizedLog actualLog = service.test("", "");
 
         assertThat(actualLog.errorLines()).contains("Build process output was truncated due to buffer limits");
     }
@@ -273,17 +273,15 @@ class BackendBuildServiceTest {
             new GitExcludeManager()
         );
 
-        SanitizedLog result = WorktreeExecutionContext.runInWorktree(worktreeRoot, () -> service.compile(null));
+        SanitizedLog result = WorktreeExecutionContext.runInWorktree(worktreeRoot, () -> service.compile(""));
 
         assertThat(result).isEqualTo(expected);
         assertThat(Files.readAllLines(repoRoot.resolve(".git/info/exclude"))).contains("target-custom/", ".cache-agent/");
     }
 
     @Test
-    @DisplayName("Given various build markers - when hasBackendBuildMarker called - then detects pom, gradle, kts, or null cleanly")
+    @DisplayName("Given various build markers - when hasBackendBuildMarker called - then detects pom, gradle, or kts cleanly")
     void givenBuildMarkers_whenHasBackendBuildMarker_thenDetectsCleanly() throws Exception {
-        assertThatThrownBy(() -> BackendBuildService.hasBackendBuildMarker(null))
-            .isInstanceOf(NullPointerException.class);
         assertThat(BackendBuildService.hasBackendBuildMarker(repoRoot)).isFalse();
 
         Files.writeString(repoRoot.resolve("build.gradle.kts"), "");
@@ -310,8 +308,6 @@ class BackendBuildServiceTest {
         );
         assertThat(service.hasApplicableBuildSystem(repoRoot)).isTrue();
         assertThat(service.hasApplicableBuildSystem(otherDir)).isFalse();
-        assertThatThrownBy(() -> service.hasApplicableBuildSystem(null))
-            .isInstanceOf(NullPointerException.class);
 
         BackendBuildService fallbackService = new BackendBuildService(
             new WorkspaceContextResolver(otherDir),
@@ -337,8 +333,6 @@ class BackendBuildServiceTest {
             resolver, mock(SubprocessExecutor.class), new DevAgentConfigLoader(), new GitExcludeManager()
         );
 
-        assertThatThrownBy(() -> service.resolveSonarProjectKey(null))
-            .isInstanceOf(NullPointerException.class);
         assertThat(service.resolveSonarProjectKey(repoRoot)).contains("custom_sonar_key");
         assertThat(service.sanitizeBuildLog(repoRoot, 1, "raw out", "raw err")).isEqualTo(spiLog);
 
@@ -351,7 +345,7 @@ class BackendBuildServiceTest {
     @Test
     @DisplayName("Given active BackendFrameworkConvention - when compile and test called - then passes ErrorProneSpec and framework test flags")
     void givenFrameworkConvention_whenCompileAndTestCalled_thenPassesErrorProneAndTestFlags() {
-        WorkspaceContextResolver resolver = mock(WorkspaceContextResolver.class);
+        WorkspaceContextResolver resolver = mockResolver(repoRoot);
         SubprocessExecutor subprocessExecutor = mock(SubprocessExecutor.class);
         BackendBuildSystem buildSystem = mock(BackendBuildSystem.class);
         BackendFrameworkConvention convention = mock(BackendFrameworkConvention.class);

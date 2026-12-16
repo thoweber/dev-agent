@@ -46,7 +46,7 @@ public class CodeWorkspaceTools {
 
     @Inject
     public CodeWorkspaceTools(WorkspaceContextResolver contextResolver) {
-        this.contextResolver = Objects.requireNonNullElseGet(contextResolver, WorkspaceContextResolver::new);
+        this.contextResolver = contextResolver;
     }
 
     public CodeWorkspaceTools() {

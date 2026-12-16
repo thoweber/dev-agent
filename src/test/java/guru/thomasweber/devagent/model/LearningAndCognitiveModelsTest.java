@@ -85,7 +85,7 @@ class LearningAndCognitiveModelsTest {
             .lessonMarkdownPath(".agents/lessons/TASK-501.md")
             .bm25RetrievalCount(0)
             .createdAt(now)
-            .reviewedAt(null)
+            .reviewedAt(now)
             .build();
 
         MetricLog metricLog = MetricLog.builder()

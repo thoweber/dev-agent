@@ -54,7 +54,7 @@ class StateSyncServiceTest {
         StepAudit step2 = StepAuditMother.builder("git_commit")
             .exitCode(1)
             .durationMs(120L)
-            .outputSummary(null)
+            .outputSummary("")
             .build();
 
         TaskRun taskRun = TaskRunMother.builder("TASK-001")
@@ -113,9 +113,9 @@ class StateSyncServiceTest {
 
         TaskRun taskRun = TaskRunMother.planning("org/repo", "TASK-002")
             .toBuilder()
-            .branch(null)
-            .updatedAt(null)
-            .pid(null)
+            .branch("")
+            .updatedAt(Instant.EPOCH)
+            .pid(0L)
             .build();
 
         service.projectToMarkdown(taskRun);
@@ -366,28 +366,14 @@ class StateSyncServiceTest {
         WorkspaceContextResolver workspace = new WorkspaceContextResolver(tempDir);
         SecretRedactionFilter secretFilter = new SecretRedactionFilter();
 
-        TaskPersistenceService nullPersistence = new TaskPersistenceService() {
-            @Override
-            public TaskRun recordStateChange(TaskStateChangeEvent event, SanitizedOutput sanitizedSummary) {
-                return null;
-            }
-        };
-
-        StateSyncService service = JacksonTestFixture.stateSyncService(workspace, secretFilter, nullPersistence);
+        // Test registryInstance not resolvable branch
         TaskStateChangeEvent event = TaskStateChangeEvent.builder()
-            .taskId("TASK-NULL")
+            .taskId("TASK-UNRESOLVABLE")
             .projectId("org/repo")
             .newStatus(TaskStatus.PLANNING)
             .phaseName("PLANNING")
             .stepSummary("") // blank summary
             .build();
-
-        // Should return early and not project markdown
-        service.onStateTransition(event);
-        Path journalFile = workspace.resolveAgentsDir().resolve("runs/TASK-NULL.md");
-        assertThat(Files.exists(journalFile)).isFalse();
-
-        // Test registryInstance not resolvable branch
         Instance<TransactionSynchronizationRegistry> unresolvableRegistry = mock(Instance.class);
         when(unresolvableRegistry.isResolvable()).thenReturn(false);
         TaskRun recordedRun = TaskRunMother.planning("TASK-UNRESOLVABLE");
@@ -408,9 +394,8 @@ class StateSyncServiceTest {
         unresolvableService.onStateTransition(event.toBuilder().taskId("TASK-UNRESOLVABLE").stepSummary("   ").build());
         assertThat(Files.exists(workspace.resolveAgentsDir().resolve("runs/TASK-UNRESOLVABLE.md"))).isTrue();
 
-        // Validate null taskId throws SecurityException
-        TaskRun nullTaskRun = TaskRunMother.builder(null).branch(null).build();
-        assertThatThrownBy(() -> service.projectToMarkdown(nullTaskRun))
+        TaskRun unsafeTaskRun = TaskRunMother.builder("../escape").branch("").build();
+        assertThatThrownBy(() -> unresolvableService.projectToMarkdown(unsafeTaskRun))
             .isInstanceOf(SecurityException.class);
 
         // Validate default constructor
@@ -424,7 +409,9 @@ class StateSyncServiceTest {
         WorkspaceContextResolver workspace = new WorkspaceContextResolver(tempDir);
         SecretRedactionFilter secretFilter = new SecretRedactionFilter();
         StateSocketService socketService = JacksonTestFixture.stateSocketService(secretFilter, workspace);
-        StateSyncService service = new StateSyncService(workspace, secretFilter, null, new MarkdownParserService(), null, socketService);
+        StateSyncService service = new StateSyncService(
+            workspace, secretFilter, mock(TaskPersistenceService.class), new MarkdownParserService(), socketService
+        );
 
         Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-SOCK-1"));
         socketService.writeHeartbeat(tempDir, WorktreeStateMother.active("TASK-SOCK-1", 777L));

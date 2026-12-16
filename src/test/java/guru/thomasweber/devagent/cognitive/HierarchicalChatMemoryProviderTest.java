@@ -99,11 +99,6 @@ class HierarchicalChatMemoryProviderTest {
         boolean evicted = provider.evict(sessionId);
         assertThat(evicted).isTrue();
         assertThat(provider.activeSessionsCount()).isZero();
-
-        assertThat(provider.evict((SessionId) null)).isFalse();
-        assertThatThrownBy(() -> provider.get((SessionId) null))
-            .isInstanceOf(NullPointerException.class)
-            .hasMessageContaining("sessionId cannot be null");
     }
 
     @Test

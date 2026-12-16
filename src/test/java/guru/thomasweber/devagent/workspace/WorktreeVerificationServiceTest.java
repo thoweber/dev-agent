@@ -29,15 +29,14 @@ class WorktreeVerificationServiceTest {
     private final DevAgentConfigLoader configLoader = new DevAgentConfigLoader();
 
     @Test
-    @DisplayName("Given buildService states - when verifyCompileAndTest runs - then handles compile, test, null logs, and missing build system")
+    @DisplayName("Given buildService states - when verifyCompileAndTest runs - then handles compile, test, and missing build system")
     void givenBuildServiceStates_whenVerifyCompileAndTest_thenFormatsFailuresAndPasses() {
         TaskId taskId = TaskId.of("TASK-VER-1");
         RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
-        WorktreeVerificationService nullServices = new WorktreeVerificationService(null, null, null, null);
-        assertThat(nullServices.verifyCompileAndTest(taskId, tempDir, "target-agent")).isEmpty();
-
         BackendBuildService buildService = mock(BackendBuildService.class);
-        WorktreeVerificationService service = new WorktreeVerificationService(buildService, null, null, uiEvents);
+        WorktreeVerificationService service = new WorktreeVerificationService(
+            buildService, mock(PreCommitGateService.class), mock(GitWorktreeService.class), uiEvents
+        );
 
         when(buildService.hasApplicableBuildSystem(tempDir)).thenReturn(false);
         assertThat(service.verifyCompileAndTest(taskId, tempDir, "target-agent")).isEmpty();
@@ -46,11 +45,11 @@ class WorktreeVerificationServiceTest {
         when(buildService.compile(tempDir, "", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(1).errorLines(List.of("err-1")).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(1).errorLines(List.of()).build())
-            .thenReturn(null)
+            .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
         when(buildService.test(tempDir, "", "*Test", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(0).errorLines(List.of("test-fail")).build())
-            .thenReturn(null);
+            .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
 
         assertThat(service.verifyCompileAndTest(taskId, tempDir, "target-agent"))
             .contains("Compilation failed: err-1");
@@ -73,19 +72,13 @@ class WorktreeVerificationServiceTest {
         GitWorktreeService gitService = mock(GitWorktreeService.class);
         DevAgentConfig config = configLoader.loadFromYaml("");
 
-        WorktreeVerificationService noServices = new WorktreeVerificationService(null, null, null, null);
-        assertThat(noServices.evaluatePreCommitGate(taskId, tempDir, "base", config, false)).isEmpty();
-        assertThat(noServices.computeDiff(tempDir, "base")).isEmpty();
-        assertThat(noServices.captureCandidateSnapshot(tempDir, null)).isEqualTo("HEAD");
-        assertThat(noServices.captureCandidateSnapshot(tempDir, "base-sha")).isEqualTo("base-sha");
-
-        WorktreeVerificationService service = new WorktreeVerificationService(null, preCommit, gitService, null);
-        assertThatThrownBy(() -> service.computeDiff(null, "base")).isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> service.captureCandidateSnapshot(null, "base-sha")).isInstanceOf(NullPointerException.class);
+        WorktreeVerificationService service = new WorktreeVerificationService(
+            mock(BackendBuildService.class), preCommit, gitService, new RecordingCdiEvent<>()
+        );
         assertThatThrownBy(() -> service.computeDiff(tempDir, "")).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> service.computeDiff(tempDir, "  ")).isInstanceOf(IllegalStateException.class);
 
-        when(gitService.computeDiffAgainstBase(tempDir, "base-sha")).thenReturn(null).thenReturn("+ line");
+        when(gitService.computeDiffAgainstBase(tempDir, "base-sha")).thenReturn("").thenReturn("+ line");
         assertThat(service.computeDiff(tempDir, "base-sha")).isEmpty();
 
         when(preCommit.evaluate(eq("TASK-VER-2"), eq(tempDir), any(), eq(config), eq(true)))
@@ -100,5 +93,6 @@ class WorktreeVerificationServiceTest {
             .thenThrow(new IllegalStateException("git err"));
         assertThat(service.captureCandidateSnapshot(tempDir, "base-sha")).isEqualTo("snap-1");
         assertThat(service.captureCandidateSnapshot(tempDir, "base-sha")).isEqualTo("base-sha");
+        assertThat(service.captureCandidateSnapshot(tempDir, "")).isEqualTo("HEAD");
     }
 }

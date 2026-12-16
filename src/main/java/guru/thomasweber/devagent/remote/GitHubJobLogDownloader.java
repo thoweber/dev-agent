@@ -44,9 +44,9 @@ public class GitHubJobLogDownloader {
         RemoteEndpointValidator endpointValidator,
         SecretRedactionFilter secretFilter
     ) {
-        this.clientFactory = Objects.requireNonNullElseGet(clientFactory, RemoteClientFactory::new);
-        this.endpointValidator = Objects.requireNonNullElseGet(endpointValidator, RemoteEndpointValidator::new);
-        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
+        this.clientFactory = clientFactory;
+        this.endpointValidator = endpointValidator;
+        this.secretFilter = secretFilter;
     }
 
     public GitHubJobLogDownloader() {

@@ -4,7 +4,6 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import lombok.Builder;
 
 import java.util.List;
-import java.util.Objects;
 
 /**
  * Outcome of local cognitive planning, inner TDD synthesis, pre-commit gating, and internal gatekeeper evaluation.
@@ -21,10 +20,15 @@ public record CognitiveExecutionResult(
     String summaryMessage
 ) {
     public CognitiveExecutionResult {
-        approvedPlanJson = Objects.requireNonNullElse(approvedPlanJson, "");
-        firstCandidateSha = Objects.requireNonNullElse(firstCandidateSha, "");
-        triggerSources = List.copyOf(Objects.requireNonNullElse(triggerSources, List.of()));
-        remediationNotes = List.copyOf(Objects.requireNonNullElse(remediationNotes, List.of()));
-        summaryMessage = Objects.requireNonNullElse(summaryMessage, "");
+        triggerSources = List.copyOf(triggerSources);
+        remediationNotes = List.copyOf(remediationNotes);
+    }
+
+    public static class CognitiveExecutionResultBuilder {
+        private String approvedPlanJson = "";
+        private String firstCandidateSha = "";
+        private List<String> triggerSources = List.of();
+        private List<String> remediationNotes = List.of();
+        private String summaryMessage = "";
     }
 }

@@ -57,10 +57,10 @@ class UiEventDispatcherTest {
         dispatcher.onUiEvent(UiEvent.info("T-1", "CODER", "after unregister"));
         assertThat(received).hasSize(6);
 
-        UiEventDispatcher withNullFilter = new UiEventDispatcher(null);
+        UiEventDispatcher defaultDispatcher = new UiEventDispatcher();
         List<UiEvent> secondary = new ArrayList<>();
-        withNullFilter.registerSink(secondary::add);
-        withNullFilter.onUiEvent(UiEvent.warn("T-2", "GATE", "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"));
+        defaultDispatcher.registerSink(secondary::add);
+        defaultDispatcher.onUiEvent(UiEvent.warn("T-2", "GATE", "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"));
         assertThat(secondary).hasSize(1);
         assertThat(((DiagnosticEvent) secondary.getFirst()).message()).doesNotContain("eyJhbGci");
     }

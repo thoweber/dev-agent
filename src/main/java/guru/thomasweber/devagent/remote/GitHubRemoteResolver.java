@@ -38,8 +38,8 @@ public class GitHubRemoteResolver {
         SubprocessExecutor subprocessExecutor,
         RemoteEndpointValidator endpointValidator
     ) {
-        this.subprocessExecutor = Objects.requireNonNullElseGet(subprocessExecutor, SubprocessExecutor::new);
-        this.endpointValidator = Objects.requireNonNullElseGet(endpointValidator, RemoteEndpointValidator::new);
+        this.subprocessExecutor = subprocessExecutor;
+        this.endpointValidator = endpointValidator;
     }
 
     public GitHubRemoteResolver(SubprocessExecutor subprocessExecutor) {

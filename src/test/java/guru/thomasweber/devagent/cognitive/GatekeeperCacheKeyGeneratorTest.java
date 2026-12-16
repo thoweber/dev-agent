@@ -128,16 +128,16 @@ class GatekeeperCacheKeyGeneratorTest {
         Object keyMixed2 = generator.generate(method, diff, mixed2);
         assertThat(keyMixed1).isEqualTo(keyMixed2);
 
-        // Record with null summary and null content
-        ArchitecturalRecord recNullSummaryContent = ArchitecturalRecordMother.adr001().toBuilder()
+        // Record with empty summary and empty content
+        ArchitecturalRecord recEmptySummaryContent = ArchitecturalRecordMother.adr001().toBuilder()
             .id("ADR-999")
             .title("Title")
             .status("ACCEPTED")
-            .summary(null)
-            .content(null)
+            .summary("")
+            .content("")
             .build();
-        Object keyNullSummaryContent = generator.generate(method, diff, List.of(recNullSummaryContent));
-        assertThat(keyNullSummaryContent).isNotNull();
+        Object keyEmptySummaryContent = generator.generate(method, diff, List.of(recEmptySummaryContent));
+        assertThat(keyEmptySummaryContent).isNotNull();
     }
 
     @Test

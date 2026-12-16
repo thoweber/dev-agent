@@ -3,8 +3,6 @@ package guru.thomasweber.devagent.model;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import lombok.Builder;
 
-import java.util.Objects;
-
 /**
  * Unresolved SonarCloud rule violation fetched for automated remediation.
  */
@@ -18,11 +16,12 @@ public record SonarIssue(
     Integer line,
     String message
 ) {
-    public SonarIssue {
-        key = Objects.requireNonNullElse(key, "");
-        rule = Objects.requireNonNullElse(rule, "");
-        severity = Objects.requireNonNullElse(severity, "");
-        component = Objects.requireNonNullElse(component, "");
-        message = Objects.requireNonNullElse(message, "");
+    public static class SonarIssueBuilder {
+        private String key = "";
+        private String rule = "";
+        private String severity = "";
+        private String component = "";
+        private Integer line = 0;
+        private String message = "";
     }
 }

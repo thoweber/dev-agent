@@ -13,7 +13,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
@@ -125,21 +124,14 @@ public class Bm25Retriever {
     }
 
     public void index(List<ArchitecturalRecord> records) {
-        if (isNull(records) || records.isEmpty()) {
+        if (records.isEmpty()) {
             snapshot.set(IndexSnapshot.empty());
             return;
         }
 
         Map<String, ArchitecturalRecord> uniqueRecords = new LinkedHashMap<>();
         for (ArchitecturalRecord rec : records) {
-            if (nonNull(rec) && nonNull(rec.id())) {
-                uniqueRecords.put(rec.id(), rec);
-            }
-        }
-
-        if (uniqueRecords.isEmpty()) {
-            snapshot.set(IndexSnapshot.empty());
-            return;
+            uniqueRecords.put(rec.id(), rec);
         }
 
         Map<String, ArchitecturalRecord> newDocs = new LinkedHashMap<>();
@@ -174,7 +166,7 @@ public class Bm25Retriever {
 
     public double computeIdf(String term) {
         IndexSnapshot current = snapshot.get();
-        if (current.totalDocs() == 0 || isNull(term) || term.isBlank()) {
+        if (current.totalDocs() == 0 || term.isBlank()) {
             return 0.0;
         }
         List<String> tokens = tokenize(term);
@@ -199,7 +191,7 @@ public class Bm25Retriever {
 
     public double scoreDocument(String docId, String query) {
         IndexSnapshot current = snapshot.get();
-        if (current.totalDocs() == 0 || isNull(query) || !current.documents().containsKey(docId)) {
+        if (current.totalDocs() == 0 || !current.documents().containsKey(docId)) {
             return 0.0;
         }
         List<String> queryTokens = tokenize(query);
@@ -225,7 +217,7 @@ public class Bm25Retriever {
 
     public List<ArchitecturalRecord> search(String query, int topK) {
         IndexSnapshot current = snapshot.get();
-        if (isNull(query) || query.isBlank() || current.totalDocs() == 0 || topK <= 0) {
+        if (query.isBlank() || current.totalDocs() == 0 || topK <= 0) {
             return Collections.emptyList();
         }
 
@@ -283,14 +275,14 @@ public class Bm25Retriever {
     }
 
     public String formatForPrompt(List<ArchitecturalRecord> records) {
-        if (isNull(records) || records.isEmpty()) {
+        if (records.isEmpty()) {
             return "";
         }
         StringBuilder sb = new StringBuilder();
         sb.append(String.format("### RETRIEVED ARCHITECTURAL DECISIONS & RULES:%n"));
         for (ArchitecturalRecord rec : records) {
             sb.append(String.format("- [%s] %s (Status: %s)%n", rec.id(), rec.title(), rec.status()));
-            if (nonNull(rec.summary()) && !rec.summary().isBlank()) {
+            if (!rec.summary().isBlank()) {
                 sb.append(String.format("  Summary: %s%n", rec.summary().strip()));
             }
         }
@@ -298,7 +290,7 @@ public class Bm25Retriever {
     }
 
     public List<String> tokenize(String text) {
-        if (isNull(text) || text.isBlank()) {
+        if (text.isBlank()) {
             return Collections.emptyList();
         }
 
@@ -335,10 +327,10 @@ public class Bm25Retriever {
 
     private int indexSingleRecord(ArchitecturalRecord rec, Map<String, Integer> lengths, Map<String, Map<String, Integer>> invertedIndex) {
         String fullText = String.join(" ",
-            Objects.toString(rec.title(), ""),
-            Objects.toString(rec.summary(), ""),
-            Objects.toString(rec.content(), ""),
-            String.join(" ", Objects.requireNonNullElse(rec.tags(), Collections.emptyList()))
+            rec.title(),
+            rec.summary(),
+            rec.content(),
+            String.join(" ", rec.tags())
         );
 
         List<String> tokens = tokenize(fullText);

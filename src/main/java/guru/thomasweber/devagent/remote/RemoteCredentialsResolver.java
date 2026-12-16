@@ -4,7 +4,6 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
-import java.util.Objects;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
 
@@ -26,7 +25,7 @@ public class RemoteCredentialsResolver {
     }
 
     public RemoteCredentialsResolver(UnaryOperator<String> envLookup) {
-        this.envLookup = Objects.requireNonNullElse(envLookup, System::getenv);
+        this.envLookup = envLookup;
     }
 
     public Optional<String> resolveGitHubToken() {

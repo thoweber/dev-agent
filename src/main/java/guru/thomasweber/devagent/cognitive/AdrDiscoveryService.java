@@ -75,7 +75,7 @@ public class AdrDiscoveryService {
     }
 
     public List<ArchitecturalRecord> discoverRecords(Path root) {
-        if (Objects.isNull(root) || !Files.exists(root, LinkOption.NOFOLLOW_LINKS)) {
+        if (!Files.exists(root, LinkOption.NOFOLLOW_LINKS)) {
             return Collections.emptyList();
         }
 
@@ -100,9 +100,6 @@ public class AdrDiscoveryService {
     }
 
     private static boolean isApprovedForRetrieval(ArchitecturalRecord adr) {
-        if (Objects.isNull(adr) || Objects.isNull(adr.path())) {
-            return false;
-        }
         String relative = adr.path().relativize().toString().replace('\\', '/');
         if (relative.startsWith(".agents/rules/learned/") || relative.contains("/.agents/rules/learned/")) {
             return "ACTIVE".equalsIgnoreCase(adr.status());

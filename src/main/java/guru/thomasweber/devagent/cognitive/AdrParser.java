@@ -20,7 +20,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -165,16 +164,15 @@ public class AdrParser {
      * @return list of segmented text chunks with metadata
      */
     public List<TextSegment> parseSegments(String rawContent) {
-        return parseSegmentsInternal(Objects.toString(rawContent, ""), "unknown.md", "");
+        return parseSegmentsInternal(rawContent, "unknown.md", "");
     }
 
     public List<TextSegment> parseSegments(Path filePath, String rawContent) {
-        Objects.requireNonNull(filePath, "filePath must not be null");
         String fileName = "unknown.md";
         if (nonNull(filePath.getFileName())) {
             fileName = filePath.getFileName().toString();
         }
-        return parseSegmentsInternal(Objects.requireNonNull(rawContent, "rawContent must not be null"), fileName, filePath.toString());
+        return parseSegmentsInternal(rawContent, fileName, filePath.toString());
     }
 
     private List<TextSegment> parseSegmentsInternal(String rawContent, String fileName, String metadataPath) {
@@ -238,7 +236,7 @@ public class AdrParser {
         List<String> values = metadata.get(key);
         if (nonNull(values) && !values.isEmpty()) {
             String first = values.getFirst();
-            if (nonNull(first) && !first.isBlank()) {
+            if (!first.isBlank()) {
                 return Optional.of(first.trim());
             }
         }

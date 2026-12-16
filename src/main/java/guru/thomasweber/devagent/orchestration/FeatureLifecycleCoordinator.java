@@ -20,6 +20,7 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.time.Instant;
@@ -29,6 +30,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+
+import static java.util.Objects.isNull;
+import static java.util.Objects.nonNull;
 
 /**
  * Application-layer coordinator orchestrating cognitive TDD synthesis, isolated build verification,
@@ -42,9 +46,9 @@ public class FeatureLifecycleCoordinator {
 
     private final WorktreeTaskExecutor worktreeTaskExecutor;
     private final CognitiveContextLoader contextLoader;
-    private final Optional<CognitiveTddPipeline> cognitivePipeline;
-    private final Optional<RemoteDeliveryOrchestrator> remoteDeliveryOrchestrator;
-    private final Optional<RetrospectiveLearningCoordinator> retrospectiveCoordinator;
+    private final @Nullable CognitiveTddPipeline cognitivePipeline;
+    private final @Nullable RemoteDeliveryOrchestrator remoteDeliveryOrchestrator;
+    private final @Nullable RetrospectiveLearningCoordinator retrospectiveCoordinator;
     private final DevAgentConfigLoader configLoader;
 
     @Inject
@@ -56,12 +60,12 @@ public class FeatureLifecycleCoordinator {
         RetrospectiveLearningCoordinator retrospectiveCoordinator,
         DevAgentConfigLoader configLoader
     ) {
-        this.worktreeTaskExecutor = Objects.requireNonNull(worktreeTaskExecutor, "worktreeTaskExecutor must not be null");
-        this.contextLoader = Objects.requireNonNullElseGet(contextLoader, CognitiveContextLoader::new);
-        this.cognitivePipeline = Optional.ofNullable(cognitivePipeline);
-        this.remoteDeliveryOrchestrator = Optional.ofNullable(remoteDeliveryOrchestrator);
-        this.retrospectiveCoordinator = Optional.ofNullable(retrospectiveCoordinator);
-        this.configLoader = Objects.requireNonNullElseGet(configLoader, DevAgentConfigLoader::new);
+        this.worktreeTaskExecutor = worktreeTaskExecutor;
+        this.contextLoader = contextLoader;
+        this.cognitivePipeline = cognitivePipeline;
+        this.remoteDeliveryOrchestrator = remoteDeliveryOrchestrator;
+        this.retrospectiveCoordinator = retrospectiveCoordinator;
+        this.configLoader = configLoader;
     }
 
     public FeatureLifecycleCoordinator(
@@ -77,21 +81,21 @@ public class FeatureLifecycleCoordinator {
             cognitivePipeline,
             remoteDeliveryOrchestrator,
             retrospectiveCoordinator,
-            Objects.requireNonNullElseGet(configLoader, DevAgentConfigLoader::new)
+            configLoader
         );
     }
 
     public FeatureLifecycleCoordinator(WorktreeTaskExecutor worktreeTaskExecutor) {
-        this.worktreeTaskExecutor = Objects.requireNonNull(worktreeTaskExecutor, "worktreeTaskExecutor must not be null");
+        this.worktreeTaskExecutor = worktreeTaskExecutor;
         this.contextLoader = new CognitiveContextLoader();
-        this.cognitivePipeline = Optional.empty();
-        this.remoteDeliveryOrchestrator = Optional.empty();
-        this.retrospectiveCoordinator = Optional.empty();
+        this.cognitivePipeline = null;
+        this.remoteDeliveryOrchestrator = null;
+        this.retrospectiveCoordinator = null;
         this.configLoader = new DevAgentConfigLoader();
     }
 
     public WorktreeState execute(WorktreeTaskExecutor.ExecutionRequest request) {
-        if (cognitivePipeline.isEmpty() && remoteDeliveryOrchestrator.isEmpty() && retrospectiveCoordinator.isEmpty()) {
+        if (isNull(cognitivePipeline) && isNull(remoteDeliveryOrchestrator) && isNull(retrospectiveCoordinator)) {
             return worktreeTaskExecutor.executeInWorktree(request);
         }
         return worktreeTaskExecutor.executeWithLifecycle(request, () -> runStages(request));
@@ -113,7 +117,7 @@ public class FeatureLifecycleCoordinator {
         Path repoRoot = request.repoRoot();
         Path executionRoot = request.executionRoot();
         WorktreeState initialState = request.initialState();
-        TargetDir targetDir = Objects.requireNonNullElse(request.targetDir(), TargetDir.DEFAULT);
+        TargetDir targetDir = request.targetDir();
         DevAgentConfig effectiveConfig = Objects.requireNonNullElseGet(
             request.config(), () -> configLoader.loadForWorkspace(repoRoot)
         );
@@ -124,11 +128,12 @@ public class FeatureLifecycleCoordinator {
             request, repoRoot, executionRoot, initialState, targetDir, baseCommit, effectiveConfig
         );
         if (cognitiveResultOpt.isPresent() && !cognitiveResultOpt.get().succeeded()) {
+            String failureSummary = cognitiveResultOpt.get().summaryMessage();
             return initialState.toBuilder()
                 .status(TaskStatus.FAILED)
                 .phase(TaskStatus.FAILED.name())
                 .updatedAt(Instant.now())
-                .lastMessage(Objects.requireNonNullElse(cognitiveResultOpt.get().summaryMessage(), "Cognitive TDD execution failed"))
+                .lastMessage(failureSummary.isBlank() ? "Cognitive TDD execution failed" : failureSummary)
                 .build();
         }
 
@@ -146,11 +151,12 @@ public class FeatureLifecycleCoordinator {
             .map(deliveryOutcome -> applyRemoteDeliveryOutcome(request, buildOutcome, deliveryOutcome))
             .orElse(buildOutcome);
 
-        if (cognitiveResultOpt.isPresent() && retrospectiveCoordinator.isPresent()) {
+        if (cognitiveResultOpt.isPresent() && nonNull(retrospectiveCoordinator)) {
             RemoteDeliveryOutcome effectiveDelivery = deliveryOutcomeOpt.orElseGet(
                 () -> RemoteDeliveryOutcome.builder().skipped(true).build()
             );
             runRetrospectiveIfConfigured(
+                retrospectiveCoordinator,
                 request,
                 repoRoot,
                 executionRoot,
@@ -172,7 +178,7 @@ public class FeatureLifecycleCoordinator {
         String baseCommit,
         DevAgentConfig effectiveConfig
     ) {
-        if (cognitivePipeline.isEmpty()) {
+        if (isNull(cognitivePipeline)) {
             return Optional.empty();
         }
         WorktreeState codingState = initialState.toBuilder()
@@ -183,29 +189,27 @@ public class FeatureLifecycleCoordinator {
             .build();
         worktreeTaskExecutor.writeHeartbeat(repoRoot, codingState);
         CognitiveContext context = contextLoader.load(repoRoot, executionRoot, request.instruction(), effectiveConfig);
-        Optional<CognitiveExecutionResult> resultOpt = Optional.ofNullable(
-            cognitivePipeline.get().execute(
-                CognitiveTddPipeline.PipelineRequest.builder()
-                    .repoRoot(repoRoot)
-                    .worktreePath(executionRoot)
-                    .taskId(TaskId.of(codingState.taskId()))
-                    .instruction(request.instruction())
-                    .context(context)
-                    .baseCommit(baseCommit)
-                    .targetDir(targetDir.value())
-                    .autoApprove(request.autoApprove())
-                    .offline(request.offline())
-                    .planApprovalHandler(request.planApprovalHandler())
-                    .config(effectiveConfig)
-                    .build()
-            )
+        CognitiveExecutionResult result = cognitivePipeline.execute(
+            CognitiveTddPipeline.PipelineRequest.builder()
+                .repoRoot(repoRoot)
+                .worktreePath(executionRoot)
+                .taskId(TaskId.of(codingState.taskId()))
+                .instruction(request.instruction())
+                .context(context)
+                .baseCommit(baseCommit)
+                .targetDir(targetDir.value())
+                .autoApprove(request.autoApprove())
+                .offline(request.offline())
+                .planApprovalHandler(request.planApprovalHandler())
+                .config(effectiveConfig)
+                .build()
         );
-        resultOpt
-            .filter(cognitiveResult -> !cognitiveResult.approvedPlanJson().isBlank())
-            .ifPresent(cognitiveResult -> worktreeTaskExecutor.persistTaskRun(
-                codingState, request.allocation(), request.instruction(), cognitiveResult.approvedPlanJson()
-            ));
-        return resultOpt;
+        if (!result.approvedPlanJson().isBlank()) {
+            worktreeTaskExecutor.persistTaskRun(
+                codingState, request.allocation(), request.instruction(), result.approvedPlanJson()
+            );
+        }
+        return Optional.of(result);
     }
 
     private Optional<RemoteDeliveryOutcome> executeRemoteDeliveryIfOnline(
@@ -217,10 +221,10 @@ public class FeatureLifecycleCoordinator {
         TargetDir targetDir,
         DevAgentConfig effectiveConfig
     ) {
-        if (remoteDeliveryOrchestrator.isEmpty() || request.offline()) {
+        if (isNull(remoteDeliveryOrchestrator) || request.offline()) {
             return Optional.empty();
         }
-        return Optional.ofNullable(remoteDeliveryOrchestrator.get().deliver(
+        return Optional.of(remoteDeliveryOrchestrator.deliver(
             RemoteDeliveryOrchestrator.DeliveryRequest.builder()
                 .repoRoot(repoRoot)
                 .worktreePath(executionRoot)
@@ -266,6 +270,7 @@ public class FeatureLifecycleCoordinator {
     }
 
     private void runRetrospectiveIfConfigured(
+        RetrospectiveLearningCoordinator coordinator,
         WorktreeTaskExecutor.ExecutionRequest request,
         Path repoRoot,
         Path executionRoot,
@@ -288,7 +293,7 @@ public class FeatureLifecycleCoordinator {
         List<String> notes = collectNotes(cognitiveResult, deliveryOutcome);
 
         try {
-            retrospectiveCoordinator.orElseThrow().recordAndDistill(
+            coordinator.recordAndDistill(
                 RetrospectiveDistillationService.DistillationRequest.builder()
                     .repoRoot(repoRoot)
                     .worktreePath(executionRoot)

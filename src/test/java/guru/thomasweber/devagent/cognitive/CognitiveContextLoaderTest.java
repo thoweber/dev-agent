@@ -48,7 +48,7 @@ class CognitiveContextLoaderTest {
             """);
         CognitiveContextLoader loader = new CognitiveContextLoader(rulesLoader, adrRetriever, contextResolver);
 
-        CognitiveContext ctx = loader.load(tempDir, null, "Add health endpoint", config);
+        CognitiveContext ctx = loader.load(tempDir, tempDir, "Add health endpoint", config);
 
         assertThat(ctx.rulesContext()).isEqualTo("Always use AssertJ");
         assertThat(ctx.adrs()).hasSize(1);
@@ -64,13 +64,13 @@ class CognitiveContextLoaderTest {
         WorkspaceContextResolver contextResolver = mock(WorkspaceContextResolver.class);
         Path worktreeDir = tempDir.resolve("wt");
 
-        when(rulesLoader.loadRulesContext(tempDir)).thenReturn(null);
+        when(rulesLoader.loadRulesContext(tempDir)).thenReturn("");
         when(adrRetriever.retrieveTopAdrs(worktreeDir, "story", 4)).thenReturn(List.of());
-        when(adrRetriever.formatAdrs(List.of())).thenReturn(null);
+        when(adrRetriever.formatAdrs(List.of())).thenReturn("");
         when(contextResolver.resolveBackendFrameworkConvention(worktreeDir)).thenReturn(Optional.empty());
 
         CognitiveContextLoader loader = new CognitiveContextLoader(rulesLoader, adrRetriever, contextResolver);
-        CognitiveContext ctx = loader.load(tempDir, worktreeDir, "story", null);
+        CognitiveContext ctx = loader.load(tempDir, worktreeDir, "story", configLoader.loadFromYaml(""));
 
         assertThat(ctx.rulesContext()).isEmpty();
         assertThat(ctx.formattedAdrs()).isEmpty();

@@ -115,7 +115,7 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
     @Override
     public Integer call() {
         PrintWriter out = getOut();
-        if (isNull(instruction) || instruction.isBlank()) {
+        if (instruction.isBlank()) {
             out.println("[dev-agent] Please provide a feature specification to implement.");
             return 0;
         }
@@ -152,7 +152,7 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
             .status(TaskStatus.PLANNING)
             .phase(TaskStatus.PLANNING.name())
             .pid(currentProcess.pid())
-            .pidStartedAt(currentProcess.startedAt())
+            .pidStartedAt(currentProcess.startedAt().orElse(Instant.EPOCH))
             .branch(allocation.branch())
             .worktreePath(allocation.worktreePath().toString())
             .startedAt(now)
@@ -187,7 +187,7 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
             WorkerProcess childProcess = WorkerProcess.of(childPid);
             WorktreeState detachedState = initialState.toBuilder()
                 .pid(childProcess.pid())
-                .pidStartedAt(childProcess.startedAt())
+                .pidStartedAt(childProcess.startedAt().orElse(Instant.EPOCH))
                 .updatedAt(Instant.now())
                 .lastMessage("Detached worker started (PID " + childPid + ")")
                 .build();

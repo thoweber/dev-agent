@@ -11,10 +11,11 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
-import java.util.Objects;
-import java.util.Optional;
+
+import static java.util.Objects.isNull;
 
 
 /**
@@ -27,8 +28,8 @@ public class PrePushChangeVerifier {
 
     private static final Logger LOG = Logger.getLogger(PrePushChangeVerifier.class);
 
-    private final Optional<BackendBuildService> buildService;
-    private final Optional<ArchitectGatekeeper> architectGatekeeper;
+    private final @Nullable BackendBuildService buildService;
+    private final @Nullable ArchitectGatekeeper architectGatekeeper;
     private final GitWorktreeService gitWorktreeService;
     private final SecretRedactionFilter secretFilter;
 
@@ -39,16 +40,16 @@ public class PrePushChangeVerifier {
         GitWorktreeService gitWorktreeService,
         SecretRedactionFilter secretFilter
     ) {
-        this.buildService = Optional.ofNullable(buildService);
-        this.architectGatekeeper = Optional.ofNullable(architectGatekeeper);
-        this.gitWorktreeService = Objects.requireNonNullElseGet(gitWorktreeService, GitWorktreeService::new);
-        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
+        this.buildService = buildService;
+        this.architectGatekeeper = architectGatekeeper;
+        this.gitWorktreeService = gitWorktreeService;
+        this.secretFilter = secretFilter;
     }
 
     public PrePushChangeVerifier(GitWorktreeService gitWorktreeService) {
-        this.buildService = Optional.empty();
-        this.architectGatekeeper = Optional.empty();
-        this.gitWorktreeService = Objects.requireNonNull(gitWorktreeService, "gitWorktreeService must not be null");
+        this.buildService = null;
+        this.architectGatekeeper = null;
+        this.gitWorktreeService = gitWorktreeService;
         this.secretFilter = new SecretRedactionFilter();
     }
 
@@ -65,21 +66,15 @@ public class PrePushChangeVerifier {
     }
 
     private boolean verifyBuildAndTests(Path worktreePath, String targetDir) {
-        if (buildService.isEmpty() || !buildService.get().hasApplicableBuildSystem(worktreePath)) {
+        if (isNull(buildService) || !buildService.hasApplicableBuildSystem(worktreePath)) {
             return true;
         }
-        SanitizedLog compileLog = Objects.requireNonNullElseGet(
-            buildService.get().compile(worktreePath, "", targetDir),
-            () -> SanitizedLog.builder().build()
-        );
+        SanitizedLog compileLog = buildService.compile(worktreePath, "", targetDir);
         if (compileLog.exitCode() != 0 || compileLog.hasErrors()) {
             LOG.warnf("Local compile verification failed before remote push (exit=%d)", compileLog.exitCode());
             return false;
         }
-        SanitizedLog testLog = Objects.requireNonNullElseGet(
-            buildService.get().test(worktreePath, "", "*Test", targetDir),
-            () -> SanitizedLog.builder().build()
-        );
+        SanitizedLog testLog = buildService.test(worktreePath, "", "*Test", targetDir);
         if (testLog.exitCode() != 0 || testLog.hasErrors()) {
             LOG.warnf("Local test verification failed before remote push (exit=%d)", testLog.exitCode());
             return false;
@@ -91,7 +86,7 @@ public class PrePushChangeVerifier {
         if (diffBaseRef.isBlank()) {
             return true;
         }
-        String diff = Objects.requireNonNullElse(gitWorktreeService.computeDiffAgainstBase(worktreePath, diffBaseRef), "");
+        String diff = gitWorktreeService.computeDiffAgainstBase(worktreePath, diffBaseRef);
         if (diff.isBlank()) {
             return true;
         }
@@ -99,13 +94,10 @@ public class PrePushChangeVerifier {
             LOG.warn("Rejected remediation diff modifying protected CI, hook, or wrapper paths.");
             return false;
         }
-        if (architectGatekeeper.isEmpty()) {
+        if (isNull(architectGatekeeper)) {
             return true;
         }
-        GateVerdict verdict = Objects.requireNonNullElseGet(
-            architectGatekeeper.get().evaluate(diff, retrievedAdrs),
-            () -> GateVerdict.builder().approved(true).build()
-        );
+        GateVerdict verdict = architectGatekeeper.evaluate(diff, retrievedAdrs);
         if (!verdict.approved()) {
             LOG.warnf("ArchitectGatekeeper rejected remediation diff: %s", secretFilter.sanitize(verdict.summary()).value());
             return false;

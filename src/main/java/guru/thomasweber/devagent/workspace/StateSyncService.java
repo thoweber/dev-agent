@@ -16,17 +16,17 @@ import jakarta.transaction.Synchronization;
 import jakarta.transaction.TransactionSynchronizationRegistry;
 import jakarta.transaction.Transactional;
 import org.jboss.logging.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.math.BigDecimal;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.format.DateTimeFormatter;
-import java.util.Objects;
 import java.util.Optional;
 
-import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 /**
@@ -42,7 +42,7 @@ public class StateSyncService {
     private final SecretRedactionFilter secretFilter;
     private final TaskPersistenceService persistenceService;
     private final MarkdownParserService markdownParserService;
-    private final Instance<TransactionSynchronizationRegistry> registryInstance;
+    private final @Nullable Instance<TransactionSynchronizationRegistry> registryInstance;
     private final StateSocketService stateSocketService;
 
     @Inject
@@ -59,7 +59,22 @@ public class StateSyncService {
         this.persistenceService = persistenceService;
         this.markdownParserService = markdownParserService;
         this.registryInstance = registryInstance;
-        this.stateSocketService = Objects.requireNonNull(stateSocketService, "stateSocketService must not be null");
+        this.stateSocketService = stateSocketService;
+    }
+
+    public StateSyncService(
+        WorkspaceContextResolver workspaceResolver,
+        SecretRedactionFilter secretFilter,
+        TaskPersistenceService persistenceService,
+        MarkdownParserService markdownParserService,
+        StateSocketService stateSocketService
+    ) {
+        this.workspaceResolver = workspaceResolver;
+        this.secretFilter = secretFilter;
+        this.persistenceService = persistenceService;
+        this.markdownParserService = markdownParserService;
+        this.registryInstance = null;
+        this.stateSocketService = stateSocketService;
     }
 
     @Transactional
@@ -69,8 +84,8 @@ public class StateSyncService {
             sanitizedSummary = secretFilter.sanitize(event.stepSummary());
         }
 
-        Optional.ofNullable(persistenceService.recordStateChange(event, sanitizedSummary))
-            .ifPresent(this::scheduleMarkdownProjection);
+        TaskRun persisted = persistenceService.recordStateChange(event, sanitizedSummary);
+        scheduleMarkdownProjection(persisted);
     }
 
     private void scheduleMarkdownProjection(TaskRun taskRun) {
@@ -111,9 +126,9 @@ public class StateSyncService {
     public void projectToMarkdown(Path targetRepoRoot, TaskRun taskRun) {
         TaskId safeTaskId = TaskId.of(taskRun.taskId());
 
-        String formattedUpdatedAt = Optional.ofNullable(taskRun.updatedAt())
-            .map(DateTimeFormatter.ISO_INSTANT::format)
-            .orElse("unknown");
+        String formattedUpdatedAt = Instant.EPOCH.equals(taskRun.updatedAt())
+            ? "unknown"
+            : DateTimeFormatter.ISO_INSTANT.format(taskRun.updatedAt());
         String markdown = String.format("""
             ---
             task_id: "%s"
@@ -145,21 +160,20 @@ public class StateSyncService {
             escapeYamlQuoted(taskRun.projectId()),
             taskRun.status(),
             escapeYamlQuoted(String.valueOf(taskRun.currentPhase())),
-            escapeYamlQuoted(Objects.requireNonNullElse(taskRun.branch(), "unassigned")),
-            escapeYamlQuoted(Objects.requireNonNullElse(taskRun.baseCommit(), "HEAD")),
-            escapeYamlQuoted(Objects.requireNonNullElse(taskRun.checkpointStash(), "none")),
-            Objects.requireNonNullElse(taskRun.pid(), 0L),
+            escapeYamlQuoted(taskRun.branch().isBlank() ? "unassigned" : taskRun.branch()),
+            escapeYamlQuoted(taskRun.baseCommit().isBlank() ? "HEAD" : taskRun.baseCommit()),
+            escapeYamlQuoted(taskRun.checkpointStash().isBlank() ? "none" : taskRun.checkpointStash()),
+            taskRun.pid(),
             taskRun.retryCount(),
             formattedUpdatedAt,
             taskRun.taskId(),
-            Objects.requireNonNullElse(taskRun.userStory(), "None specified"),
-            Objects.requireNonNullElse(taskRun.approvedPlanJson(), "{}"),
+            taskRun.userStory().isBlank() ? "None specified" : taskRun.userStory(),
+            taskRun.approvedPlanJson().isBlank() ? "{}" : taskRun.approvedPlanJson(),
             renderStepsHistory(taskRun)
         );
 
         try {
-            Path resolvedRoot = Objects.requireNonNullElseGet(targetRepoRoot, workspaceResolver::resolveRepoRoot);
-            Path repoRoot = resolvedRoot.toRealPath();
+            Path repoRoot = targetRepoRoot.toRealPath();
             Path targetRunsDir = repoRoot.resolve(".agents/runs");
             RepoPath runsDir = RepoPath.of(targetRunsDir, repoRoot);
             Files.createDirectories(runsDir.toPath());
@@ -173,15 +187,20 @@ public class StateSyncService {
     }
 
     private void mirrorStateSocketIfWorktreeExists(Path repoRoot, TaskRun taskRun) {
-        if (isNull(stateSocketService)) {
-            return;
-        }
         TaskId taskId = TaskId.of(taskRun.taskId());
         Path worktreeDir = WorktreeLayout.forRoot(repoRoot).worktreeDir(taskId);
         if (!Files.isDirectory(worktreeDir, LinkOption.NOFOLLOW_LINKS)) {
             return;
         }
         Optional<WorktreeState> existing = stateSocketService.readState(repoRoot, taskId);
+        long pid = existing.map(WorktreeState::pid).orElse(0L);
+        if (taskRun.pid() > 0L) {
+            pid = taskRun.pid();
+        }
+        String branch = existing.map(WorktreeState::branch).orElse("");
+        if (!taskRun.branch().isBlank()) {
+            branch = taskRun.branch();
+        }
         WorktreeState updated = WorktreeState.builder()
             .taskId(taskId.value())
             .projectId(taskRun.projectId())
@@ -189,8 +208,8 @@ public class StateSyncService {
             .phase(taskRun.currentPhase())
             .tokens(existing.map(WorktreeState::tokens).orElse(0L))
             .cost(existing.map(WorktreeState::cost).orElse(BigDecimal.ZERO))
-            .pid(Objects.requireNonNullElseGet(taskRun.pid(), () -> existing.map(WorktreeState::pid).orElse(null)))
-            .branch(Objects.requireNonNullElseGet(taskRun.branch(), () -> existing.map(WorktreeState::branch).orElse(null)))
+            .pid(pid)
+            .branch(branch)
             .worktreePath(worktreeDir.toString())
             .startedAt(existing.map(WorktreeState::startedAt).orElse(taskRun.createdAt()))
             .updatedAt(taskRun.updatedAt())
@@ -245,7 +264,7 @@ public class StateSyncService {
                 marker,
                 step.toolName(),
                 step.durationMs(),
-                Objects.toString(step.outputSummary(), "")
+                step.outputSummary()
             ));
         }
         return sb.toString();

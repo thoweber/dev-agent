@@ -16,7 +16,6 @@ import java.util.Locale;
 import java.util.Objects;
 
 import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Loads declarative project Markdown guidelines configured in {@code knowledge.rules-paths}
@@ -42,10 +41,10 @@ public class WorkspaceRulesLoader {
         SecretRedactionFilter secretFilter,
         MarkdownParserService markdownParserService
     ) {
-        this.configLoader = Objects.requireNonNullElseGet(configLoader, DevAgentConfigLoader::new);
-        this.fileScanner = Objects.requireNonNullElseGet(fileScanner, NioWorkspaceFileScanner::new);
-        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
-        this.markdownParserService = Objects.requireNonNullElseGet(markdownParserService, MarkdownParserService::new);
+        this.configLoader = configLoader;
+        this.fileScanner = fileScanner;
+        this.secretFilter = secretFilter;
+        this.markdownParserService = markdownParserService;
     }
 
     public WorkspaceRulesLoader(
@@ -61,7 +60,6 @@ public class WorkspaceRulesLoader {
     }
 
     public String loadRulesContext(Path repoRoot) {
-        Objects.requireNonNull(repoRoot, "repoRoot must not be null");
         if (!Files.isDirectory(repoRoot, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(repoRoot)) {
             return "";
         }
@@ -106,7 +104,6 @@ public class WorkspaceRulesLoader {
     private List<String> resolveRulePatterns(Path repoRoot) {
         DevAgentConfig config = configLoader.loadForWorkspace(repoRoot);
         List<String> configured = config.knowledge().rulesPaths().orElse(List.of()).stream()
-            .filter(Objects::nonNull)
             .map(String::trim)
             .filter(pattern -> !pattern.isEmpty())
             .filter(pattern -> !pattern.toLowerCase(Locale.ROOT).contains("adr"))
@@ -127,6 +124,6 @@ public class WorkspaceRulesLoader {
             return false;
         }
         String single = statuses.getFirst();
-        return nonNull(single) && "ACTIVE".equalsIgnoreCase(single.trim());
+        return "ACTIVE".equalsIgnoreCase(single.trim());
     }
 }

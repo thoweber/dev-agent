@@ -12,6 +12,7 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Event;
 import jakarta.inject.Inject;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 import java.util.Optional;
@@ -28,7 +29,7 @@ public class CognitivePlanner {
 
     private final FullStackPlannerAiService plannerAiService;
     private final ObjectMapper objectMapper;
-    private final Event<UiEvent> uiEvents;
+    private final @Nullable Event<UiEvent> uiEvents;
     private final SecretRedactionFilter secretFilter = new SecretRedactionFilter();
 
     @Inject
@@ -38,8 +39,14 @@ public class CognitivePlanner {
         Event<UiEvent> uiEvents
     ) {
         this.plannerAiService = plannerAiService;
-        this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper must not be null");
+        this.objectMapper = objectMapper;
         this.uiEvents = uiEvents;
+    }
+
+    public CognitivePlanner(FullStackPlannerAiService plannerAiService, ObjectMapper objectMapper) {
+        this.plannerAiService = plannerAiService;
+        this.objectMapper = objectMapper;
+        this.uiEvents = null;
     }
 
     @RegisterForReflection
@@ -50,13 +57,11 @@ public class CognitivePlanner {
     }
 
     public PlanDraftResult draftAndSerialize(TaskId taskId, String instruction, CognitiveContext context) {
-        Objects.requireNonNull(taskId, "taskId must not be null");
         ImplementationPlan plan = draftPlan(taskId.value(), instruction, context);
         return new PlanDraftResult(plan, serializePlan(plan));
     }
 
     public ImplementationPlan draftPlan(String taskId, String instruction, CognitiveContext context) {
-        CognitiveContext effectiveContext = Objects.requireNonNullElseGet(context, CognitiveContext::empty);
         String phase = CognitivePhase.PLANNING.name();
         fireEvent(UiEvent.info(taskId, phase, "Generating phased implementation plan"));
         fireEvent(UiEvent.toolStarted(taskId, phase, "FullStackPlannerAiService", "Draft implementation DAG"));
@@ -66,10 +71,10 @@ public class CognitivePlanner {
         Optional<LlmTelemetryRecorder.TokenTelemetry> telemetryOpt;
         try {
             plan = plannerAiService.draftPlan(
-                ArchitectGatekeeper.sanitizeXmlPromptData(Objects.requireNonNullElse(instruction, ""), secretFilter),
-                ArchitectGatekeeper.sanitizeXmlPromptData(effectiveContext.rulesContext(), secretFilter),
-                ArchitectGatekeeper.sanitizeXmlPromptData(effectiveContext.formattedAdrs(), secretFilter),
-                ArchitectGatekeeper.sanitizeXmlPromptData(effectiveContext.frameworkGuidance(), secretFilter)
+                ArchitectGatekeeper.sanitizeXmlPromptData(instruction, secretFilter),
+                ArchitectGatekeeper.sanitizeXmlPromptData(context.rulesContext(), secretFilter),
+                ArchitectGatekeeper.sanitizeXmlPromptData(context.formattedAdrs(), secretFilter),
+                ArchitectGatekeeper.sanitizeXmlPromptData(context.frameworkGuidance(), secretFilter)
             );
             telemetryOpt = LlmTelemetryRecorder.consumeCapture();
         } finally {

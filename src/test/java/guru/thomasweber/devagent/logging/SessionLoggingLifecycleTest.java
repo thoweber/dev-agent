@@ -75,14 +75,13 @@ class SessionLoggingLifecycleTest {
 
         lifecycle.onParseResult(parseResult);
 
-        SessionLoggingHandle handle = loggingService.currentHandle();
-        assertThat(handle).isNotNull();
+        SessionLoggingHandle handle = loggingService.currentHandle().orElseThrow();
         assertThat(handle.verbosity()).isEqualTo(LogVerbosity.DEBUG);
-        assertThat(handle.sessionLogFile()).isNotNull();
-        assertThat(Files.exists(handle.sessionLogFile())).isTrue();
+        assertThat(handle.sessionLogFile()).isPresent();
+        assertThat(Files.exists(handle.sessionLogFile().orElseThrow())).isTrue();
 
         lifecycle.onShutdown(new ShutdownEvent());
-        assertThat(loggingService.currentHandle()).isNull();
+        assertThat(loggingService.currentHandle()).isEmpty();
         assertThat(logContext.getLogger("").getHandlers()).isEmpty();
     }
 
@@ -104,12 +103,11 @@ class SessionLoggingLifecycleTest {
 
         lifecycle.onParseResult(parseResult);
 
-        SessionLoggingHandle handle = loggingService.currentHandle();
-        assertThat(handle).isNotNull();
+        SessionLoggingHandle handle = loggingService.currentHandle().orElseThrow();
         assertThat(handle.verbosity()).isEqualTo(LogVerbosity.INFO);
-        assertThat(handle.sessionLogFile()).isNotNull();
+        assertThat(handle.sessionLogFile()).isPresent();
         Path expectedLogsDir = tempDir.toRealPath().resolve(".agents/session-logs");
-        assertThat(handle.sessionLogFile()).hasParentRaw(expectedLogsDir);
+        assertThat(handle.sessionLogFile().orElseThrow()).hasParentRaw(expectedLogsDir);
     }
 
     @Test
@@ -148,10 +146,9 @@ class SessionLoggingLifecycleTest {
 
             lifecycle.onParseResult(parseResult);
 
-            SessionLoggingHandle handle = loggingService.currentHandle();
-            assertThat(handle).isNotNull();
+            SessionLoggingHandle handle = loggingService.currentHandle().orElseThrow();
             assertThat(handle.verbosity()).isEqualTo(LogVerbosity.WARN);
-            assertThat(handle.sessionLogFile()).isNotNull();
+            assertThat(handle.sessionLogFile()).isPresent();
         } finally {
             lifecycleJulLogger.removeHandler(captureHandler);
         }
@@ -170,7 +167,7 @@ class SessionLoggingLifecycleTest {
         assertThat(new SessionLoggingLifecycle()).isNotNull();
 
         assertThatThrownBy(() -> lifecycle.onParseResult(null)).isInstanceOf(NullPointerException.class);
-        assertThat(loggingService.currentHandle()).isNull();
+        assertThat(loggingService.currentHandle()).isEmpty();
 
         DevAgentConfig defaultConfig = new DevAgentConfigLoader().loadFromYaml("");
         DevAgentConfigLoader isolatedLoader = mock(DevAgentConfigLoader.class);
@@ -179,8 +176,11 @@ class SessionLoggingLifecycleTest {
 
         ParseResult standalone = new CommandLine(new StandaloneCmd()).parseArgs();
         isolatedLifecycle.onParseResult(standalone);
-        assertThat(loggingService.currentHandle()).isNotNull();
-        assertThat(loggingService.currentHandle().verbosity()).isEqualTo(LogVerbosity.OFF);
+        assertThat(loggingService.currentHandle())
+            .isPresent()
+            .get()
+            .extracting(SessionLoggingHandle::verbosity)
+            .isEqualTo(LogVerbosity.OFF);
 
         Path agentsDir = Files.createDirectories(tempDir.resolve(".agents"));
         Path externalYaml = Files.writeString(tempDir.resolve("external.yaml"), "agent:\n  logging:\n    enabled: true\n");
