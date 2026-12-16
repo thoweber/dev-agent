@@ -4,8 +4,6 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 
 import java.util.regex.Pattern;
 
-import static java.util.Objects.isNull;
-
 /**
  * Strongly-typed, self-validating value object representing the sliced backend build directory
  * (defaults to {@code target-agent}). Normalizes blank values to the default and rejects
@@ -19,7 +17,7 @@ public record TargetDir(String value) {
     public static final TargetDir DEFAULT = new TargetDir(DEFAULT_VALUE);
 
     public TargetDir {
-        if (isNull(value) || value.isBlank()) {
+        if (value.isBlank()) {
             value = DEFAULT_VALUE;
         } else {
             value = normalize(value);
@@ -34,7 +32,7 @@ public record TargetDir(String value) {
     }
 
     public static TargetDir of(String raw) {
-        if (isNull(raw) || raw.isBlank()) {
+        if (raw.isBlank()) {
             return DEFAULT;
         }
         return new TargetDir(raw);

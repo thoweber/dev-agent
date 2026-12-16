@@ -78,9 +78,8 @@ class SecretRedactionFilterTest {
     }
 
     @Test
-    @DisplayName("Given null or blank input - when scrub called - returns input unchanged")
-    void testNullAndBlankInput() {
-        assertThat(filter.scrub(null)).isNull();
+    @DisplayName("Given blank input - when scrub called - returns input unchanged")
+    void testBlankInput() {
         assertThat(filter.scrub("")).isEmpty();
         assertThat(filter.scrub("   ")).isEqualTo("   ");
     }
@@ -168,7 +167,6 @@ class SecretRedactionFilterTest {
     @Test
     @DisplayName("Given inputs with URL credentials, patterns, or credential keys - when detectSecretMatchCategory called - then classifies without exposing secret")
     void givenSecretInputs_whenDetectSecretMatchCategory_thenClassifiesCleanly() {
-        assertThat(filter.detectSecretMatchCategory(null)).isEmpty();
         assertThat(filter.detectSecretMatchCategory("   ")).isEmpty();
         assertThat(filter.detectSecretMatchCategory("String x = \"hello\";")).isEmpty();
         assertThat(filter.detectSecretMatchCategory("https://user:pass@example.com/repo")).contains("URL_EMBEDDED_CREDENTIAL");

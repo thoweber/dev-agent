@@ -19,7 +19,7 @@ import static java.util.Objects.isNull;
 public class RemoteEndpointValidator {
 
     public URI validateEndpointUri(String rawUrl) {
-        if (isNull(rawUrl) || rawUrl.isBlank()) {
+        if (rawUrl.isBlank()) {
             throw new RemoteException("Remote endpoint URL must not be null or blank");
         }
         URI uri;
@@ -65,9 +65,6 @@ public class RemoteEndpointValidator {
     }
 
     public static boolean isLoopbackHost(String host) {
-        if (isNull(host)) {
-            return false;
-        }
         String normalized = host.toLowerCase(Locale.ROOT);
         return "127.0.0.1".equals(normalized)
             || "localhost".equals(normalized)

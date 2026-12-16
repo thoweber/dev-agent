@@ -11,9 +11,8 @@ class TargetDirTest {
     @Test
     @DisplayName("Given blank or valid target directory values - when TargetDir resolved - then normalizes defaults and trailing slashes")
     void givenValidOrBlankValues_whenResolved_thenNormalizesSafely() {
-        assertThat(TargetDir.of(null)).isEqualTo(TargetDir.DEFAULT);
         assertThat(TargetDir.of("   ").value()).isEqualTo("target-agent");
-        assertThat(new TargetDir(null).value()).isEqualTo("target-agent");
+        assertThat(new TargetDir("  ").value()).isEqualTo("target-agent");
 
         TargetDir custom = TargetDir.of("  target-custom/  ");
         assertThat(custom.value()).isEqualTo("target-custom");

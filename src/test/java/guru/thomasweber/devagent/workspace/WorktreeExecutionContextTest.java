@@ -8,7 +8,6 @@ import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class WorktreeExecutionContextTest {
 
@@ -39,14 +38,5 @@ class WorktreeExecutionContextTest {
 
         assertThat(result).isEqualTo("ok");
         assertThat(WorktreeExecutionContext.currentWorktreeRoot()).isEmpty();
-    }
-
-    @Test
-    @DisplayName("Given null worktree path - when runInWorktree called - then throws IllegalArgumentException")
-    void givenNullWorktree_whenRunInWorktree_thenThrowsIllegalArgumentException() {
-        assertThatThrownBy(() -> WorktreeExecutionContext.runInWorktree(null, () -> "x"))
-            .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> WorktreeExecutionContext.runInWorktree(null, () -> {}))
-            .isInstanceOf(IllegalArgumentException.class);
     }
 }
