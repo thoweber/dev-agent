@@ -14,7 +14,7 @@ class CommitShaTest {
         CommitSha sha = CommitSha.of("  abc123def456  ");
 
         assertThat(sha.value()).isEqualTo("abc123def456");
-        assertThat(sha.toString()).isEqualTo("abc123def456");
+        assertThat(sha).hasToString("abc123def456");
     }
 
     @Test

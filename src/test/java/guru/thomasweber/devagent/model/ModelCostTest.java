@@ -35,7 +35,8 @@ class ModelCostTest {
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("tokens");
 
-        assertThatThrownBy(() -> new ModelCost(10L, new BigDecimal("-0.01")))
+        BigDecimal negativeUsd = new BigDecimal("-0.01");
+        assertThatThrownBy(() -> new ModelCost(10L, negativeUsd))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("usd");
     }

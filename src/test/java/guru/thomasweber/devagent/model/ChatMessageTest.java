@@ -21,6 +21,6 @@ class ChatMessageTest {
 
         assertThat(msg.value()).isEqualTo("Build verified");
         assertThat(msg.isBlank()).isFalse();
-        assertThat(msg.toString()).isEqualTo("Build verified");
+        assertThat(msg).hasToString("Build verified");
     }
 }
