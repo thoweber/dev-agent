@@ -104,7 +104,7 @@ class WorkerCommandTest {
         TaskPersistenceService persistenceService = mock(TaskPersistenceService.class);
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, null, "target-agent"))
+        when(buildService.compile(worktreeDir, "", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(1).build());
 
         WorkerCommand command = new WorkerCommand(
@@ -147,7 +147,7 @@ class WorkerCommandTest {
         TaskPersistenceService persistenceService = mock(TaskPersistenceService.class);
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, null, "target-custom"))
+        when(buildService.compile(worktreeDir, "", "target-custom"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
 
         WorkerCommand command = new WorkerCommand(
@@ -182,7 +182,7 @@ class WorkerCommandTest {
         BackendBuildService buildService = mock(BackendBuildService.class);
         TaskPersistenceService persistenceService = mock(TaskPersistenceService.class);
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, null, "target-agent"))
+        when(buildService.compile(worktreeDir, "", "target-agent"))
             .thenThrow(new IllegalStateException("build crash"));
 
         WorkerCommand command = new WorkerCommand(

@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -109,8 +110,8 @@ public class AdrParser {
         if (nonNull(statuses) && statuses.size() > 1) {
             return "CONFLICTING";
         }
-        String status = getFirstMetadata(parsed.metadata(), METADATA_STATUS);
-        if (isNull(status)) {
+        Optional<String> status = getFirstMetadata(parsed.metadata(), METADATA_STATUS);
+        if (status.isEmpty()) {
             if (isLearnedRule) {
                 return "UNSPECIFIED";
             }
@@ -120,20 +121,18 @@ public class AdrParser {
             }
             return "Active";
         }
-        return status.trim();
+        return status.get().trim();
     }
 
     private String deriveSummary(ParsedMarkdown parsed, String title) {
-        String summary = getFirstMetadata(parsed.metadata(), METADATA_SUMMARY);
-        if (isNull(summary)) {
-            summary = parsed.sections().stream()
+        String summary = getFirstMetadata(parsed.metadata(), METADATA_SUMMARY)
+            .or(() -> parsed.sections().stream()
                 .filter(s -> "Summary".equalsIgnoreCase(s.heading()) || "Context".equalsIgnoreCase(s.heading()))
                 .map(DocumentSection::content)
-                .findFirst()
-                .orElse(null);
-        }
-        if (isNull(summary) || summary.isBlank()) {
-            summary = parsed.sections().stream()
+                .findFirst())
+            .orElse("");
+        if (summary.isBlank()) {
+            return parsed.sections().stream()
                 .map(DocumentSection::content)
                 .flatMap(String::lines)
                 .map(String::trim)
@@ -204,43 +203,38 @@ public class AdrParser {
     }
 
     private String deriveTitle(ParsedMarkdown parsed, String fallback) {
-        String title = getFirstMetadata(parsed.metadata(), METADATA_TITLE);
-        if (isNull(title)) {
-            title = parsed.sections().stream()
+        return getFirstMetadata(parsed.metadata(), METADATA_TITLE)
+            .orElseGet(() -> parsed.sections().stream()
                 .map(DocumentSection::heading)
                 .filter(h -> !"Preamble".equalsIgnoreCase(h))
                 .findFirst()
-                .orElse(fallback);
-        }
-        return title;
+                .orElse(fallback));
     }
 
     private String deriveId(ParsedMarkdown parsed, String fileName, String title, String nameWithoutExt) {
-        String id = getFirstMetadata(parsed.metadata(), METADATA_ID);
-        if (isNull(id)) {
-            Matcher fileIdMatcher = ADR_ID_FILE_PATTERN.matcher(fileName);
-            if (fileIdMatcher.find()) {
-                id = fileIdMatcher.group(1);
-            } else {
-                Matcher headerIdMatcher = ADR_ID_HEADER_PATTERN.matcher(title);
-                if (headerIdMatcher.find()) {
-                    id = headerIdMatcher.group(1);
-                } else {
-                    id = nameWithoutExt;
-                }
-            }
+        Optional<String> id = getFirstMetadata(parsed.metadata(), METADATA_ID);
+        if (id.isPresent()) {
+            return id.get();
         }
-        return id;
+        Matcher fileIdMatcher = ADR_ID_FILE_PATTERN.matcher(fileName);
+        if (fileIdMatcher.find()) {
+            return fileIdMatcher.group(1);
+        }
+        Matcher headerIdMatcher = ADR_ID_HEADER_PATTERN.matcher(title);
+        if (headerIdMatcher.find()) {
+            return headerIdMatcher.group(1);
+        }
+        return nameWithoutExt;
     }
 
-    private static String getFirstMetadata(Map<String, List<String>> metadata, String key) {
+    private static Optional<String> getFirstMetadata(Map<String, List<String>> metadata, String key) {
         List<String> values = metadata.get(key);
         if (nonNull(values) && !values.isEmpty()) {
             String first = values.getFirst();
             if (nonNull(first) && !first.isBlank()) {
-                return first.trim();
+                return Optional.of(first.trim());
             }
         }
-        return null;
+        return Optional.empty();
     }
 }

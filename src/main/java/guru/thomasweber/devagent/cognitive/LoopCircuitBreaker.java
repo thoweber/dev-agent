@@ -16,6 +16,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.function.BooleanSupplier;
 
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
@@ -48,12 +49,16 @@ public class LoopCircuitBreaker {
 
     @Inject
     public LoopCircuitBreaker(ErrorSignatureExtractor signatureExtractor, SubprocessExecutor subprocessExecutor) {
-        this.signatureExtractor = signatureExtractor;
-        this.subprocessExecutor = subprocessExecutor;
+        this.signatureExtractor = Objects.requireNonNull(signatureExtractor, "signatureExtractor must not be null");
+        this.subprocessExecutor = Objects.requireNonNull(subprocessExecutor, "subprocessExecutor must not be null");
+    }
+
+    public LoopCircuitBreaker() {
+        this(new ErrorSignatureExtractor(), new SubprocessExecutor());
     }
 
     public LoopAction recordFailure(String rawOutput) {
-        return recordFailure(DEFAULT_TASK_ID, rawOutput, null);
+        return recordFailureInternal(DEFAULT_TASK_ID, rawOutput, () -> false);
     }
 
     public LoopAction recordFailure(String rawOutput, Path workingDir) {
@@ -62,6 +67,13 @@ public class LoopCircuitBreaker {
     }
 
     public LoopAction recordFailure(String taskId, String rawOutput, Path workingDir) {
+        if (isNull(workingDir)) {
+            return recordFailureInternal(taskId, rawOutput, () -> false);
+        }
+        return recordFailureInternal(taskId, rawOutput, () -> rollback(workingDir));
+    }
+
+    private LoopAction recordFailureInternal(String taskId, String rawOutput, BooleanSupplier rollbackAction) {
         String effectiveTaskId = normalizeTaskId(taskId);
         TaskBreakerState taskState = taskStates.computeIfAbsent(effectiveTaskId, _ -> new TaskBreakerState());
         String sig = signatureExtractor.extractSignature(rawOutput);
@@ -85,7 +97,7 @@ public class LoopCircuitBreaker {
             }
         }
 
-        boolean rolledBack = rollback(workingDir);
+        boolean rolledBack = rollbackAction.getAsBoolean();
         synchronized (taskState) {
             if (rolledBack) {
                 taskState.state = CircuitBreakerState.PIVOT_ACTIVE;

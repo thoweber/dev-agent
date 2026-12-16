@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.model;
 
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import lombok.Builder;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 
@@ -17,7 +18,7 @@ public record WorktreeAllocation(
     String branch,
     Path worktreePath,
     String baseCommit,
-    String checkpointStash,
+    @Nullable String checkpointStash,
     boolean hydrated
 ) {
     public WorktreeAllocation {

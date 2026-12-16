@@ -8,9 +8,11 @@ import io.quarkus.runtime.LaunchMode;
 import jakarta.enterprise.inject.Instance;
 
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
-import static java.util.Objects.nonNull;
+import static java.util.Objects.isNull;
 
 /**
  * Shared factory resolving active CDI {@link ChatModel} beans or deterministic launch-mode fallbacks
@@ -20,14 +22,31 @@ final class FallbackChatModelFactory {
 
     private FallbackChatModelFactory() {}
 
+    static Supplier<LaunchMode> fixedLaunchMode(LaunchMode launchModeOverride) {
+        LaunchMode validated = Objects.requireNonNull(launchModeOverride, "launchModeOverride must not be null");
+        return () -> validated;
+    }
+
+    static Supplier<Optional<ChatModel>> toSupplier(Instance<ChatModel> chatModelInstance) {
+        if (isNull(chatModelInstance)) {
+            return Optional::empty;
+        }
+        return () -> {
+            if (chatModelInstance.isResolvable()) {
+                return Optional.of(chatModelInstance.get());
+            }
+            return Optional.empty();
+        };
+    }
+
     static ChatModel resolveOrFallback(
-        Instance<ChatModel> chatModelInstance,
+        Supplier<Optional<ChatModel>> chatModelSupplier,
         LaunchMode launchMode,
         String testModeResponse,
         String normalModeResponse
     ) {
         return resolveOrDispatch(
-            chatModelInstance,
+            chatModelSupplier,
             launchMode,
             _ -> testModeResponse,
             _ -> normalModeResponse
@@ -35,13 +54,14 @@ final class FallbackChatModelFactory {
     }
 
     static ChatModel resolveOrDispatch(
-        Instance<ChatModel> chatModelInstance,
+        Supplier<Optional<ChatModel>> chatModelSupplier,
         LaunchMode launchMode,
         Function<ChatRequest, String> testResponseFn,
         Function<ChatRequest, String> normalResponseFn
     ) {
-        if (nonNull(chatModelInstance) && chatModelInstance.isResolvable()) {
-            return LlmTelemetryRecorder.wrap(chatModelInstance.get());
+        Optional<ChatModel> resolved = chatModelSupplier.get();
+        if (resolved.isPresent()) {
+            return LlmTelemetryRecorder.wrap(resolved.get());
         }
         LaunchMode effectiveMode = Objects.requireNonNullElseGet(launchMode, LaunchMode::current);
         Function<ChatRequest, String> selector = normalResponseFn;

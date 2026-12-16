@@ -14,6 +14,7 @@ import jakarta.enterprise.event.Event;
 import jakarta.inject.Inject;
 
 import java.util.Objects;
+import java.util.Optional;
 
 import static java.util.Objects.nonNull;
 
@@ -62,7 +63,7 @@ public class CognitivePlanner {
 
         LlmTelemetryRecorder.startCapture();
         ImplementationPlan plan;
-        LlmTelemetryRecorder.TokenTelemetry telemetry;
+        Optional<LlmTelemetryRecorder.TokenTelemetry> telemetryOpt;
         try {
             plan = plannerAiService.draftPlan(
                 ArchitectGatekeeper.sanitizeXmlPromptData(Objects.requireNonNullElse(instruction, ""), secretFilter),
@@ -70,27 +71,21 @@ public class CognitivePlanner {
                 ArchitectGatekeeper.sanitizeXmlPromptData(effectiveContext.formattedAdrs(), secretFilter),
                 ArchitectGatekeeper.sanitizeXmlPromptData(effectiveContext.frameworkGuidance(), secretFilter)
             );
-            telemetry = LlmTelemetryRecorder.consumeCapture();
+            telemetryOpt = LlmTelemetryRecorder.consumeCapture();
         } finally {
             LlmTelemetryRecorder.clear();
         }
 
-        emitCostEvent(taskId, phase, telemetry);
+        emitCostEvent(taskId, phase, telemetryOpt.orElse(new LlmTelemetryRecorder.TokenTelemetry("planner", 0, 0)));
         return Objects.requireNonNullElseGet(plan, () -> ImplementationPlan.builder().summary(instruction).build());
     }
 
     private void emitCostEvent(String taskId, String phase, LlmTelemetryRecorder.TokenTelemetry telemetry) {
         String modelName = "planner";
-        int promptTokens = 0;
-        int completionTokens = 0;
-        if (nonNull(telemetry)) {
-            if (nonNull(telemetry.modelName()) && !telemetry.modelName().isBlank()) {
-                modelName = telemetry.modelName();
-            }
-            promptTokens = telemetry.promptTokens();
-            completionTokens = telemetry.completionTokens();
+        if (!telemetry.modelName().isBlank()) {
+            modelName = telemetry.modelName();
         }
-        fireEvent(UiEvent.cost(taskId, phase, modelName, promptTokens, completionTokens));
+        fireEvent(UiEvent.cost(taskId, phase, modelName, telemetry.promptTokens(), telemetry.completionTokens()));
     }
 
     private String serializePlan(ImplementationPlan plan) {

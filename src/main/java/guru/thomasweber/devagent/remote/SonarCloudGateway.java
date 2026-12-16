@@ -6,6 +6,8 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -36,7 +38,7 @@ public class SonarCloudGateway {
 
     public String fetchQualityGateStatus(String hostUrl, String sonarToken, String projectKey, long prNumber) {
         SonarCloudRestClient sonarClient = clientFactory.createSonarCloudRestClient(hostUrl);
-        String authHeader = RemoteAuthHeaders.formatSonarBasicAuth(sonarToken);
+        @Nullable String authHeader = RemoteAuthHeaders.formatSonarBasicAuth(sonarToken).orElse(null);
         SonarCloudDtos.SonarQualityGateResponse gate = sonarClient.getQualityGateStatus(
             authHeader, projectKey, prNumber, null
         );
@@ -50,7 +52,7 @@ public class SonarCloudGateway {
         long prNumber
     ) {
         SonarCloudRestClient sonarClient = clientFactory.createSonarCloudRestClient(hostUrl);
-        String authHeader = RemoteAuthHeaders.formatSonarBasicAuth(sonarToken);
+        @Nullable String authHeader = RemoteAuthHeaders.formatSonarBasicAuth(sonarToken).orElse(null);
         SonarCloudDtos.SonarQualityGateResponse gate = sonarClient.getQualityGateStatus(
             authHeader, projectKey, prNumber, null
         );
@@ -64,7 +66,7 @@ public class SonarCloudGateway {
 
     private static List<SonarIssue> fetchAllOpenPrIssues(
         SonarCloudRestClient sonarClient,
-        String authHeader,
+        @Nullable String authHeader,
         String projectKey,
         long prNumber
     ) {

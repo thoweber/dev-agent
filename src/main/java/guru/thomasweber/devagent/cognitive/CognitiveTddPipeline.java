@@ -115,7 +115,7 @@ public class CognitiveTddPipeline {
             );
             return runInternalArchitectReviewLoop(progress);
         } catch (IllegalStateException e) {
-            return progress.failed(e.getMessage());
+            return progress.failed(Objects.requireNonNullElse(e.getMessage(), "Cognitive TDD pipeline failed"));
         }
     }
 
@@ -200,9 +200,11 @@ public class CognitiveTddPipeline {
         Optional<String> buildError = verificationService.verifyCompileAndTest(
             taskId, request.worktreePath(), request.targetDir()
         );
-        Optional<String> buildHaltedReason = healPostGatekeeperBuild(progress, buildError);
-        if (buildHaltedReason.isPresent()) {
-            return buildHaltedReason;
+        if (buildError.isPresent()) {
+            Optional<String> buildHaltedReason = healPostGatekeeperBuild(progress, buildError.get());
+            if (buildHaltedReason.isPresent()) {
+                return buildHaltedReason;
+            }
         }
         return verificationService.evaluatePreCommitGate(
             taskId, request.worktreePath(), request.baseCommit(), request.config(), request.offline()
@@ -211,11 +213,11 @@ public class CognitiveTddPipeline {
 
     private Optional<String> healPostGatekeeperBuild(
         ImplementationProgress progress,
-        Optional<String> initialBuildError
+        String initialBuildError
     ) {
         PipelineRequest request = progress.request;
         TaskId taskId = request.taskId();
-        Optional<String> buildError = initialBuildError;
+        Optional<String> buildError = Optional.of(initialBuildError);
         for (int buildAttempt = 0; buildAttempt < progress.maxRetries && buildError.isPresent(); buildAttempt++) {
             progress.recordBuildNote(buildError.get());
             LoopAction buildAction = circuitBreaker.recordFailure(
@@ -301,7 +303,7 @@ public class CognitiveTddPipeline {
         private final PipelineRequest request;
         private final int maxRetries;
         private final String approvedPlanJson;
-        private String firstCandidateSha;
+        private String firstCandidateSha = "";
         private int internalReviewTurns;
         private final Set<String> triggerSources = new LinkedHashSet<>();
         private final List<String> remediationNotes = new ArrayList<>();

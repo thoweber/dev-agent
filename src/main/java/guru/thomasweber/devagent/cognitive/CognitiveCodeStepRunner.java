@@ -11,6 +11,7 @@ import jakarta.enterprise.event.Event;
 import jakarta.inject.Inject;
 
 import java.util.Objects;
+import java.util.Optional;
 
 import static java.util.Objects.nonNull;
 
@@ -44,7 +45,7 @@ public class CognitiveCodeStepRunner {
         fireEvent(UiEvent.toolStarted(taskIdValue, phase, "FullStackCodeSynthesizerAiService", "Synthesizing TDD step"));
         LlmTelemetryRecorder.startCapture();
         String output;
-        LlmTelemetryRecorder.TokenTelemetry telemetry;
+        Optional<LlmTelemetryRecorder.TokenTelemetry> telemetryOpt;
         try {
             output = coderAiService.executeImplementationStep(
                 taskIdValue,
@@ -53,12 +54,13 @@ public class CognitiveCodeStepRunner {
                 ArchitectGatekeeper.sanitizeXmlPromptData(effectiveContext.formattedAdrs(), secretFilter),
                 ArchitectGatekeeper.sanitizeXmlPromptData(effectiveContext.frameworkGuidance(), secretFilter)
             );
-            telemetry = LlmTelemetryRecorder.consumeCapture();
+            telemetryOpt = LlmTelemetryRecorder.consumeCapture();
         } finally {
             LlmTelemetryRecorder.clear();
         }
 
-        if (nonNull(telemetry)) {
+        if (telemetryOpt.isPresent()) {
+            LlmTelemetryRecorder.TokenTelemetry telemetry = telemetryOpt.get();
             String defaultCoder = "coder";
             String coderModel = Objects.requireNonNullElse(telemetry.modelName(), defaultCoder);
             if (coderModel.isBlank()) {

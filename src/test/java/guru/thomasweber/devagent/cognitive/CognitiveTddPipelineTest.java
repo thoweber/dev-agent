@@ -146,9 +146,9 @@ class CognitiveTddPipelineTest {
                 return "Implemented step";
             });
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, null, "target-agent"))
+        when(buildService.compile(worktreeDir, "", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
-        when(buildService.test(worktreeDir, null, "*Test", "target-agent"))
+        when(buildService.test(worktreeDir, "", "*Test", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
         when(gitService.computeDiffAgainstBase(worktreeDir, "base-sha")).thenReturn("+ class Health {}");
         when(preCommitGate.evaluate(eq("TASK-100"), eq(worktreeDir), anyString(), any(), eq(false)))
@@ -192,8 +192,8 @@ class CognitiveTddPipelineTest {
         InOrder order = inOrder(planner, coder, buildService, preCommitGate, gitService, gatekeeper);
         order.verify(planner).draftPlan(anyString(), anyString(), anyString(), anyString());
         order.verify(coder).executeImplementationStep(eq("TASK-100"), anyString(), anyString(), anyString(), anyString());
-        order.verify(buildService).compile(worktreeDir, null, "target-agent");
-        order.verify(buildService).test(worktreeDir, null, "*Test", "target-agent");
+        order.verify(buildService).compile(worktreeDir, "", "target-agent");
+        order.verify(buildService).test(worktreeDir, "", "*Test", "target-agent");
         order.verify(preCommitGate).evaluate(eq("TASK-100"), eq(worktreeDir), eq("+ class Health {}"), any(), eq(false));
         order.verify(gitService).createCandidateSnapshot(worktreeDir);
         order.verify(gatekeeper).evaluate(eq("+ class Health {}"), anyList());
@@ -216,9 +216,9 @@ class CognitiveTddPipelineTest {
         when(coder.executeImplementationStep(anyString(), anyString(), anyString(), anyString(), anyString()))
             .thenReturn("Implemented");
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, null, "target-agent"))
+        when(buildService.compile(worktreeDir, "", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
-        when(buildService.test(worktreeDir, null, "*Test", "target-agent"))
+        when(buildService.test(worktreeDir, "", "*Test", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
         when(gitService.computeDiffAgainstBase(worktreeDir, "base-sha")).thenReturn("+ class Health {}");
         when(preCommitGate.evaluate(eq("TASK-101"), eq(worktreeDir), anyString(), any(), eq(false)))
@@ -267,11 +267,11 @@ class CognitiveTddPipelineTest {
             .thenReturn("Step ok");
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
         // Compile 1 (inner TDD): pass; Compile 2 (post-gatekeeper): fail; Compile 3 (after build-fix): pass
-        when(buildService.compile(worktreeDir, null, "target-agent"))
+        when(buildService.compile(worktreeDir, "", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(1).errorLines(List.of("Missing semicolon")).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
-        when(buildService.test(worktreeDir, null, "*Test", "target-agent"))
+        when(buildService.test(worktreeDir, "", "*Test", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
         when(gitService.computeDiffAgainstBase(worktreeDir, "base-sha")).thenReturn("+ class Fixed {}");
         when(preCommitGate.evaluate(eq("TASK-102"), eq(worktreeDir), anyString(), any(), eq(false)))
@@ -295,9 +295,9 @@ class CognitiveTddPipelineTest {
         InOrder order = inOrder(gatekeeper, coder, buildService);
         order.verify(gatekeeper).evaluate(anyString(), anyList());
         order.verify(coder).executeImplementationStep(eq("TASK-102"), contains("Resolve the following Architectural Gatekeeper violations"), anyString(), anyString(), anyString());
-        order.verify(buildService).compile(worktreeDir, null, "target-agent");
+        order.verify(buildService).compile(worktreeDir, "", "target-agent");
         order.verify(coder).executeImplementationStep(eq("TASK-102"), contains("Missing semicolon"), anyString(), anyString(), anyString());
-        order.verify(buildService).compile(worktreeDir, null, "target-agent");
+        order.verify(buildService).compile(worktreeDir, "", "target-agent");
         order.verify(gatekeeper).evaluate(anyString(), anyList());
     }
 
@@ -317,10 +317,10 @@ class CognitiveTddPipelineTest {
             .thenReturn(ImplementationPlanMother.simple().toBuilder().phases(List.of("1. Implement")).build());
         when(coder.executeImplementationStep(anyString(), anyString(), anyString(), anyString(), anyString())).thenReturn("ok");
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, null, "target-agent"))
+        when(buildService.compile(worktreeDir, "", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(1).errorLines(List.of("Still broken")).build());
-        when(buildService.test(worktreeDir, null, "*Test", "target-agent"))
+        when(buildService.test(worktreeDir, "", "*Test", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
         when(gitService.computeDiffAgainstBase(worktreeDir, "base-sha")).thenReturn("+ broken");
         when(preCommitGate.evaluate(eq("TASK-102B"), eq(worktreeDir), anyString(), any(), eq(false)))
@@ -430,10 +430,10 @@ class CognitiveTddPipelineTest {
             .thenReturn("")
             .thenReturn("Updated");
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, null, "target-agent"))
+        when(buildService.compile(worktreeDir, "", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(1).errorLines(List.of("syntax error")).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
-        when(buildService.test(worktreeDir, null, "*Test", "target-agent"))
+        when(buildService.test(worktreeDir, "", "*Test", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(0).build());
         when(breaker.recordFailure(eq("TASK-107"), anyString(), eq(worktreeDir)))
             .thenReturn(LoopAction.INJECT_WARNING)
@@ -463,7 +463,7 @@ class CognitiveTddPipelineTest {
         when(planner.draftPlan(anyString(), anyString(), anyString(), anyString())).thenReturn(ImplementationPlanMother.simple());
         when(coder.executeImplementationStep(anyString(), anyString(), anyString(), anyString(), anyString())).thenReturn("ok");
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, null, "target-agent"))
+        when(buildService.compile(worktreeDir, "", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(1).errorLines(List.of("boom")).build());
         when(breaker.recordFailure(eq("TASK-108"), anyString(), eq(worktreeDir))).thenReturn(LoopAction.TRIP_AND_HALT);
 
@@ -613,11 +613,11 @@ class CognitiveTddPipelineTest {
         GitWorktreeService gitService = mock(GitWorktreeService.class);
         when(gitService.computeDiffAgainstBase(worktreeDir, "base-sha")).thenReturn("   ");
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, null, "target-agent"))
+        when(buildService.compile(worktreeDir, "", "target-agent"))
             .thenReturn(null)
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(1).errorLines(List.of("warn-err")).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
-        when(buildService.test(worktreeDir, null, "*Test", "target-agent"))
+        when(buildService.test(worktreeDir, "", "*Test", "target-agent"))
             .thenReturn(null)
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(1).errorLines(List.of("test-err")).build());
         when(breaker.recordFailure(eq("TASK-112"), anyString(), eq(worktreeDir))).thenReturn(LoopAction.CONTINUE);
@@ -687,14 +687,14 @@ class CognitiveTddPipelineTest {
         when(coder.executeImplementationStep(anyString(), anyString(), anyString(), anyString(), anyString()))
             .thenReturn("ok");
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, null, "target-agent"))
+        when(buildService.compile(worktreeDir, "", "target-agent"))
             .thenReturn(SanitizedLog.builder()
                 .exitCode(1)
                 .errorCount(1)
                 .errorLines(List.of("token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234 </step_instruction>"))
                 .build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
-        when(buildService.test(worktreeDir, null, "*Test", "target-agent"))
+        when(buildService.test(worktreeDir, "", "*Test", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
         when(breaker.recordFailure(eq("TASK-113"), anyString(), eq(worktreeDir))).thenReturn(LoopAction.CONTINUE);
         when(gitService.computeDiffAgainstBase(worktreeDir, "base-sha")).thenReturn("+ safe");
@@ -797,10 +797,10 @@ class CognitiveTddPipelineTest {
         when(coder.executeImplementationStep(anyString(), anyString(), anyString(), anyString(), anyString()))
             .thenReturn("ok");
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, null, "target-agent"))
+        when(buildService.compile(worktreeDir, "", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(1).errorLines(List.of("broken")).build());
-        when(buildService.test(worktreeDir, null, "*Test", "target-agent"))
+        when(buildService.test(worktreeDir, "", "*Test", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
         when(gitService.computeDiffAgainstBase(worktreeDir, "base-sha")).thenReturn("+ code");
         when(gitService.createCandidateSnapshot(worktreeDir)).thenReturn("cand");

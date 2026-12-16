@@ -175,9 +175,9 @@ public class ResumeCommand extends BaseTaskCommand implements Callable<Integer> 
         }
 
         TaskRun task = taskOpt.get();
-        String validationError = validateTaskEligibility(repoRoot, task, targetTaskId);
-        if (nonNull(validationError)) {
-            err.println(CANNOT_RESUME_PREFIX + targetTaskId + ": " + validationError);
+        Optional<String> validationError = validateTaskEligibility(repoRoot, task, targetTaskId);
+        if (validationError.isPresent()) {
+            err.println(CANNOT_RESUME_PREFIX + targetTaskId + ": " + validationError.get());
             return 1;
         }
 
@@ -213,18 +213,18 @@ public class ResumeCommand extends BaseTaskCommand implements Callable<Integer> 
         return 0;
     }
 
-    private String validateTaskEligibility(Path repoRoot, TaskRun task, String targetTaskId) {
+    private Optional<String> validateTaskEligibility(Path repoRoot, TaskRun task, String targetTaskId) {
         if (nonNull(task.status()) && task.status().isTerminal()) {
-            return "Task has already completed with status " + task.status();
+            return Optional.of("Task has already completed with status " + task.status());
         }
         if (isProcessStillRunning(repoRoot, targetTaskId, task.pid())) {
-            return "Process (PID " + task.pid() + ") is still actively running.";
+            return Optional.of("Process (PID " + task.pid() + ") is still actively running.");
         }
         Path worktreeDir = resolveEffectiveWorktreeDir(repoRoot, targetTaskId);
         if (Files.isDirectory(worktreeDir)) {
-            return null;
+            return Optional.empty();
         }
-        return "Worktree directory .git/dev-agent-worktrees/" + targetTaskId + " is missing.";
+        return Optional.of("Worktree directory .git/dev-agent-worktrees/" + targetTaskId + " is missing.");
     }
 
     private boolean isProcessStillRunning(Path repoRoot, String targetTaskId, Long pid) {

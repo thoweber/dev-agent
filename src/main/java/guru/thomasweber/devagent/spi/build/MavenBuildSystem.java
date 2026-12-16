@@ -144,10 +144,11 @@ public class MavenBuildSystem implements BackendBuildSystem {
         Optional<String> safeModule = BackendBuildSystem.normalizeModulePath(projectRoot, modulePath);
         if (safeModule.isPresent() && nonNull(projectRoot)) {
             Optional<Path> reactorPom = MavenErrorPronePomSynthesizer.synthesize(projectRoot, effectiveTargetDir, errorProneSpec);
-            Path moduleDir = resolveModuleDir(projectRoot, safeModule);
+            Path moduleDir = projectRoot.resolve(safeModule.get());
             Path childEphemeral = moduleDir.resolve(effectiveTargetDir).resolve("errorprone-pom.xml");
             if (reactorPom.isPresent() && Files.isRegularFile(childEphemeral, LinkOption.NOFOLLOW_LINKS)) {
-                String moduleSelector = reactorPom.get().getParent().toAbsolutePath().normalize()
+                Path reactorParent = Objects.requireNonNullElse(reactorPom.get().getParent(), projectRoot);
+                String moduleSelector = reactorParent.toAbsolutePath().normalize()
                     .relativize(childEphemeral.toAbsolutePath().normalize())
                     .toString()
                     .replace('\\', '/');
@@ -164,7 +165,10 @@ public class MavenBuildSystem implements BackendBuildSystem {
                 return Collections.unmodifiableList(command);
             }
         }
-        Path moduleDir = resolveModuleDir(projectRoot, safeModule);
+        Path moduleDir = projectRoot;
+        if (safeModule.isPresent() && nonNull(projectRoot)) {
+            moduleDir = projectRoot.resolve(safeModule.get());
+        }
         Optional<Path> ephemeralPom = MavenErrorPronePomSynthesizer.synthesize(moduleDir, effectiveTargetDir, errorProneSpec);
         if (ephemeralPom.isEmpty()) {
             return buildCompileCommand(projectRoot, modulePath, targetDir);
@@ -189,13 +193,6 @@ public class MavenBuildSystem implements BackendBuildSystem {
     @Override
     public List<DependencyCoordinate> extractChangedDependencies(String unifiedDiff, Path projectRoot) {
         return MavenPomDependencyExtractor.extractChangedDependencies(unifiedDiff, projectRoot);
-    }
-
-    private static Path resolveModuleDir(Path projectRoot, Optional<String> safeModule) {
-        if (nonNull(projectRoot) && safeModule.isPresent()) {
-            return projectRoot.resolve(safeModule.get());
-        }
-        return projectRoot;
     }
 
     @Override

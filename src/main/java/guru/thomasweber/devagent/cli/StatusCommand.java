@@ -34,7 +34,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
 
-import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 @Dependent
@@ -149,20 +148,23 @@ public class StatusCommand extends BaseAgentCommand {
             String content = PathGuard.readRegularFileBounded(journalFile, PathGuard.DEFAULT_MAX_TEXT_FILE_BYTES);
             ParsedMarkdown parsed = markdownParserService.parse(content);
             Map<String, List<String>> meta = parsed.metadata();
-            String taskId = firstMeta(meta, "task_id");
-            if (isNull(taskId) || taskId.isBlank()) {
+            Optional<String> taskIdOpt = firstMeta(meta, "task_id");
+            if (taskIdOpt.isEmpty() || taskIdOpt.get().isBlank()) {
                 return Optional.empty();
             }
-            TaskStatus status = parseStatus(firstMeta(meta, "status"));
-            String phase = sanitizeMeta(firstMeta(meta, "current_phase"));
-            String branch = sanitizeMeta(firstMeta(meta, "branch"));
-            String projectId = firstMeta(meta, "project_id");
-            Instant updatedAt = parseInstant(firstMeta(meta, "updated_at"));
+            TaskStatus status = parseStatus(firstMeta(meta, "status").orElse(""));
+            String phase = sanitizeMeta(firstMeta(meta, "current_phase").orElse(status.name()));
+            if (phase.isBlank()) {
+                phase = status.name();
+            }
+            String branch = sanitizeMeta(firstMeta(meta, "branch").orElse(""));
+            String projectId = firstMeta(meta, "project_id").orElse("");
+            Instant updatedAt = parseInstant(firstMeta(meta, "updated_at").orElse("")).orElse(null);
             return Optional.of(WorktreeState.builder()
-                .taskId(taskId)
+                .taskId(taskIdOpt.get())
                 .projectId(projectId)
                 .status(status)
-                .phase(Objects.requireNonNullElseGet(phase, status::name))
+                .phase(phase)
                 .cost(BigDecimal.ZERO)
                 .branch(branch)
                 .updatedAt(updatedAt)
@@ -173,22 +175,22 @@ public class StatusCommand extends BaseAgentCommand {
     }
 
     private String sanitizeMeta(String raw) {
-        if (isNull(raw)) {
-            return null;
+        if (raw.isBlank()) {
+            return "";
         }
         return secretFilter.sanitize(raw).value();
     }
 
-    private String firstMeta(Map<String, List<String>> meta, String key) {
+    private Optional<String> firstMeta(Map<String, List<String>> meta, String key) {
         List<String> values = meta.get(key);
         if (nonNull(values) && !values.isEmpty()) {
-            return values.getFirst();
+            return Optional.ofNullable(values.getFirst());
         }
-        return null;
+        return Optional.empty();
     }
 
     private TaskStatus parseStatus(String raw) {
-        if (isNull(raw) || raw.isBlank()) {
+        if (raw.isBlank()) {
             return TaskStatus.COMPLETED;
         }
         try {
@@ -198,14 +200,14 @@ public class StatusCommand extends BaseAgentCommand {
         }
     }
 
-    private Instant parseInstant(String raw) {
-        if (isNull(raw) || raw.isBlank() || "unknown".equals(raw)) {
-            return null;
+    private Optional<Instant> parseInstant(String raw) {
+        if (raw.isBlank() || "unknown".equals(raw)) {
+            return Optional.empty();
         }
         try {
-            return Instant.parse(raw.trim());
+            return Optional.of(Instant.parse(raw.trim()));
         } catch (DateTimeParseException _) {
-            return null;
+            return Optional.empty();
         }
     }
 

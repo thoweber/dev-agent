@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
@@ -35,7 +36,7 @@ public class HierarchicalMemoryStore implements ChatMemory {
     private final SessionId sessionId;
     private final Object lock = new Object();
     private final List<SystemMessage> pinnedInvariants = new ArrayList<>();
-    private UserMessage pinnedTaskSpec;
+    private Optional<UserMessage> pinnedTaskSpec = Optional.empty();
     private final Deque<ChatMessage> slidingScratchpad = new ArrayDeque<>();
 
     public HierarchicalMemoryStore(SessionId sessionId) {
@@ -65,7 +66,7 @@ public class HierarchicalMemoryStore implements ChatMemory {
             Objects.requireNonNullElse(story, "No story specified"),
             Objects.requireNonNullElse(planJson, "{}"));
         synchronized (lock) {
-            this.pinnedTaskSpec = new UserMessage(content);
+            this.pinnedTaskSpec = Optional.of(new UserMessage(content));
         }
     }
 
@@ -159,9 +160,7 @@ public class HierarchicalMemoryStore implements ChatMemory {
     public List<ChatMessage> messages() {
         synchronized (lock) {
             List<ChatMessage> assembled = new ArrayList<>(pinnedInvariants);
-            if (nonNull(pinnedTaskSpec)) {
-                assembled.add(pinnedTaskSpec);
-            }
+            pinnedTaskSpec.ifPresent(assembled::add);
             assembled.addAll(slidingScratchpad);
             return List.copyOf(assembled);
         }
@@ -171,7 +170,7 @@ public class HierarchicalMemoryStore implements ChatMemory {
     public void clear() {
         synchronized (lock) {
             pinnedInvariants.clear();
-            pinnedTaskSpec = null;
+            pinnedTaskSpec = Optional.empty();
             slidingScratchpad.clear();
         }
     }

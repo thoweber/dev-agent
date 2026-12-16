@@ -49,11 +49,11 @@ public class WorktreeVerificationService {
             return Optional.empty();
         }
         emitInfo(taskId, "Compiling and running local tests");
-        SanitizedLog compileLog = buildService.compile(worktreePath, null, targetDir);
+        SanitizedLog compileLog = buildService.compile(worktreePath, "", targetDir);
         if (nonNull(compileLog) && (compileLog.exitCode() != 0 || compileLog.hasErrors())) {
             return Optional.of(formatBuildErrors("Compilation failed", compileLog));
         }
-        SanitizedLog testLog = buildService.test(worktreePath, null, "*Test", targetDir);
+        SanitizedLog testLog = buildService.test(worktreePath, "", "*Test", targetDir);
         if (nonNull(testLog) && (testLog.exitCode() != 0 || testLog.hasErrors())) {
             return Optional.of(formatBuildErrors("Tests failed", testLog));
         }

@@ -7,8 +7,8 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.Optional;
 
-import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 /**
@@ -83,21 +83,22 @@ public record RepoPath(Path path, Path root) {
     }
 
     private static Path resolveMissingCandidate(Path candidate) throws IOException {
-        Path existingParent = findExistingAncestor(candidate);
-        if (isNull(existingParent)) {
+        Optional<Path> existingParentOpt = findExistingAncestor(candidate);
+        if (existingParentOpt.isEmpty()) {
             return candidate;
         }
+        Path existingParent = existingParentOpt.get();
         Path realParent = existingParent.toRealPath(LinkOption.NOFOLLOW_LINKS);
         Path relativeRemainder = existingParent.relativize(candidate);
         return realParent.resolve(relativeRemainder).normalize();
     }
 
-    private static Path findExistingAncestor(Path p) {
+    private static Optional<Path> findExistingAncestor(Path p) {
         Path ancestor = p.getParent();
         while (nonNull(ancestor) && !Files.exists(ancestor, LinkOption.NOFOLLOW_LINKS)) {
             ancestor = ancestor.getParent();
         }
-        return ancestor;
+        return Optional.ofNullable(ancestor);
     }
 
     private static void validateProtectedLocations(Path canonicalCandidate, Path realRoot) {

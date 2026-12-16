@@ -51,11 +51,11 @@ public class PreCommitSecretScanner {
         int currentLine = 0;
 
         for (String line : unifiedDiff.lines().toList()) {
-            String targetFile = extractDiffTargetPath(line);
+            Optional<String> targetFile = extractDiffTargetPath(line);
             if (line.startsWith("diff --git ")) {
                 currentLine = 0;
-            } else if (Objects.nonNull(targetFile)) {
-                currentFile = targetFile;
+            } else if (targetFile.isPresent()) {
+                currentFile = targetFile.get();
             } else {
                 currentLine = scanDiffLine(line, currentFile, currentLine, findings);
             }
@@ -101,18 +101,18 @@ public class PreCommitSecretScanner {
         }
     }
 
-    private static String extractDiffTargetPath(String line) {
+    private static Optional<String> extractDiffTargetPath(String line) {
         if (!line.startsWith("+++") || line.length() < 5 || !Character.isWhitespace(line.charAt(3))) {
-            return null;
+            return Optional.empty();
         }
         String candidate = line.substring(4).trim();
         if (candidate.startsWith("b/")) {
             candidate = candidate.substring(2);
         }
         if (candidate.isEmpty()) {
-            return null;
+            return Optional.empty();
         }
-        return candidate;
+        return Optional.of(candidate);
     }
 
     private static boolean containsHighEntropyToken(String line) {

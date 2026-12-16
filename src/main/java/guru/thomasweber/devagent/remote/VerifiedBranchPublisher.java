@@ -30,8 +30,16 @@ public class VerifiedBranchPublisher {
         PrePushChangeVerifier changeVerifier,
         GitWorktreeService gitWorktreeService
     ) {
-        this.changeVerifier = changeVerifier;
         this.gitWorktreeService = Objects.requireNonNullElseGet(gitWorktreeService, GitWorktreeService::new);
+        this.changeVerifier = Objects.requireNonNullElseGet(
+            changeVerifier,
+            () -> new PrePushChangeVerifier(this.gitWorktreeService)
+        );
+    }
+
+    public VerifiedBranchPublisher(GitWorktreeService gitWorktreeService) {
+        this.gitWorktreeService = Objects.requireNonNull(gitWorktreeService, "gitWorktreeService must not be null");
+        this.changeVerifier = new PrePushChangeVerifier(this.gitWorktreeService);
     }
 
     public VerificationOutcome verifyCommitAndPush(

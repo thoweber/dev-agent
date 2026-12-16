@@ -5,6 +5,9 @@ import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.output.TokenUsage;
 
+import java.util.Objects;
+import java.util.Optional;
+
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
@@ -30,7 +33,7 @@ final class LlmTelemetryRecorder {
         if (isNull(response)) {
             return;
         }
-        String modelName = response.modelName();
+        String modelName = Objects.requireNonNullElse(response.modelName(), "");
         int inputTokens = 0;
         int outputTokens = 0;
         TokenUsage usage = response.tokenUsage();
@@ -48,7 +51,7 @@ final class LlmTelemetryRecorder {
             return;
         }
         String mergedModel = existing.modelName();
-        if (nonNull(modelName) && !modelName.isBlank()) {
+        if (!modelName.isBlank()) {
             mergedModel = modelName;
         }
         CURRENT.set(new TokenTelemetry(
@@ -58,10 +61,10 @@ final class LlmTelemetryRecorder {
         ));
     }
 
-    static TokenTelemetry consumeCapture() {
+    static Optional<TokenTelemetry> consumeCapture() {
         TokenTelemetry captured = CURRENT.get();
         CURRENT.remove();
-        return captured;
+        return Optional.ofNullable(captured);
     }
 
     static void clear() {
@@ -69,9 +72,7 @@ final class LlmTelemetryRecorder {
     }
 
     static ChatModel wrap(ChatModel delegate) {
-        if (isNull(delegate)) {
-            return null;
-        }
+        Objects.requireNonNull(delegate, "delegate must not be null");
         return new ChatModel() {
             @Override
             public ChatResponse doChat(ChatRequest request) {

@@ -143,7 +143,7 @@ public class CodeRabbitGraphQlGateway {
         String headSha
     ) {
         GitHubRestClient restClient = clientFactory.createGitHubRestClient(coord.apiBaseUrl());
-        String authHeader = RemoteAuthHeaders.formatBearerAuth(token);
+        String authHeader = RemoteAuthHeaders.formatBearerAuth(token).orElse("");
 
         List<GitHubDtos.CommitStatusResponse> statuses = Objects.requireNonNullElse(
             restClient.listCommitStatuses(authHeader, coord.owner(), coord.repo(), headSha, 100),
@@ -178,7 +178,7 @@ public class CodeRabbitGraphQlGateway {
 
     public List<ReviewThread> fetchAllReviewThreads(GitHubCoordinate coord, String token, long prNumber) {
         GitHubGraphQlClient graphQlClient = clientFactory.createGitHubGraphQlClient(coord.graphqlUrl());
-        String authHeader = RemoteAuthHeaders.formatBearerAuth(token);
+        String authHeader = RemoteAuthHeaders.formatBearerAuth(token).orElse("");
         List<ReviewThread> all = new ArrayList<>();
         String cursor = null;
         Set<String> seenCursors = new HashSet<>();
@@ -214,7 +214,7 @@ public class CodeRabbitGraphQlGateway {
 
     public void replyAndResolveThread(GitHubCoordinate coord, String token, String threadId, String body) {
         GitHubGraphQlClient graphQlClient = clientFactory.createGitHubGraphQlClient(coord.graphqlUrl());
-        String authHeader = RemoteAuthHeaders.formatBearerAuth(token);
+        String authHeader = RemoteAuthHeaders.formatBearerAuth(token).orElse("");
         String scrubbedBody = secretFilter.sanitize(body).value();
         JsonNode replyResp = graphQlClient.execute(
             authHeader,

@@ -46,7 +46,7 @@ class WorktreeTaskExecutorTest {
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
 
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, null, "target-custom"))
+        when(buildService.compile(worktreeDir, "", "target-custom"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
         TaskRun existing = TaskRunMother.builder("TASK-EX-1")
             .branch("feature/TASK-EX-1-demo")
@@ -123,7 +123,7 @@ class WorktreeTaskExecutorTest {
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
 
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, null, "target-agent"))
+        when(buildService.compile(worktreeDir, "", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(2).build())
             .thenThrow(new IllegalStateException("compile exploded token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234"));
         when(persistenceService.findByProjectAndTask("proj-1", "TASK-EX-2")).thenReturn(Optional.empty());
@@ -188,7 +188,7 @@ class WorktreeTaskExecutorTest {
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
 
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, null, TargetDir.DEFAULT_VALUE))
+        when(buildService.compile(worktreeDir, "", TargetDir.DEFAULT_VALUE))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(1).build())
             .thenReturn(null);
 
@@ -286,10 +286,10 @@ class WorktreeTaskExecutorTest {
         // request.baseCommit takes priority, then allocation.baseCommit, then persisted TaskRun, then Git HEAD
         assertThat(executor.resolveEffectiveBaseCommit(
             WorktreeTaskExecutor.ExecutionRequest.builder().baseCommit("req-sha").build(), state, tempDir
-        )).isEqualTo("req-sha");
+        )).contains("req-sha");
         assertThat(executor.resolveEffectiveBaseCommit(
             WorktreeTaskExecutor.ExecutionRequest.builder().allocation(allocWithBase).build(), state, tempDir
-        )).isEqualTo("alloc-sha");
+        )).contains("alloc-sha");
 
         when(persistence.findByProjectAndTask("proj-b", "TASK-BASE"))
             .thenReturn(Optional.of(TaskRunMother.builder("TASK-BASE").baseCommit("db-sha").build()))
@@ -297,27 +297,36 @@ class WorktreeTaskExecutorTest {
             .thenReturn(Optional.empty());
         assertThat(executor.resolveEffectiveBaseCommit(
             WorktreeTaskExecutor.ExecutionRequest.builder().baseCommit("  ").build(), state, tempDir
-        )).isEqualTo("db-sha");
+        )).contains("db-sha");
 
         when(gitService.isGitRepository(tempDir)).thenReturn(true);
         when(gitService.resolveCurrentCommit(tempDir))
             .thenReturn("head-sha")
             .thenReturn("   ")
             .thenThrow(new IllegalStateException("git error"));
-        assertThat(executor.resolveBaseCommit("proj-b", "TASK-BASE", tempDir)).isEqualTo("head-sha");
-        assertThat(executor.resolveBaseCommit("proj-b", "TASK-BASE", tempDir)).isNull();
-        assertThat(executor.resolveBaseCommit(null, "TASK-BASE", tempDir)).isNull();
-        assertThat(executor.resolveBaseCommit("proj-b", "TASK-BASE", null)).isNull();
+        assertThat(executor.resolveBaseCommit("proj-b", "TASK-BASE", tempDir)).contains("head-sha");
+        assertThat(executor.resolveBaseCommit("proj-b", "TASK-BASE", tempDir)).isEmpty();
+        assertThat(executor.resolveBaseCommit(null, "TASK-BASE", tempDir)).isEmpty();
+        assertThat(executor.resolveBaseCommit("proj-b", "TASK-BASE", null)).isEmpty();
         assertThat(executor.resolveCommitSafely(tempDir, "fallback-sha")).isEqualTo("fallback-sha");
 
         when(gitService.commitChanges(any(), any())).thenThrow(new IllegalStateException("nothing to commit"));
         executor.commitPendingLocalChangesSafely(tempDir, "TASK-BASE");
 
+        GitWorktreeService nonGitRepoService = mock(GitWorktreeService.class);
+        when(nonGitRepoService.isGitRepository(tempDir)).thenReturn(false);
+        when(nonGitRepoService.resolveCurrentCommit(tempDir)).thenThrow(new IllegalStateException("not git"));
+        when(nonGitRepoService.commitChanges(any(), any())).thenThrow(new IllegalStateException("not git"));
         WorktreeTaskExecutor withoutGit = new WorktreeTaskExecutor(
-            JacksonTestFixture.stateSocketService(), null, null, null, null, null
+            JacksonTestFixture.stateSocketService(),
+            mock(StateSyncService.class),
+            mock(BackendBuildService.class),
+            mock(DesktopAlertService.class),
+            mock(TaskPersistenceService.class),
+            nonGitRepoService
         );
         withoutGit.commitPendingLocalChangesSafely(tempDir, "TASK-BASE");
         assertThat(withoutGit.resolveCommitSafely(tempDir, "fallback-only")).isEqualTo("fallback-only");
-        assertThat(withoutGit.resolveBaseCommit("proj-b", "TASK-BASE", tempDir)).isNull();
+        assertThat(withoutGit.resolveBaseCommit("proj-b", "TASK-BASE", tempDir)).isEmpty();
     }
 }

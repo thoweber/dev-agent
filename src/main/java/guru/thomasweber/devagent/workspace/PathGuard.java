@@ -13,6 +13,7 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.EnumSet;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 
 import static java.util.Objects.isNull;
@@ -66,9 +67,7 @@ public final class PathGuard {
     }
 
     public static Path toRealOrNormalized(Path path) {
-        if (isNull(path)) {
-            return null;
-        }
+        Objects.requireNonNull(path, "path must not be null");
         try {
             return path.toRealPath();
         } catch (IOException _) {
@@ -92,27 +91,31 @@ public final class PathGuard {
         }
     }
 
+    public static Path createOwnerOnlyTempFile(String prefix, String suffix) throws IOException {
+        return createOwnerOnlyTempFile(Path.of(System.getProperty("java.io.tmpdir")), prefix, suffix);
+    }
+
     public static Path createOwnerOnlyTempFile(Path parent, String prefix, String suffix) throws IOException {
-        Path effectiveParent = parent;
-        if (isNull(effectiveParent)) {
-            effectiveParent = Path.of(System.getProperty("java.io.tmpdir"));
-        }
+        Objects.requireNonNull(parent, "parent must not be null");
         try {
             FileAttribute<Set<PosixFilePermission>> attr = PosixFilePermissions.asFileAttribute(
                 EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE)
             );
-            return Files.createTempFile(effectiveParent, prefix, suffix, attr);
+            return Files.createTempFile(parent, prefix, suffix, attr);
         } catch (UnsupportedOperationException _) {
-            return Files.createTempFile(effectiveParent, prefix, suffix);
+            return Files.createTempFile(parent, prefix, suffix);
         }
     }
 
     public static void writeOwnerOnlyAtomically(Path target, String content) throws IOException {
-        Path parent = target.getParent();
+        Path normalized = target.toAbsolutePath().normalize();
+        Path parent = normalized.getParent();
         if (nonNull(parent)) {
             Files.createDirectories(parent);
         }
-        Path tempFile = createOwnerOnlyTempFile(parent, target.getFileName() + "-", ".tmp");
+        Path effectiveParent = Objects.requireNonNullElseGet(parent, () -> Path.of("."));
+        String filePrefix = Objects.toString(normalized.getFileName(), "file") + "-";
+        Path tempFile = createOwnerOnlyTempFile(effectiveParent, filePrefix, ".tmp");
         try {
             Files.writeString(tempFile, content, StandardCharsets.UTF_8, LinkOption.NOFOLLOW_LINKS);
             moveAtomically(tempFile, target);

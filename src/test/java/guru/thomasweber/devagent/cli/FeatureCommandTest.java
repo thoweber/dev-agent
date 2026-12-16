@@ -296,7 +296,7 @@ class FeatureCommandTest {
                 "abc123"
             ));
         when(buildService.hasApplicableBuildSystem(wtOk)).thenReturn(true);
-        when(buildService.compile(wtOk, null, "target-agent"))
+        when(buildService.compile(wtOk, "", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(2).build())
             .thenThrow(new IllegalStateException("build crash"));

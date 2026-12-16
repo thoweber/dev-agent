@@ -69,7 +69,8 @@ public class WorkspaceRulesLoader {
         try {
             canonicalRoot = RepoPath.of(repoRoot, repoRoot);
         } catch (RuntimeException e) {
-            LOG.debugf("Could not resolve canonical root for rules loading: %s", secretFilter.sanitize(e.getMessage()).value());
+            LOG.debugf("Could not resolve canonical root for rules loading: %s",
+                secretFilter.sanitize(Objects.requireNonNullElse(e.getMessage(), e.getClass().getSimpleName())).value());
             return "";
         }
         List<RepoPath> matchedFiles = fileScanner.findFiles(
@@ -94,7 +95,8 @@ public class WorkspaceRulesLoader {
                     sb.append(content).append('\n');
                 }
             } catch (IOException e) {
-                LOG.debugf("Could not read rule file: %s", secretFilter.sanitize(e.getMessage()).value());
+                LOG.debugf("Could not read rule file: %s",
+                    secretFilter.sanitize(Objects.requireNonNullElse(e.getMessage(), e.getClass().getSimpleName())).value());
             }
         }
         return sb.toString().stripTrailing();

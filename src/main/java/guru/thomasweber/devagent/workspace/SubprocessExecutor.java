@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
 import static java.util.Objects.nonNull;
@@ -62,7 +63,7 @@ public class SubprocessExecutor {
             closeProcessStdin(process);
         } catch (IOException e) {
             LOG.warnf(e, "Subprocess execution failed: %s", e.getMessage());
-            return failureResult(e.getMessage());
+            return failureResult(Objects.requireNonNullElse(e.getMessage(), "Subprocess execution failed"));
         }
 
         try (

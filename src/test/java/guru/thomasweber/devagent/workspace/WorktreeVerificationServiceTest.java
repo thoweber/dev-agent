@@ -43,12 +43,12 @@ class WorktreeVerificationServiceTest {
         assertThat(service.verifyCompileAndTest(taskId, tempDir, "target-agent")).isEmpty();
 
         when(buildService.hasApplicableBuildSystem(tempDir)).thenReturn(true);
-        when(buildService.compile(tempDir, null, "target-agent"))
+        when(buildService.compile(tempDir, "", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(1).errorLines(List.of("err-1")).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(1).errorLines(List.of()).build())
             .thenReturn(null)
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
-        when(buildService.test(tempDir, null, "*Test", "target-agent"))
+        when(buildService.test(tempDir, "", "*Test", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(0).errorLines(List.of("test-fail")).build())
             .thenReturn(null);
 

@@ -411,7 +411,7 @@ class FeatureLifecycleCoordinatorTest {
         BackendBuildService buildService = mock(BackendBuildService.class);
         RemoteDeliveryOrchestrator orchestrator = mock(RemoteDeliveryOrchestrator.class);
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, null, TargetDir.DEFAULT_VALUE))
+        when(buildService.compile(worktreeDir, "", TargetDir.DEFAULT_VALUE))
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(2).build());
 
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(

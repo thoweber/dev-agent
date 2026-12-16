@@ -8,7 +8,7 @@ import picocli.CommandLine.Parameters;
 public abstract class BaseTaskCommand extends BaseAgentCommand {
 
     @Parameters(index = "0", description = "The task ID", arity = "0..1")
-    protected String taskId;
+    protected String taskId = "";
 
     public String getTaskId() {
         return taskId;

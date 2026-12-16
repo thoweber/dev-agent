@@ -114,7 +114,7 @@ public class LocalWorkerLimiter {
                 if (cause instanceof WorkspaceException we) {
                     throw we;
                 }
-                throw new WorkspaceException("Worker batch execution failed", cause);
+                throw new WorkspaceException("Worker batch execution failed", Objects.requireNonNullElse(cause, e));
             }
         }
 

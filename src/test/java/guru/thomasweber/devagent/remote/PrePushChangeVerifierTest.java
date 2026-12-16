@@ -32,12 +32,12 @@ class PrePushChangeVerifierTest {
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
 
         when(buildService.hasApplicableBuildSystem(tempDir)).thenReturn(true);
-        when(buildService.compile(tempDir, null, "target-agent"))
+        when(buildService.compile(tempDir, "", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(1).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
-        when(buildService.test(tempDir, null, "*Test", "target-agent"))
+        when(buildService.test(tempDir, "", "*Test", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(1).build());
@@ -65,11 +65,11 @@ class PrePushChangeVerifierTest {
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
 
         when(buildService.hasApplicableBuildSystem(tempDir)).thenReturn(true);
-        when(buildService.compile(tempDir, null, "target-agent"))
+        when(buildService.compile(tempDir, "", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(1).errorLines(List.of("warn-err")).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
-        when(buildService.test(tempDir, null, "*Test", "target-agent"))
+        when(buildService.test(tempDir, "", "*Test", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(1).errorLines(List.of("test-err")).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
         when(worktreeService.computeDiffAgainstBase(tempDir, "sha-1")).thenReturn("+diff");

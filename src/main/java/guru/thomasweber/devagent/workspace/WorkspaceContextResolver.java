@@ -11,7 +11,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
@@ -26,19 +29,23 @@ public class WorkspaceContextResolver {
     private static final String USER_DIR = "user.dir";
 
     private final Path workingDir;
-    private final Instance<BackendBuildSystem> backendBuildSystems;
-    private final Instance<BackendFrameworkConvention> backendFrameworkConventions;
+    private final Supplier<List<BackendBuildSystem>> backendBuildSystemsSupplier;
+    private final Supplier<List<BackendFrameworkConvention>> backendFrameworkConventionsSupplier;
 
     @Inject
     public WorkspaceContextResolver(
         Instance<BackendBuildSystem> backendBuildSystems,
         Instance<BackendFrameworkConvention> backendFrameworkConventions
     ) {
-        this(Path.of(System.getProperty(USER_DIR)), backendBuildSystems, backendFrameworkConventions);
+        this(
+            Path.of(System.getProperty(USER_DIR)),
+            toSupplier(backendBuildSystems),
+            toSupplier(backendFrameworkConventions)
+        );
     }
 
     public WorkspaceContextResolver(Instance<BackendBuildSystem> backendBuildSystems) {
-        this(Path.of(System.getProperty(USER_DIR)), backendBuildSystems, null);
+        this(Path.of(System.getProperty(USER_DIR)), toSupplier(backendBuildSystems), List::of);
     }
 
     public WorkspaceContextResolver(
@@ -46,21 +53,41 @@ public class WorkspaceContextResolver {
         Instance<BackendBuildSystem> backendBuildSystems,
         Instance<BackendFrameworkConvention> backendFrameworkConventions
     ) {
-        this.workingDir = workingDir;
-        this.backendBuildSystems = backendBuildSystems;
-        this.backendFrameworkConventions = backendFrameworkConventions;
+        this(workingDir, toSupplier(backendBuildSystems), toSupplier(backendFrameworkConventions));
     }
 
     public WorkspaceContextResolver(Path workingDir, Instance<BackendBuildSystem> backendBuildSystems) {
-        this(workingDir, backendBuildSystems, null);
+        this(workingDir, toSupplier(backendBuildSystems), List::of);
     }
 
     public WorkspaceContextResolver(Path workingDir) {
-        this(workingDir, null, null);
+        this(workingDir, List::of, List::of);
     }
 
     public WorkspaceContextResolver() {
-        this(Path.of(System.getProperty(USER_DIR)), null, null);
+        this(Path.of(System.getProperty(USER_DIR)), List::of, List::of);
+    }
+
+    private WorkspaceContextResolver(
+        Path workingDir,
+        Supplier<List<BackendBuildSystem>> backendBuildSystemsSupplier,
+        Supplier<List<BackendFrameworkConvention>> backendFrameworkConventionsSupplier
+    ) {
+        this.workingDir = Objects.requireNonNull(workingDir, "workingDir must not be null");
+        this.backendBuildSystemsSupplier = Objects.requireNonNull(backendBuildSystemsSupplier, "backendBuildSystemsSupplier must not be null");
+        this.backendFrameworkConventionsSupplier = Objects.requireNonNull(backendFrameworkConventionsSupplier, "backendFrameworkConventionsSupplier must not be null");
+    }
+
+    private static <T> Supplier<List<T>> toSupplier(Instance<T> instance) {
+        if (isNull(instance)) {
+            return List::of;
+        }
+        return () -> {
+            if (instance.isUnsatisfied()) {
+                return List.of();
+            }
+            return instance.stream().toList();
+        };
     }
 
     /**
@@ -150,14 +177,14 @@ public class WorkspaceContextResolver {
      * @return Optional containing the matching BackendBuildSystem, or empty if none applicable
      */
     public boolean hasRegisteredBackendBuildSystems() {
-        return nonNull(backendBuildSystems) && !backendBuildSystems.isUnsatisfied();
+        return !backendBuildSystemsSupplier.get().isEmpty();
     }
 
     public Optional<BackendBuildSystem> resolveBackendBuildSystem(Path projectRoot) {
-        if (!hasRegisteredBackendBuildSystems() || isNull(projectRoot)) {
+        if (isNull(projectRoot)) {
             return Optional.empty();
         }
-        return backendBuildSystems.stream()
+        return backendBuildSystemsSupplier.get().stream()
             .filter(bs -> bs.isApplicable(projectRoot))
             .max(Comparator.comparingInt(BackendBuildSystem::priority));
     }
@@ -172,14 +199,14 @@ public class WorkspaceContextResolver {
     }
 
     public boolean hasRegisteredBackendFrameworkConventions() {
-        return nonNull(backendFrameworkConventions) && !backendFrameworkConventions.isUnsatisfied();
+        return !backendFrameworkConventionsSupplier.get().isEmpty();
     }
 
     public Optional<BackendFrameworkConvention> resolveBackendFrameworkConvention(Path projectRoot) {
-        if (!hasRegisteredBackendFrameworkConventions() || isNull(projectRoot)) {
+        if (isNull(projectRoot)) {
             return Optional.empty();
         }
-        return backendFrameworkConventions.stream()
+        return backendFrameworkConventionsSupplier.get().stream()
             .filter(convention -> convention.isApplicable(projectRoot))
             .max(Comparator.comparingInt(BackendFrameworkConvention::priority));
     }

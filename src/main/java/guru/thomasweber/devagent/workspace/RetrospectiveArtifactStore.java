@@ -11,9 +11,8 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Stream;
-
-import static java.util.Objects.isNull;
 
 /**
  * Outbound workspace adapter responsible for bounded, jail-validated filesystem reads/writes
@@ -39,42 +38,50 @@ public class RetrospectiveArtifactStore {
         this(new SecretRedactionFilter());
     }
 
-    public String writeLessonMarkdown(Path repoRoot, String lessonsDirRel, String safeTaskId, String markdownContent) {
-        if (isNull(repoRoot) || isNull(safeTaskId) || isNull(markdownContent)) {
-            return null;
-        }
+    public Optional<String> writeLessonMarkdown(Path repoRoot, String lessonsDirRel, String safeTaskId, String markdownContent) {
+        Objects.requireNonNull(repoRoot, "repoRoot must not be null");
+        Objects.requireNonNull(lessonsDirRel, "lessonsDirRel must not be null");
+        Objects.requireNonNull(safeTaskId, "safeTaskId must not be null");
+        Objects.requireNonNull(markdownContent, "markdownContent must not be null");
         String relPath = Path.of(lessonsDirRel, safeTaskId + ".md").toString().replace('\\', '/');
         try {
             WorkspaceJailValidator jail = new WorkspaceJailValidator(repoRoot);
             RepoPath target = jail.validateForWrite(relPath);
-            Files.createDirectories(target.toPath().getParent());
+            ensureParentDir(target);
             PathGuard.writeOwnerOnlyAtomically(target.toPath(), secretFilter.sanitize(markdownContent).value());
-            return relPath;
+            return Optional.of(relPath);
         } catch (IOException e) {
             LOG.warnf(e, "Failed to write retrospective lesson file for %s: %s", safeTaskId, e.getMessage());
-            return null;
+            return Optional.empty();
         }
     }
 
     public void writeProposedLearnedRule(Path repoRoot, String learnedDirRel, String slug, String markdownContent) {
-        if (isNull(repoRoot) || isNull(slug) || isNull(markdownContent)) {
-            return;
-        }
+        Objects.requireNonNull(repoRoot, "repoRoot must not be null");
+        Objects.requireNonNull(learnedDirRel, "learnedDirRel must not be null");
+        Objects.requireNonNull(slug, "slug must not be null");
+        Objects.requireNonNull(markdownContent, "markdownContent must not be null");
         String relPath = Path.of(learnedDirRel, slug + ".md").toString().replace('\\', '/');
         try {
             WorkspaceJailValidator jail = new WorkspaceJailValidator(repoRoot);
             RepoPath target = jail.validateForWrite(relPath);
-            Files.createDirectories(target.toPath().getParent());
+            ensureParentDir(target);
             PathGuard.writeOwnerOnlyAtomically(target.toPath(), secretFilter.sanitize(markdownContent).value());
         } catch (IOException e) {
             LOG.warnf(e, "Failed to write proposed learned rule %s: %s", slug, e.getMessage());
         }
     }
 
-    public String readExistingLearnedRules(Path repoRoot, String learnedDirRel) {
-        if (isNull(repoRoot)) {
-            return "";
+    private static void ensureParentDir(RepoPath target) throws IOException {
+        Path parent = target.toPath().getParent();
+        if (Objects.nonNull(parent)) {
+            Files.createDirectories(parent);
         }
+    }
+
+    public String readExistingLearnedRules(Path repoRoot, String learnedDirRel) {
+        Objects.requireNonNull(repoRoot, "repoRoot must not be null");
+        Objects.requireNonNull(learnedDirRel, "learnedDirRel must not be null");
         try {
             WorkspaceJailValidator jail = new WorkspaceJailValidator(repoRoot);
             Path learnedDir = jail.validateAndResolve(learnedDirRel);
