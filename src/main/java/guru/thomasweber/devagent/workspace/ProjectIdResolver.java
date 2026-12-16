@@ -9,11 +9,10 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
-import static java.util.Objects.isNull;
 
 /**
  * Resolves a persistent, isolated project coordinate from Git remote configuration or workspace path.
@@ -22,6 +21,7 @@ import static java.util.Objects.isNull;
 public class ProjectIdResolver {
 
     private static final Pattern SCP_PATTERN = Pattern.compile("^(?:[\\w.-]+@)?([\\w.-]+):(.+)$");
+    private static final String UNKNOWN_COORDINATE = "unknown";
 
     private final WorkspaceContextResolver workspaceResolver;
     private final SubprocessExecutor subprocessExecutor;
@@ -54,9 +54,7 @@ public class ProjectIdResolver {
     }
 
     public String resolveCoordinate(Path rootPath) {
-        if (isNull(rootPath)) {
-            return "unknown";
-        }
+        Objects.requireNonNull(rootPath, "rootPath must not be null");
         Optional<String> remote = probeGitRemote(rootPath);
         if (remote.isPresent() && !remote.get().isBlank()) {
             return normalizeRemote(remote.get());
@@ -65,8 +63,9 @@ public class ProjectIdResolver {
     }
 
     public String normalizeRemote(String remoteUrl) {
-        if (isNull(remoteUrl) || remoteUrl.isBlank()) {
-            return "unknown";
+        Objects.requireNonNull(remoteUrl, "remoteUrl must not be null");
+        if (remoteUrl.isBlank()) {
+            return UNKNOWN_COORDINATE;
         }
         String clean = remoteUrl.trim();
         Optional<HostAndPath> parsed = parseHostAndPath(clean);
@@ -208,9 +207,6 @@ public class ProjectIdResolver {
     }
 
     private String computeLocalFallback(Path rootPath) {
-        if (isNull(rootPath)) {
-            return "unknown";
-        }
         Path targetPath;
         try {
             targetPath = rootPath.toRealPath();

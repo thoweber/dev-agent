@@ -34,7 +34,7 @@ class PathGuardTest {
         assertThatThrownBy(() -> PathGuard.readRegularFileBounded(target, 5))
             .isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> PathGuard.readRegularFileBounded(null, 10))
-            .isInstanceOf(IllegalArgumentException.class);
+            .isInstanceOf(NullPointerException.class);
 
         Path defaultTemp = PathGuard.createOwnerOnlyTempFile("pathguard-test-", ".tmp");
         try {

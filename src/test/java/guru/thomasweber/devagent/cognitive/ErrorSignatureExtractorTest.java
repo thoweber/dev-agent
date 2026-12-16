@@ -14,15 +14,13 @@ class ErrorSignatureExtractorTest {
     @Test
     @DisplayName("Given null or blank input - when extracting - then returns empty text and fallback signature")
     void givenNullOrBlankInput_whenExtracting_thenHandlesGracefully() {
-        assertThat(extractor.extractNormalizedText(null)).isEmpty();
         assertThat(extractor.extractNormalizedText("")).isEmpty();
         assertThat(extractor.extractNormalizedText("   \t\n  ")).isEmpty();
 
-        String sigNull = extractor.extractSignature(null);
         String sigEmpty = extractor.extractSignature("");
         String sigBlank = extractor.extractSignature("   \t\n  ");
 
-        assertThat(sigNull)
+        assertThat(sigEmpty)
             .hasSize(64)
             .matches("^[0-9a-f]{64}$")
             .isEqualTo(sigEmpty)

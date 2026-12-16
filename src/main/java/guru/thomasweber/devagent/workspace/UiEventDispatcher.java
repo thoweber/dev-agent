@@ -16,8 +16,6 @@ import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Secret-scrubbing CDI {@link UiEvent} observer bridging headless CLI execution and interactive TUI sinks (ADR-016).
@@ -39,9 +37,7 @@ public class UiEventDispatcher {
     }
 
     public void onUiEvent(@Observes UiEvent event) {
-        if (isNull(event)) {
-            return;
-        }
+        Objects.requireNonNull(event, "event must not be null");
         UiEvent sanitized = sanitize(event);
         for (Consumer<UiEvent> sink : sinks) {
             sink.accept(sanitized);
@@ -49,15 +45,13 @@ public class UiEventDispatcher {
     }
 
     public void registerSink(Consumer<UiEvent> sink) {
-        if (nonNull(sink)) {
-            sinks.add(sink);
-        }
+        Objects.requireNonNull(sink, "sink must not be null");
+        sinks.add(sink);
     }
 
     public void unregisterSink(Consumer<UiEvent> sink) {
-        if (nonNull(sink)) {
-            sinks.remove(sink);
-        }
+        Objects.requireNonNull(sink, "sink must not be null");
+        sinks.remove(sink);
     }
 
     private UiEvent sanitize(UiEvent event) {
@@ -79,9 +73,6 @@ public class UiEventDispatcher {
     }
 
     private String scrub(String raw) {
-        if (isNull(raw)) {
-            return "";
-        }
-        return secretFilter.sanitize(raw).value();
+        return secretFilter.sanitize(Objects.toString(raw, "")).value();
     }
 }

@@ -17,8 +17,6 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Resolves GitHub repository coordinates from the workspace Git {@code origin} remote URL
@@ -53,15 +51,14 @@ public class GitHubRemoteResolver {
     }
 
     public Optional<GitHubCoordinate> resolve(Path repoRoot, DevAgentConfig.DeliveryConfig.GithubConfig githubConfig) {
-        if (isNull(repoRoot)) {
-            return Optional.empty();
-        }
+        Objects.requireNonNull(repoRoot, "repoRoot must not be null");
+        Objects.requireNonNull(githubConfig, "githubConfig must not be null");
         ProcessResult result = subprocessExecutor.execute(
             List.of("git", "config", "--get", "remote.origin.url"),
             repoRoot,
             GIT_REMOTE_TIMEOUT
         );
-        if (!result.isSuccess() || isNull(result.stdOut()) || result.stdOut().isBlank()) {
+        if (!result.isSuccess() || result.stdOut().isBlank()) {
             return Optional.empty();
         }
         return parseRemoteUrl(result.stdOut().trim(), githubConfig);
@@ -88,10 +85,7 @@ public class GitHubRemoteResolver {
         }
 
         String host = parsed.host().toLowerCase(Locale.ROOT);
-        String configuredApi = DEFAULT_GITHUB_API;
-        if (nonNull(githubConfig)) {
-            configuredApi = trimTrailingSlash(githubConfig.apiBaseUrl());
-        }
+        String configuredApi = trimTrailingSlash(githubConfig.apiBaseUrl());
         boolean hasOverride = !DEFAULT_GITHUB_API.equalsIgnoreCase(configuredApi);
 
         String apiBaseUrl;
@@ -165,7 +159,7 @@ public class GitHubRemoteResolver {
     }
 
     private static String trimTrailingSlash(String url) {
-        if (isNull(url) || url.isBlank()) {
+        if (url.isBlank()) {
             return DEFAULT_GITHUB_API;
         }
         String trimmed = url.trim();

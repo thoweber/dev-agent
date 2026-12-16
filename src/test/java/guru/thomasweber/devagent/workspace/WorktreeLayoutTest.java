@@ -54,8 +54,10 @@ class WorktreeLayoutTest {
         assertThat(WorktreeLayout.detectWorktreeRoot(nested))
             .contains(tempDir.resolve(".git/dev-agent-worktrees/TASK-900").toAbsolutePath().normalize());
         assertThat(WorktreeLayout.detectWorktreeRoot(tempDir.resolve("regular/dir"))).isEmpty();
-        assertThat(WorktreeLayout.detectWorktreeRoot(null)).isEmpty();
-        WorktreeLayout.validateNoSymlinks(tempDir, null);
+        assertThatThrownBy(() -> WorktreeLayout.detectWorktreeRoot(null))
+            .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> WorktreeLayout.validateNoSymlinks(tempDir, null))
+            .isInstanceOf(NullPointerException.class);
 
         Path external = Files.createDirectories(tempDir.resolve("external"));
         Path repoWithSymGit = Files.createDirectories(tempDir.resolve("repo-sym"));

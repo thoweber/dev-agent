@@ -53,7 +53,7 @@ public class HierarchicalMemoryStore implements ChatMemory {
     }
 
     public void pinInvariants(String invariants) {
-        if (nonNull(invariants) && !invariants.isBlank()) {
+        if (!invariants.isBlank()) {
             synchronized (lock) {
                 this.pinnedInvariants.clear();
                 this.pinnedInvariants.add(new SystemMessage(invariants));

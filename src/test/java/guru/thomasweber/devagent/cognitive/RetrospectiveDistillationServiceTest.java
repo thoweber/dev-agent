@@ -239,8 +239,10 @@ class RetrospectiveDistillationServiceTest {
     void givenEdgeSlugs_whenNormalizeSlug_thenAppliesFallbackAndCap() {
         assertThat(RetrospectiveDistillationService.normalizeSlug("---", "TASK-9")).isEqualTo("lesson-task-9");
         assertThat(RetrospectiveDistillationService.normalizeSlug("a".repeat(100), "TASK-9")).hasSize(64);
-        assertThat(RetrospectiveDistillationService.normalizeSlug(null, "TASK-10")).isEqualTo("lesson-task-10");
+        assertThat(RetrospectiveDistillationService.normalizeSlug("", "TASK-10")).isEqualTo("lesson-task-10");
         assertThat(RetrospectiveDistillationService.normalizeSlug("   ", "TASK-10")).isEqualTo("lesson-task-10");
+        assertThatThrownBy(() -> RetrospectiveDistillationService.normalizeSlug(null, "TASK-10"))
+            .isInstanceOf(NullPointerException.class);
     }
 
     @Test
@@ -297,7 +299,7 @@ class RetrospectiveDistillationServiceTest {
                 .finalCommitSha("final-sha")
                 .internalReviewTurns(0)
                 .remoteRemediationTurns(1)
-                .config(null)
+                .config(configLoader.loadFromYaml("").learning())
                 .build()
         );
         assertThat(remoteTurnNullConfig.llmInvoked()).isTrue();
@@ -468,7 +470,7 @@ class RetrospectiveDistillationServiceTest {
 
         assertThat(outcome.modelName()).isEqualTo("architect-gate");
         assertThat(outcome.retrospective().ruleOutcome()).isEqualTo(RuleOutcome.NO_RULE);
-        assertThat(RetrospectiveDistillationService.sanitizeYamlScalar(null)).isEmpty();
+        assertThat(RetrospectiveDistillationService.sanitizeYamlScalar("")).isEmpty();
         assertThat(RetrospectiveDistillationService.sanitizeYamlScalar("a\\b\"c")).isEqualTo("a\\\\b\\\"c");
         assertThat(Files.readString(tempDir.resolve(".agents/lessons/TASK-ESC.md")))
             .contains("PATH\\\\TO\\\"BUG\\\"");

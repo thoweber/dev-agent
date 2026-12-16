@@ -26,10 +26,8 @@ class UiEventDispatcherTest {
         UiEventDispatcher dispatcher = new UiEventDispatcher();
         List<UiEvent> received = new ArrayList<>();
         Consumer<UiEvent> sink = received::add;
-        dispatcher.registerSink(null);
         dispatcher.registerSink(sink);
 
-        dispatcher.onUiEvent(null);
         dispatcher.onUiEvent(UiEvent.tokenDelta(
             "T-1", "CODER", "qwen", "token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234"
         ));
@@ -55,7 +53,6 @@ class UiEventDispatcherTest {
         assertThat(((DiagnosticEvent) received.get(5)).level()).isEqualTo(DiagnosticLevel.ERROR);
         assertThat(((DiagnosticEvent) received.get(5)).message()).doesNotContain("ghp_1234567890");
 
-        dispatcher.unregisterSink(null);
         dispatcher.unregisterSink(sink);
         dispatcher.onUiEvent(UiEvent.info("T-1", "CODER", "after unregister"));
         assertThat(received).hasSize(6);

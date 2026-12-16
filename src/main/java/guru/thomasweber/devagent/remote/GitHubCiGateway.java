@@ -11,8 +11,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
-import static java.util.Objects.isNull;
 
 /**
  * Boundary gateway mapping GitHub Actions REST check-run DTOs and job logs into
@@ -54,12 +54,13 @@ public class GitHubCiGateway {
         int page = 1;
         boolean hasMorePages = true;
         while (page <= MAX_PAGES && hasMorePages) {
-            GitHubDtos.CheckRunsResponse response = restClient.listCheckRuns(
-                authHeader, coord.owner(), coord.repo(), headSha, PAGE_SIZE, page
+            Optional<GitHubDtos.CheckRunsResponse> responseOpt = Optional.ofNullable(
+                restClient.listCheckRuns(authHeader, coord.owner(), coord.repo(), headSha, PAGE_SIZE, page)
             );
-            if (isNull(response) || response.checkRuns().isEmpty()) {
+            if (responseOpt.isEmpty() || responseOpt.get().checkRuns().isEmpty()) {
                 hasMorePages = false;
             } else {
+                GitHubDtos.CheckRunsResponse response = responseOpt.get();
                 for (GitHubDtos.CheckRunItem item : response.checkRuns()) {
                     runs.add(toDomain(item, ""));
                 }
@@ -79,7 +80,7 @@ public class GitHubCiGateway {
         Objects.requireNonNull(run, "run must not be null");
         String excerpt;
         try {
-            String raw = logDownloader.downloadJobLog(coord, run.id(), token);
+            String raw = Objects.requireNonNullElse(logDownloader.downloadJobLog(coord, run.id(), token), "");
             excerpt = logSanitizer.formatForPrompt(projectRoot, raw);
         } catch (RemoteException e) {
             excerpt = "Job log unavailable: " + redactMessage(Objects.requireNonNullElse(e.getMessage(), ""));

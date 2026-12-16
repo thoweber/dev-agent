@@ -14,6 +14,7 @@ import jakarta.inject.Inject;
 import lombok.Builder;
 
 import java.io.PrintWriter;
+import java.io.Writer;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Objects;
@@ -95,6 +96,12 @@ public class WorktreeTaskExecutor {
         PrintWriter out,
         PrintWriter err
     ) {
+        public ExecutionRequest {
+            baseCommit = Objects.requireNonNullElse(baseCommit, "");
+            instruction = Objects.requireNonNullElse(instruction, "");
+            targetDir = Objects.requireNonNullElse(targetDir, TargetDir.DEFAULT);
+            err = Objects.requireNonNullElseGet(err, () -> new PrintWriter(Writer.nullWriter()));
+        }
     }
 
     public WorktreeState executeInWorktree(ExecutionRequest request) {
@@ -119,9 +126,7 @@ public class WorktreeTaskExecutor {
             terminalState = WorktreeExecutionContext.runInWorktree(executionRoot, stageRunner::get);
         } catch (Exception e) {
             String redactedError = secretFilter.sanitize(Objects.toString(e.getMessage(), e.getClass().getSimpleName())).value();
-            if (nonNull(err)) {
-                err.println("[dev-agent] Worker execution failed for task " + initialState.taskId() + ": " + redactedError);
-            }
+            err.println("[dev-agent] Worker execution failed for task " + initialState.taskId() + ": " + redactedError);
             terminalState = initialState.toBuilder()
                 .status(TaskStatus.FAILED)
                 .phase(TaskStatus.FAILED.name())
@@ -162,11 +167,10 @@ public class WorktreeTaskExecutor {
                 .map(existing -> mergeExistingRun(existing, state, allocation, instruction, approvedPlanJson))
                 .orElseGet(() -> createNewRun(state, allocation, instruction, approvedPlanJson));
 
-            TaskRun saved = persistenceService.saveTask(run);
-            if (nonNull(saved)) {
-                stateSyncService.projectToMarkdown(saved);
-            }
-            return Optional.ofNullable(saved);
+            Optional.ofNullable(persistenceService.saveTask(run))
+                .ifPresent(stateSyncService::projectToMarkdown);
+            return Optional.ofNullable(persistenceService.findByProjectAndTask(state.projectId(), state.taskId())
+                .orElse(run));
         } catch (RuntimeException _) {
             // Non-blocking fallback when persistence runtime is unavailable
             return Optional.empty();
@@ -188,13 +192,15 @@ public class WorktreeTaskExecutor {
         socketService.writeHeartbeat(repoRoot, verifying);
 
         if (buildService.hasApplicableBuildSystem(executionRoot)) {
-            SanitizedLog log = buildService.compile(executionRoot, "", targetDir.value());
-            if (nonNull(log) && (log.exitCode() != 0 || log.hasErrors())) {
+            Optional<SanitizedLog> logOpt = Optional.ofNullable(
+                buildService.compile(executionRoot, "", targetDir.value())
+            );
+            if (logOpt.isPresent() && (logOpt.get().exitCode() != 0 || logOpt.get().hasErrors())) {
                 return verifying.toBuilder()
                     .status(TaskStatus.FAILED)
                     .phase(TaskStatus.FAILED.name())
                     .updatedAt(Instant.now())
-                    .lastMessage("Build verification failed with exit code " + log.exitCode())
+                    .lastMessage("Build verification failed with exit code " + logOpt.get().exitCode())
                     .build();
             }
         }
@@ -208,11 +214,14 @@ public class WorktreeTaskExecutor {
     }
 
     public Optional<String> resolveBaseCommit(String projectId, String taskId, Path executionRoot) {
-        if (nonNull(projectId) && nonNull(taskId)) {
+        Objects.requireNonNull(projectId, "projectId must not be null");
+        Objects.requireNonNull(taskId, "taskId must not be null");
+        Objects.requireNonNull(executionRoot, "executionRoot must not be null");
+        if (!projectId.isBlank() && !taskId.isBlank()) {
             try {
                 Optional<String> persisted = persistenceService.findByProjectAndTask(projectId, taskId)
                     .map(TaskRun::baseCommit)
-                    .filter(sha -> nonNull(sha) && !sha.isBlank());
+                    .filter(sha -> !sha.isBlank());
                 if (persisted.isPresent()) {
                     return persisted;
                 }
@@ -220,11 +229,12 @@ public class WorktreeTaskExecutor {
                 // Fall back to Git worktree inspection when persistence is unavailable
             }
         }
-        if (nonNull(executionRoot) && worktreeService.isGitRepository(executionRoot)) {
+        if (worktreeService.isGitRepository(executionRoot)) {
             try {
-                String head = worktreeService.resolveCurrentCommit(executionRoot);
-                if (nonNull(head) && !head.isBlank()) {
-                    return Optional.of(head);
+                Optional<String> head = Optional.ofNullable(worktreeService.resolveCurrentCommit(executionRoot))
+                    .filter(sha -> !sha.isBlank());
+                if (head.isPresent()) {
+                    return head;
                 }
             } catch (RuntimeException _) {
                 // Ignore if HEAD cannot be resolved
@@ -234,11 +244,12 @@ public class WorktreeTaskExecutor {
     }
 
     public Optional<String> resolveEffectiveBaseCommit(ExecutionRequest request, WorktreeState initialState, Path executionRoot) {
-        if (nonNull(request.baseCommit()) && !request.baseCommit().isBlank()) {
+        if (!request.baseCommit().isBlank()) {
             return Optional.of(request.baseCommit());
         }
-        if (nonNull(request.allocation()) && nonNull(request.allocation().baseCommit()) && !request.allocation().baseCommit().isBlank()) {
-            return Optional.of(request.allocation().baseCommit());
+        Optional<WorktreeAllocation> allocationOpt = Optional.ofNullable(request.allocation());
+        if (allocationOpt.isPresent() && !allocationOpt.get().baseCommit().isBlank()) {
+            return Optional.of(allocationOpt.get().baseCommit());
         }
         return resolveBaseCommit(initialState.projectId(), initialState.taskId(), executionRoot);
     }

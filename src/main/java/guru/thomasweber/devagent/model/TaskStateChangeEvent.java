@@ -4,6 +4,7 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import lombok.Builder;
 
 import java.time.Instant;
+import java.util.Objects;
 
 /**
  * Event published upon task lifecycle transitions to trigger state synchronization and Markdown projections.
@@ -17,4 +18,9 @@ public record TaskStateChangeEvent(
     String phaseName,
     String stepSummary,
     Instant timestamp
-) {}
+) {
+    public TaskStateChangeEvent {
+        phaseName = Objects.requireNonNullElse(phaseName, "");
+        stepSummary = Objects.requireNonNullElse(stepSummary, "");
+    }
+}

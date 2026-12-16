@@ -161,12 +161,9 @@ public class CodeRabbitGraphQlGateway {
         List<GitHubDtos.IssueCommentResponse> comments = fetchAllIssueComments(restClient, authHeader, coord, prNumber);
         for (int i = comments.size() - 1; i >= 0; i--) {
             GitHubDtos.IssueCommentResponse comment = comments.get(i);
-            String login = "";
-            if (nonNull(comment.user())) {
-                login = Objects.toString(comment.user().login(), "").toLowerCase(Locale.ROOT);
-            }
+            String login = comment.user().login().toLowerCase(Locale.ROOT);
             if (login.contains("coderabbit")) {
-                String body = Objects.toString(comment.body(), "").toLowerCase(Locale.ROOT);
+                String body = comment.body().toLowerCase(Locale.ROOT);
                 if (body.contains("currently processing new changes in this pr") || body.contains("review in progress")) {
                     return CodeRabbitPresenceState.IN_PROGRESS;
                 }
@@ -279,11 +276,11 @@ public class CodeRabbitGraphQlGateway {
             pageInfo = nestedConn.path(FIELD_PAGE_INFO);
         }
 
-        Integer line = null;
+        int line = 0;
         if (threadNode.path("line").isInt()) {
             line = threadNode.path("line").asInt();
         }
-        Integer originalLine = null;
+        int originalLine = 0;
         if (threadNode.path("originalLine").isInt()) {
             originalLine = threadNode.path("originalLine").asInt();
         }
@@ -308,7 +305,7 @@ public class CodeRabbitGraphQlGateway {
             String login = author.path("login").asText("unknown");
             String typeName = author.path("__typename").asText("");
             boolean bot = isBotLogin(login, typeName);
-            Instant createdAt = parseInstantSafely(c.path("createdAt").asText(null));
+            Instant createdAt = parseInstantSafely(c.path("createdAt").asText(""));
             target.add(ReviewComment.builder()
                 .id(c.path("id").asText(""))
                 .authorLogin(login)
@@ -328,7 +325,7 @@ public class CodeRabbitGraphQlGateway {
     }
 
     private static Instant parseInstantSafely(String raw) {
-        if (isNull(raw) || raw.isBlank()) {
+        if (raw.isBlank()) {
             return Instant.EPOCH;
         }
         try {

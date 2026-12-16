@@ -30,7 +30,8 @@ class LlmTelemetryRecorderTest {
             .isInstanceOf(NullPointerException.class);
 
         LlmTelemetryRecorder.startCapture();
-        LlmTelemetryRecorder.capture(null);
+        assertThatThrownBy(() -> LlmTelemetryRecorder.capture(null))
+            .isInstanceOf(NullPointerException.class);
         assertThat(LlmTelemetryRecorder.consumeCapture()).isEmpty();
     }
 

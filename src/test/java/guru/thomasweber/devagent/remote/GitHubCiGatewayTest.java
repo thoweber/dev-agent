@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.remote;
 
 import guru.thomasweber.devagent.model.CiCheckRun;
+import guru.thomasweber.devagent.model.GitHubCoordinate;
 import guru.thomasweber.devagent.testutil.CiCheckRunMother;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
 import org.junit.jupiter.api.DisplayName;
@@ -76,7 +77,8 @@ class GitHubCiGatewayTest {
 
         assertThat(okEnriched.logExcerpt()).contains("compile error").doesNotContain("ghp_1234567890");
         assertThat(errEnriched.logExcerpt()).contains("Job log unavailable").doesNotContain("ghp_1234567890");
-        assertThatThrownBy(() -> gateway.fetchFailingCheckRunWithLog(GitHubCoordinateMother.githubCom(), "tok", null, tempDir))
+        GitHubCoordinate missingRunCoord = GitHubCoordinateMother.githubCom();
+        assertThatThrownBy(() -> gateway.fetchFailingCheckRunWithLog(missingRunCoord, "tok", null, tempDir))
             .isInstanceOf(NullPointerException.class);
 
         when(logDownloader.downloadJobLog(any(), eq(30L), eq("tok"))).thenThrow(new RemoteException("  "));

@@ -21,6 +21,8 @@ public record ReviewThread(
     List<ReviewComment> comments
 ) {
     public ReviewThread {
+        line = Objects.requireNonNullElse(line, 0);
+        originalLine = Objects.requireNonNullElse(originalLine, 0);
         comments = List.copyOf(Objects.requireNonNullElse(comments, List.of()));
     }
 }

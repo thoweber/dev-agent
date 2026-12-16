@@ -67,7 +67,8 @@ public class VerifiedBranchPublisher {
     }
 
     public void rollbackSafely(Path worktreePath, String baseSha, String targetDir) {
-        if (Objects.isNull(worktreePath) || Objects.isNull(baseSha) || baseSha.isBlank()) {
+        Objects.requireNonNull(worktreePath, "worktreePath must not be null");
+        if (baseSha.isBlank()) {
             return;
         }
         gitWorktreeService.resetToBase(worktreePath, baseSha, targetDir);

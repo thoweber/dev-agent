@@ -242,7 +242,8 @@ class NioWorkspaceFileScannerTest {
     @DisplayName("Given empty or blank patterns collection - when findFiles - then returns empty list")
     void givenEmptyOrBlankPatterns_whenFindFiles_thenReturnsEmpty() {
         assertThat(scanner.findFiles(repoRoot, List.of(), Set.of())).isEmpty();
-        assertThat(scanner.findFiles(repoRoot, (Collection<String>) null, Set.of())).isEmpty();
+        assertThatThrownBy(() -> scanner.findFiles(repoRoot, (Collection<String>) null, Set.of()))
+            .isInstanceOf(NullPointerException.class);
     }
 
     @Test

@@ -36,7 +36,6 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.logging.Formatter;
 import java.util.logging.Handler;
 import java.util.regex.Pattern;
@@ -108,7 +107,7 @@ public class SessionLoggingService implements AutoCloseable {
     public synchronized SessionLoggingHandle configureSession(SessionLoggingRequest request) {
         close();
 
-        SessionLoggingRequest effective = Objects.requireNonNullElseGet(request, () -> SessionLoggingRequest.builder().build());
+        SessionLoggingRequest effective = Objects.requireNonNull(request, "request must not be null");
         SessionId sessionId = resolveSafeSessionId(effective.sessionId());
         LoggingConfig loggingConfig = effective.loggingConfig();
         LogVerbosity verbosity = LogVerbosity.resolveEffective(effective.cliVerbosityCount(), loggingConfig);
@@ -128,15 +127,14 @@ public class SessionLoggingService implements AutoCloseable {
             return activeHandle;
         }
 
-        boolean fileEnabled = isNull(loggingConfig) || loggingConfig.fileEnabled();
-        boolean consoleEnabled = nonNull(loggingConfig) && loggingConfig.consoleEnabled();
+        boolean fileEnabled = loggingConfig.fileEnabled();
+        boolean consoleEnabled = loggingConfig.consoleEnabled();
         Formatter formatter = new SecretRedactingFormatter(secretFilter);
         Path sessionLogFile = null;
 
         if (fileEnabled) {
             Path logDir = resolveAndValidateLogDir(effective.workspaceRoot(), loggingConfig);
-            int maxFiles = nonNull(loggingConfig) ? loggingConfig.maxFiles() : 50;
-            sessionLogFile = openSessionFileHandler(rootLogger, logDir, sessionId, maxFiles, formatter);
+            sessionLogFile = openSessionFileHandler(rootLogger, logDir, sessionId, loggingConfig.maxFiles(), formatter);
         }
 
         if (consoleEnabled) {
@@ -150,7 +148,7 @@ public class SessionLoggingService implements AutoCloseable {
             .consoleEnabled(consoleEnabled)
             .build();
 
-        if (isNull(effective.commandName()) || effective.commandName().isBlank()) {
+        if (effective.commandName().isBlank()) {
             appLogger.log(
                 Level.INFO,
                 String.format("Starting dev-agent session %s (command=%s, verbosity=%s)", sessionId.value(), "dev-agent", verbosity)
@@ -198,9 +196,6 @@ public class SessionLoggingService implements AutoCloseable {
     }
 
     private SessionId resolveSafeSessionId(SessionId provided) {
-        if (isNull(provided)) {
-            return SessionId.of("sess-" + UUID.randomUUID().toString().substring(0, 12));
-        }
         String raw = provided.value();
         if (raw.contains("..") || !SAFE_SESSION_ID.matcher(raw).matches()) {
             throw new SecurityException("Unsafe session identifier for log file naming: " + raw);
@@ -209,7 +204,7 @@ public class SessionLoggingService implements AutoCloseable {
     }
 
     private Path resolveAndValidateLogDir(Path workspaceRoot, LoggingConfig loggingConfig) {
-        if (isNull(loggingConfig) || loggingConfig.dir().isEmpty() || loggingConfig.dir().get().isBlank()) {
+        if (loggingConfig.dir().isEmpty() || loggingConfig.dir().get().isBlank()) {
             return assertParentAndTargetNoSymlinks(defaultLogDir);
         }
         String rawDir = loggingConfig.dir().get().strip();
@@ -228,10 +223,7 @@ public class SessionLoggingService implements AutoCloseable {
             return assertParentAndTargetNoSymlinks(candidate.normalize());
         }
 
-        Path effectiveRoot = Path.of(".").toAbsolutePath().normalize();
-        if (nonNull(workspaceRoot)) {
-            effectiveRoot = PathGuard.toRealOrNormalized(workspaceRoot);
-        }
+        Path effectiveRoot = PathGuard.toRealOrNormalized(workspaceRoot);
         Path resolved = effectiveRoot.resolve(candidate).normalize();
         if (!resolved.startsWith(effectiveRoot)) {
             throw new SecurityException("Configured log directory escapes workspace root: " + rawDir);
@@ -253,7 +245,7 @@ public class SessionLoggingService implements AutoCloseable {
 
     private void assertNoSymlinks(Path boundary, Path target) {
         Path current = target;
-        if (nonNull(boundary) && target.startsWith(boundary)) {
+        if (target.startsWith(boundary)) {
             current = boundary;
             for (Path segment : boundary.relativize(target)) {
                 current = current.resolve(segment);

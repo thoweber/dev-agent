@@ -11,8 +11,8 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
-import static java.util.Objects.isNull;
 
 /**
  * Boundary gateway mapping SonarCloud Web API payloads into immutable
@@ -74,12 +74,13 @@ public class SonarCloudGateway {
         int page = 1;
         boolean hasMorePages = true;
         while (hasMorePages && all.size() < MAX_SONARCLOUD_RESULTS && (page * PAGE_SIZE) <= MAX_SONARCLOUD_RESULTS) {
-            SonarCloudDtos.SonarIssuesSearchResponse resp = sonarClient.searchIssues(
-                authHeader, projectKey, prNumber, "false", PAGE_SIZE, page
+            Optional<SonarCloudDtos.SonarIssuesSearchResponse> respOpt = Optional.ofNullable(
+                sonarClient.searchIssues(authHeader, projectKey, prNumber, "false", PAGE_SIZE, page)
             );
-            if (isNull(resp) || resp.issues().isEmpty()) {
+            if (respOpt.isEmpty() || respOpt.get().issues().isEmpty()) {
                 hasMorePages = false;
             } else {
+                SonarCloudDtos.SonarIssuesSearchResponse resp = respOpt.get();
                 for (SonarCloudDtos.SonarIssueItem item : resp.issues()) {
                     all.add(toDomain(item));
                 }
@@ -102,10 +103,11 @@ public class SonarCloudGateway {
     }
 
     private static String extractGateStatus(SonarCloudDtos.SonarQualityGateResponse gate) {
-        if (isNull(gate) || isNull(gate.projectStatus()) || isNull(gate.projectStatus().status())) {
+        Optional<SonarCloudDtos.SonarQualityGateResponse> gateOpt = Optional.ofNullable(gate);
+        if (gateOpt.isEmpty()) {
             return "ERROR";
         }
-        String trimmed = gate.projectStatus().status().trim();
+        String trimmed = gateOpt.get().projectStatus().status().trim();
         if (trimmed.isEmpty()) {
             return "ERROR";
         }

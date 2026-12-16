@@ -40,7 +40,8 @@ class MavenBuildSystemTest {
     @Test
     @DisplayName("Given null project root - when isApplicable checked - then returns false")
     void givenNullProjectRoot_whenIsApplicableChecked_thenReturnsFalse() {
-        assertThat(buildSystem.isApplicable(null)).isFalse();
+        assertThatThrownBy(() -> buildSystem.isApplicable(null))
+            .isInstanceOf(NullPointerException.class);
     }
 
     @Test
@@ -75,7 +76,8 @@ class MavenBuildSystemTest {
     @Test
     @DisplayName("Given null project root - when resolveExecutable called - then returns mvn")
     void givenNullProjectRoot_whenResolveExecutableCalled_thenReturnsMvn() {
-        assertThat(buildSystem.resolveExecutable(null)).isEqualTo("mvn");
+        assertThatThrownBy(() -> buildSystem.resolveExecutable(null))
+            .isInstanceOf(NullPointerException.class);
     }
 
     @Test
@@ -424,7 +426,8 @@ class MavenBuildSystemTest {
     @Test
     @DisplayName("Given pom.xml with sonar.projectKey, without key, or symlinked - when resolveSonarProjectKey called - then handles cleanly")
     void givenPomXmlVariants_whenResolveSonarProjectKeyCalled_thenReturnsExpectedKey(@TempDir Path tempDir) throws Exception {
-        assertThat(buildSystem.resolveSonarProjectKey(null)).isEmpty();
+        assertThatThrownBy(() -> buildSystem.resolveSonarProjectKey(null))
+            .isInstanceOf(NullPointerException.class);
         assertThat(buildSystem.resolveSonarProjectKey(tempDir)).isEmpty();
 
         Path pom = tempDir.resolve("pom.xml");
@@ -561,21 +564,18 @@ class MavenBuildSystemTest {
         assertThat(cmd)
             .contains("-f", tempDir.resolve("target-ep/errorprone-pom.xml").toString(), "test-compile")
             .anyMatch(arg -> arg.startsWith("-Dproject.build.directory=") && arg.endsWith("target-ep"));
-        assertThat(buildSystem.buildCompileCommand(tempDir, null, "target-ep", null))
+        assertThat(buildSystem.buildCompileCommand(tempDir, "", "target-ep", spec.toBuilder().enabled(false).build()))
             .contains(tempDir.resolve("mvnw").toString(), "-B", "test-compile")
             .doesNotContain("-f");
-        assertThat(buildSystem.buildCompileCommand(null, "services/a", "target-ep", spec))
-            .contains("mvn", "-B", "test-compile")
-            .doesNotContain("-f");
-        assertThat(buildSystem.buildCompileCommand(null, null, "target-ep", spec))
-            .contains("mvn", "-B", "test-compile")
-            .doesNotContain("-f");
+        assertThatThrownBy(() -> buildSystem.buildCompileCommand(null, "services/a", "target-ep", spec))
+            .isInstanceOf(NullPointerException.class);
     }
 
     @Test
     @DisplayName("Given pom.xml variants and missing key - when resolveSonarProjectKey called - then handles safely")
     void givenPomVariants_whenResolveSonarProjectKey_thenHandlesSafely(@TempDir Path tempDir) throws Exception {
-        assertThat(buildSystem.resolveSonarProjectKey(null)).isEmpty();
+        assertThatThrownBy(() -> buildSystem.resolveSonarProjectKey(null))
+            .isInstanceOf(NullPointerException.class);
         assertThat(buildSystem.resolveSonarProjectKey(tempDir)).isEmpty();
 
         Files.writeString(tempDir.resolve("pom.xml"), "<project></project>");

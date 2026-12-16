@@ -16,7 +16,6 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 
-import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 /**
@@ -48,10 +47,11 @@ public final class PathGuard {
     }
 
     public static boolean isProtectedAutomationPath(String relativePath) {
-        if (isNull(relativePath) || relativePath.isBlank()) {
+        String safePath = Objects.toString(relativePath, "");
+        if (safePath.isBlank()) {
             return false;
         }
-        String normalized = relativePath.trim().replace('\\', '/').toLowerCase(Locale.ROOT);
+        String normalized = safePath.trim().replace('\\', '/').toLowerCase(Locale.ROOT);
         while (normalized.startsWith("./")) {
             normalized = normalized.substring(2);
         }
@@ -76,9 +76,7 @@ public final class PathGuard {
     }
 
     public static String readRegularFileBounded(Path file, int maxBytes) throws IOException {
-        if (isNull(file)) {
-            throw new IllegalArgumentException("file must not be null");
-        }
+        Objects.requireNonNull(file, "file must not be null");
         if (Files.isSymbolicLink(file)) {
             throw new SecurityException("Refusing to read through symbolic link: " + file);
         }

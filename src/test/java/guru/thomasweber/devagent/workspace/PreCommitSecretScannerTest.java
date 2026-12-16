@@ -76,9 +76,8 @@ class PreCommitSecretScannerTest {
             """;
 
         assertThat(scanner.scanDiff(diff)).isEmpty();
-        assertThat(scanner.scanDiff(null)).isEmpty();
+        assertThat(scanner.scanDiff("")).isEmpty();
         assertThat(scanner.scanDiff("   ")).isEmpty();
-        assertThat(PreCommitSecretScanner.shannonEntropy(null)).isZero();
         assertThat(PreCommitSecretScanner.shannonEntropy("")).isZero();
         assertThat(PreCommitSecretScanner.shannonEntropy("aaaa")).isZero();
     }

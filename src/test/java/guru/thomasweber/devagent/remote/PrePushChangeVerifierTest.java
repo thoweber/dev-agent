@@ -79,11 +79,11 @@ class PrePushChangeVerifierTest {
         PrePushChangeVerifier verifier = new PrePushChangeVerifier(
             buildService, gatekeeper, worktreeService, new SecretRedactionFilter()
         );
-        assertThat(verifier.verifyChanges(tempDir, "target-agent", "sha-1", null)).isFalse();
-        assertThat(verifier.verifyChanges(tempDir, "target-agent", "sha-1", null)).isFalse();
-        assertThat(verifier.verifyChanges(tempDir, "target-agent", "sha-1", null)).isTrue();
+        assertThat(verifier.verifyChanges(tempDir, "target-agent", "sha-1", "")).isFalse();
+        assertThat(verifier.verifyChanges(tempDir, "target-agent", "sha-1", "")).isFalse();
+        assertThat(verifier.verifyChanges(tempDir, "target-agent", "sha-1", "")).isTrue();
         assertThat(verifier.verifyChanges(tempDir, "target-agent", "sha-blank", "adrs")).isTrue();
-        assertThat(verifier.verifyChanges(tempDir, "target-agent", null, "adrs")).isTrue();
+        assertThat(verifier.verifyChanges(tempDir, "target-agent", "", "adrs")).isTrue();
 
         when(worktreeService.computeDiffAgainstBase(tempDir, "sha-protected"))
             .thenReturn("diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml\n--- a/.github/workflows/ci.yml\n+++ b/.github/workflows/ci.yml\n+evil")

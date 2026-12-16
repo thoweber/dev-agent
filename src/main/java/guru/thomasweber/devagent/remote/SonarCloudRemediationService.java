@@ -29,8 +29,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Queries SonarCloud Quality Gate status and open PR issues via {@link SonarCloudGateway},
@@ -154,6 +152,9 @@ public class SonarCloudRemediationService {
         DevAgentConfig.DeliveryConfig deliveryConfig,
         DevAgentConfig.BudgetConfig budgetConfig
     ) {
+        public SonarRemediationRequest {
+            taskId = Objects.requireNonNullElse(taskId, "");
+        }
     }
 
     @RegisterForReflection
@@ -289,7 +290,7 @@ public class SonarCloudRemediationService {
     }
 
     private SonarTurnOutcome handlePostPushVerification(SonarRemediationRequest request, String updatedSha, int fixesApplied) {
-        if (ciHealingService.isEmpty() || isNull(request.coordinate()) || !request.deliveryConfig().ci().enabled()) {
+        if (ciHealingService.isEmpty() || !request.deliveryConfig().ci().enabled()) {
             sleeper.accept(POLL_SLEEP);
             return new ContinueSonar(fixesApplied, updatedSha);
         }
@@ -381,7 +382,7 @@ public class SonarCloudRemediationService {
     private static String buildSonarCommitMessage(List<SonarIssue> issues) {
         Set<String> rules = new LinkedHashSet<>();
         for (SonarIssue item : issues) {
-            if (nonNull(item.rule()) && !item.rule().isBlank()) {
+            if (!item.rule().isBlank()) {
                 rules.add(item.rule().trim());
                 if (rules.size() >= 3) {
                     break;
@@ -399,14 +400,14 @@ public class SonarCloudRemediationService {
         if (!configuredKey.isBlank()) {
             return Optional.of(configuredKey);
         }
-        if (backendBuildService.isEmpty() || isNull(worktreePath)) {
+        if (backendBuildService.isEmpty()) {
             return Optional.empty();
         }
         return backendBuildService.get().resolveSonarProjectKey(worktreePath).filter(key -> !key.isBlank());
     }
 
     private static String resolveTaskId(SonarRemediationRequest request) {
-        if (nonNull(request.taskId()) && !request.taskId().isBlank()) {
+        if (!request.taskId().isBlank()) {
             return request.taskId();
         }
         return "sonar-" + request.pullRequest().number();

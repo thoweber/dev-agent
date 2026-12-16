@@ -36,11 +36,13 @@ class SubprocessExecutorTest {
         assertThat(result.timedOut()).isFalse();
         assertThat(result.truncated()).isFalse();
 
-        // Null working dir and null / empty extraEnv
-        ProcessResult resNullDir = executor.execute(List.of("echo", "null-dir"), null, Duration.ofSeconds(5), null);
-        assertThat(resNullDir.isSuccess()).isTrue();
+        // Enforce non-null workingDir and empty/null extraEnv handling
+        Duration timeout = Duration.ofSeconds(5);
+        List<String> echoCmd = List.of("echo", "null-dir");
+        assertThatThrownBy(() -> executor.execute(echoCmd, null, timeout, null))
+            .isInstanceOf(NullPointerException.class);
 
-        ProcessResult resEmptyEnv = executor.execute(List.of("echo", "empty-env"), null, Duration.ofSeconds(5), Map.of());
+        ProcessResult resEmptyEnv = executor.execute(List.of("echo", "empty-env"), tempDir, timeout, Map.of());
         assertThat(resEmptyEnv.isSuccess()).isTrue();
     }
 
@@ -99,9 +101,9 @@ class SubprocessExecutorTest {
         SubprocessExecutor executor = new SubprocessExecutor();
         ProcessResult result = executor.execute(
             List.of("/bin/non_existent_binary_dev_agent_xyz_999"),
-            null,
+            tempDir,
             Duration.ofSeconds(5),
-            null
+            Map.of()
         );
 
         assertThat(result.isSuccess()).isFalse();

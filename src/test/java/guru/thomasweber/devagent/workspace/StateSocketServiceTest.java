@@ -95,7 +95,8 @@ class StateSocketServiceTest {
     @DisplayName("Given WorktreeState with dead or null PID - when isProcessAlive called - then returns false")
     void givenDeadOrNullPid_whenIsProcessAlive_thenReturnsFalse() {
         StateSocketService service = JacksonTestFixture.stateSocketService();
-        assertThat(service.isProcessAlive(null)).isFalse();
+        assertThatThrownBy(() -> service.isProcessAlive(null))
+            .isInstanceOf(NullPointerException.class);
         assertThat(service.isProcessAlive(WorktreeStateMother.queued("TASK-Q"))).isFalse();
         assertThat(service.isProcessAlive(WorktreeStateMother.crashed("TASK-C"))).isFalse();
         assertThat(service.readAllStates(tempDir)).isEmpty();
@@ -108,7 +109,7 @@ class StateSocketServiceTest {
         StateSocketService service = JacksonTestFixture.stateSocketService(new SecretRedactionFilter(), resolver);
 
         assertThatThrownBy(() -> service.writeHeartbeat(tempDir, null))
-            .isInstanceOf(IllegalArgumentException.class);
+            .isInstanceOf(NullPointerException.class);
 
         WorktreeState blankMsg = WorktreeStateMother.builder("TASK-EDGE")
             .lastMessage("   ")

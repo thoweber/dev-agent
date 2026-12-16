@@ -19,7 +19,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
 
-import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 /**
@@ -66,9 +65,7 @@ public class StateSocketService {
     }
 
     public void writeHeartbeat(Path repoRoot, WorktreeState state) {
-        if (isNull(state)) {
-            throw new IllegalArgumentException("WorktreeState must not be null");
-        }
+        Objects.requireNonNull(state, "WorktreeState must not be null");
         TaskId safeTaskId = TaskId.of(state.taskId());
         WorktreeLayout layout = layoutFor(repoRoot);
         Path stateFile = layout.stateFile(safeTaskId);

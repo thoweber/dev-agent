@@ -68,8 +68,9 @@ public class CognitiveCodeStepRunner {
             }
             fireEvent(UiEvent.cost(taskIdValue, phase, coderModel, telemetry.promptTokens(), telemetry.completionTokens()));
         }
-        if (nonNull(output) && !output.isBlank()) {
-            fireEvent(UiEvent.tokenDelta(taskIdValue, phase, "coder", output));
+        String safeOutput = Objects.requireNonNullElse(output, "");
+        if (!safeOutput.isBlank()) {
+            fireEvent(UiEvent.tokenDelta(taskIdValue, phase, "coder", safeOutput));
         }
     }
 

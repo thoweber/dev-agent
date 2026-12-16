@@ -336,11 +336,11 @@ class MavenOutputParserTest {
     @Test
     @DisplayName("Given null or empty streams - when parsed - then returns safe empty SanitizedLog")
     void givenNullOrEmptyStreams_whenParsed_thenReturnsSafeEmptySanitizedLog() {
-        SanitizedLog logNull = parser.parse(null, null);
-        assertThat(logNull.hasErrors()).isFalse();
-        assertThat(logNull.cleanStdout()).isEmpty();
-        assertThat(logNull.cleanStderr()).isEmpty();
-        assertThat(logNull.errorLines()).isEmpty();
+        SanitizedLog logEmpty = parser.parse("", "");
+        assertThat(logEmpty.hasErrors()).isFalse();
+        assertThat(logEmpty.cleanStdout()).isEmpty();
+        assertThat(logEmpty.cleanStderr()).isEmpty();
+        assertThat(logEmpty.errorLines()).isEmpty();
 
         SanitizedLog logBlank = parser.parse("   ", "   ");
         assertThat(logBlank.hasErrors()).isFalse();

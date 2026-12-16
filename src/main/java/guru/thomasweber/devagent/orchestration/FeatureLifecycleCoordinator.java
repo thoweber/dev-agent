@@ -19,6 +19,7 @@ import guru.thomasweber.devagent.workspace.WorktreeTaskExecutor;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import org.jboss.logging.Logger;
 
 import java.nio.file.Path;
 import java.time.Instant;
@@ -38,6 +39,8 @@ import static java.util.Objects.nonNull;
 @ApplicationScoped
 @RegisterForReflection
 public class FeatureLifecycleCoordinator {
+
+    private static final Logger LOG = Logger.getLogger(FeatureLifecycleCoordinator.class);
 
     private final WorktreeTaskExecutor worktreeTaskExecutor;
     private final CognitiveContextLoader contextLoader;
@@ -182,27 +185,29 @@ public class FeatureLifecycleCoordinator {
             .build();
         worktreeTaskExecutor.writeHeartbeat(repoRoot, codingState);
         CognitiveContext context = contextLoader.load(repoRoot, executionRoot, request.instruction(), effectiveConfig);
-        CognitiveExecutionResult cognitiveResult = cognitivePipeline.get().execute(
-            CognitiveTddPipeline.PipelineRequest.builder()
-                .repoRoot(repoRoot)
-                .worktreePath(executionRoot)
-                .taskId(TaskId.of(codingState.taskId()))
-                .instruction(request.instruction())
-                .context(context)
-                .baseCommit(baseCommit)
-                .targetDir(targetDir.value())
-                .autoApprove(request.autoApprove())
-                .offline(request.offline())
-                .planApprovalHandler(request.planApprovalHandler())
-                .config(effectiveConfig)
-                .build()
+        Optional<CognitiveExecutionResult> resultOpt = Optional.ofNullable(
+            cognitivePipeline.get().execute(
+                CognitiveTddPipeline.PipelineRequest.builder()
+                    .repoRoot(repoRoot)
+                    .worktreePath(executionRoot)
+                    .taskId(TaskId.of(codingState.taskId()))
+                    .instruction(request.instruction())
+                    .context(context)
+                    .baseCommit(baseCommit)
+                    .targetDir(targetDir.value())
+                    .autoApprove(request.autoApprove())
+                    .offline(request.offline())
+                    .planApprovalHandler(request.planApprovalHandler())
+                    .config(effectiveConfig)
+                    .build()
+            )
         );
-        if (nonNull(cognitiveResult) && nonNull(cognitiveResult.approvedPlanJson())) {
-            worktreeTaskExecutor.persistTaskRun(
+        resultOpt
+            .filter(cognitiveResult -> !cognitiveResult.approvedPlanJson().isBlank())
+            .ifPresent(cognitiveResult -> worktreeTaskExecutor.persistTaskRun(
                 codingState, request.allocation(), request.instruction(), cognitiveResult.approvedPlanJson()
-            );
-        }
-        return Optional.ofNullable(cognitiveResult);
+            ));
+        return resultOpt;
     }
 
     private Optional<RemoteDeliveryOutcome> executeRemoteDeliveryIfOnline(
@@ -239,7 +244,7 @@ public class FeatureLifecycleCoordinator {
         if (deliveryOutcome.skipped()) {
             return buildOutcome;
         }
-        if (nonNull(request.out()) && nonNull(deliveryOutcome.summaryMessage())) {
+        if (nonNull(request.out()) && !deliveryOutcome.summaryMessage().isBlank()) {
             request.out().println("[dev-agent] " + deliveryOutcome.summaryMessage());
         }
         if (deliveryOutcome.executed() && !deliveryOutcome.deliverySucceeded()) {
@@ -250,11 +255,15 @@ public class FeatureLifecycleCoordinator {
                 .lastMessage(deliveryOutcome.summaryMessage())
                 .build();
         }
+        String lastMessage = buildOutcome.lastMessage();
+        if (nonNull(request.out()) && !deliveryOutcome.summaryMessage().isBlank()) {
+            lastMessage = deliveryOutcome.summaryMessage();
+        }
         return buildOutcome.toBuilder()
             .status(TaskStatus.COMPLETED)
             .phase(TaskStatus.COMPLETED.name())
             .updatedAt(Instant.now())
-            .lastMessage(Objects.requireNonNullElse(deliveryOutcome.summaryMessage(), buildOutcome.lastMessage()))
+            .lastMessage(lastMessage)
             .build();
     }
 
@@ -271,7 +280,7 @@ public class FeatureLifecycleCoordinator {
             terminalOutcome, request.allocation(), request.instruction(), cognitiveResult.approvedPlanJson()
         );
         Long taskRunId = savedRunOpt.map(TaskRun::id).orElse(null);
-        if (Objects.isNull(deliveryOutcome) || deliveryOutcome.skipped()) {
+        if (deliveryOutcome.skipped()) {
             worktreeTaskExecutor.commitPendingLocalChangesSafely(executionRoot, terminalOutcome.taskId());
         }
         String firstCandidateSha = cognitiveResult.firstCandidateSha();
@@ -299,37 +308,35 @@ public class FeatureLifecycleCoordinator {
                     .config(config.learning())
                     .build()
             );
-        } catch (RuntimeException _) {
+        } catch (RuntimeException e) {
+            LOG.warnf("Retrospective learning skipped for task %s (%s)", terminalOutcome.taskId(), e.getClass().getSimpleName());
             // Non-blocking fallback so retrospective I/O errors never mask task completion
         }
     }
 
     private static String resolveInitialPrSha(String firstCandidateSha, RemoteDeliveryOutcome deliveryOutcome) {
-        if (nonNull(deliveryOutcome) && nonNull(deliveryOutcome.initialPrSha())) {
+        if (!deliveryOutcome.initialPrSha().isBlank()) {
             return deliveryOutcome.initialPrSha();
         }
         return firstCandidateSha;
     }
 
     private String resolveFinalCommitSha(Path executionRoot, String initialPrSha, RemoteDeliveryOutcome deliveryOutcome) {
-        if (nonNull(deliveryOutcome) && nonNull(deliveryOutcome.finalCommitSha())) {
+        if (!deliveryOutcome.finalCommitSha().isBlank()) {
             return deliveryOutcome.finalCommitSha();
         }
         return worktreeTaskExecutor.resolveCommitSafely(executionRoot, initialPrSha);
     }
 
     private static Optional<Integer> extractPrNumber(RemoteDeliveryOutcome deliveryOutcome) {
-        if (nonNull(deliveryOutcome) && nonNull(deliveryOutcome.pullRequest())) {
+        if (deliveryOutcome.pullRequest().number() > 0) {
             return Optional.of((int) deliveryOutcome.pullRequest().number());
         }
         return Optional.empty();
     }
 
     private static int extractRemoteTurns(RemoteDeliveryOutcome deliveryOutcome) {
-        if (nonNull(deliveryOutcome)) {
-            return deliveryOutcome.remoteRemediationTurns();
-        }
-        return 0;
+        return deliveryOutcome.remoteRemediationTurns();
     }
 
     private static List<String> collectTriggers(
@@ -337,9 +344,7 @@ public class FeatureLifecycleCoordinator {
         RemoteDeliveryOutcome deliveryOutcome
     ) {
         Set<String> triggers = new LinkedHashSet<>(cognitiveResult.triggerSources());
-        if (nonNull(deliveryOutcome)) {
-            triggers.addAll(deliveryOutcome.triggerSources());
-        }
+        triggers.addAll(deliveryOutcome.triggerSources());
         return List.copyOf(triggers);
     }
 
@@ -348,7 +353,7 @@ public class FeatureLifecycleCoordinator {
         RemoteDeliveryOutcome deliveryOutcome
     ) {
         List<String> notes = new ArrayList<>(cognitiveResult.remediationNotes());
-        if (nonNull(deliveryOutcome) && !deliveryOutcome.skipped() && nonNull(deliveryOutcome.summaryMessage())) {
+        if (!deliveryOutcome.skipped() && !deliveryOutcome.summaryMessage().isBlank()) {
             notes.add(deliveryOutcome.summaryMessage());
         }
         return List.copyOf(notes);

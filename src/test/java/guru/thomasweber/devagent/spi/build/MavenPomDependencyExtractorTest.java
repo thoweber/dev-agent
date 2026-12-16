@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class MavenPomDependencyExtractorTest {
 
@@ -143,7 +144,8 @@ class MavenPomDependencyExtractorTest {
 
         assertThat(MavenPomDependencyExtractor.extractChangedDependencies(multiModuleDiff, noPropsDir))
             .containsExactly(new DependencyCoordinate("Maven", "org.a:d", "2.0.0"));
-        assertThat(MavenPomDependencyExtractor.extractChangedDependencies(multiModuleDiff, null)).singleElement();
+        assertThatThrownBy(() -> MavenPomDependencyExtractor.extractChangedDependencies(multiModuleDiff, null))
+            .isInstanceOf(NullPointerException.class);
         assertThat(MavenPomDependencyExtractor.extractChangedDependencies(multiModuleDiff, tempDir.resolve("missing-dir"))).singleElement();
         assertThat(MavenPomDependencyExtractor.extractChangedDependencies("   ", tempDir)).isEmpty();
         assertThat(MavenPomDependencyExtractor.extractChangedDependencies("diff --git a/README.md b/README.md\n+++ b/README.md\n+hi\n", tempDir)).isEmpty();

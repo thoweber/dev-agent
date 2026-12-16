@@ -50,9 +50,7 @@ public record WorkerProcess(long pid, @Nullable Instant startedAt) {
     }
 
     public static Optional<WorkerProcess> fromState(WorktreeState state) {
-        if (isNull(state)) {
-            return Optional.empty();
-        }
+        Objects.requireNonNull(state, "state must not be null");
         return from(state.pid(), state.pidStartedAt());
     }
 
@@ -61,7 +59,8 @@ public record WorkerProcess(long pid, @Nullable Instant startedAt) {
     }
 
     public boolean matches(ProcessHandle handle) {
-        if (isNull(handle) || !handle.isAlive() || handle.pid() != pid) {
+        Objects.requireNonNull(handle, "handle must not be null");
+        if (!handle.isAlive() || handle.pid() != pid) {
             return false;
         }
         if (isNull(startedAt)) {

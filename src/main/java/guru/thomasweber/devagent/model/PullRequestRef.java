@@ -3,6 +3,8 @@ package guru.thomasweber.devagent.model;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import lombok.Builder;
 
+import java.util.Objects;
+
 /**
  * Reference to a remote GitHub Pull Request and its GraphQL node identifier.
  */
@@ -16,4 +18,10 @@ public record PullRequestRef(
     String baseBranch,
     boolean draft
 ) {
+    public PullRequestRef {
+        nodeId = Objects.requireNonNullElse(nodeId, "");
+        url = Objects.requireNonNullElse(url, "");
+        headBranch = Objects.requireNonNullElse(headBranch, "");
+        baseBranch = Objects.requireNonNullElse(baseBranch, "");
+    }
 }

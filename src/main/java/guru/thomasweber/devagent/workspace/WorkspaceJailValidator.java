@@ -8,7 +8,6 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Objects;
 
-import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 /**
@@ -49,7 +48,7 @@ public class WorkspaceJailValidator {
      * @throws SecurityException if the resolved path traverses outside activeWorkingRoot boundary
      */
     public Path validateAndResolve(String untrustedPath) {
-        if (isNull(untrustedPath) || untrustedPath.isBlank()) {
+        if (Objects.toString(untrustedPath, "").isBlank()) {
             throw new SecurityException("Jailbreak attempt: path cannot be null or blank");
         }
 
@@ -96,7 +95,7 @@ public class WorkspaceJailValidator {
      * @return validated RepoPath
      */
     public RepoPath validateForWrite(String untrustedPath) {
-        if (isNull(untrustedPath) || untrustedPath.isBlank()) {
+        if (Objects.toString(untrustedPath, "").isBlank()) {
             throw new SecurityException("Jailbreak attempt: path cannot be null or blank");
         }
         Path rawPath = activeWorkingRoot.toAbsolutePath().normalize().resolve(untrustedPath);

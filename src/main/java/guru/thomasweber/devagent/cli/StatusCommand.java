@@ -92,10 +92,7 @@ public class StatusCommand extends BaseAgentCommand {
 
         for (WorktreeState state : tasks) {
             String liveness = resolveLivenessLabel(state);
-            String formattedCost = "0";
-            if (nonNull(state.cost())) {
-                formattedCost = state.cost().toPlainString();
-            }
+            String formattedCost = state.cost().toPlainString();
             out.printf(
                 "[dev-agent] %s | %s (%s) | phase=%s | tokens=%d | cost=$%s | branch=%s%n",
                 state.taskId(),
@@ -112,9 +109,7 @@ public class StatusCommand extends BaseAgentCommand {
     private List<WorktreeState> collectTasks(Path repoRoot) {
         Map<String, WorktreeState> byId = new LinkedHashMap<>();
         for (WorktreeState socketState : socketService.readAllStates(repoRoot)) {
-            if (nonNull(socketState.taskId())) {
-                byId.put(socketState.taskId(), socketState);
-            }
+            byId.put(socketState.taskId(), socketState);
         }
         if (all) {
             readHistoricalMarkdownStates(repoRoot).forEach(hist -> byId.putIfAbsent(hist.taskId(), hist));
@@ -215,7 +210,7 @@ public class StatusCommand extends BaseAgentCommand {
         if (state.status() == TaskStatus.QUEUED) {
             return "QUEUED";
         }
-        if (nonNull(state.status()) && state.status().isTerminal()) {
+        if (state.status().isTerminal()) {
             return state.status().name();
         }
         if (socketService.isProcessAlive(state)) {

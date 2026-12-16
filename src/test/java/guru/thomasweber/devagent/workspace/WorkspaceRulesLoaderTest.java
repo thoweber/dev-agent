@@ -28,7 +28,7 @@ class WorkspaceRulesLoaderTest {
         WorkspaceRulesLoader loader = new WorkspaceRulesLoader();
 
         assertThat(loader.loadRulesContext(tempDir)).contains("Always use AssertJ.");
-        assertThat(loader.loadRulesContext(null)).isEmpty();
+        assertThatThrownBy(() -> loader.loadRulesContext(null)).isInstanceOf(NullPointerException.class);
         assertThat(loader.loadRulesContext(tempDir.resolve("missing"))).isEmpty();
         assertThat(loader.loadRulesContext(rulesDir.resolve("01-rules.md"))).isEmpty();
     }

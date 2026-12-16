@@ -44,12 +44,16 @@ class GatekeeperChatModelSupplierTest {
             .messages(UserMessage.from("Check diff"))
             .build();
 
-        ChatModel testFallback = new GatekeeperChatModelSupplier(null, LaunchMode.TEST).get();
+        @SuppressWarnings("unchecked")
+        Instance<ChatModel> unresolvable = mock(Instance.class);
+        when(unresolvable.isResolvable()).thenReturn(false);
+
+        ChatModel testFallback = new GatekeeperChatModelSupplier(unresolvable, LaunchMode.TEST).get();
         ChatResponse response = testFallback.doChat(request);
         assertThat(response).isNotNull();
         assertThat(response.aiMessage().text()).contains("\"approved\":true");
 
-        ChatModel devFallback = new GatekeeperChatModelSupplier(null, LaunchMode.DEVELOPMENT).get();
+        ChatModel devFallback = new GatekeeperChatModelSupplier(unresolvable, LaunchMode.DEVELOPMENT).get();
         assertThat(devFallback.doChat(request).aiMessage().text()).contains("\"approved\":false");
     }
 

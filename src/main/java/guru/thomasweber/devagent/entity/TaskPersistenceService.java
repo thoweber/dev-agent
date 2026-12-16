@@ -99,7 +99,7 @@ public class TaskPersistenceService {
 
         persistEntity(entity);
 
-        if (nonNull(sanitizedSummary) && !sanitizedSummary.isBlank()) {
+        if (!sanitizedSummary.isBlank()) {
             StepAuditEntity step = new StepAuditEntity();
             step.taskRun = entity;
             step.toolName = event.phaseName();

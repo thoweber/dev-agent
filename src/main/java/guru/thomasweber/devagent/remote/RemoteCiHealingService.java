@@ -32,8 +32,6 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Polls GitHub Actions check-runs via {@link GitHubCiGateway} and runs bounded autonomous CI
@@ -312,12 +310,12 @@ public class RemoteCiHealingService {
     }
 
     private static List<CiCheckRun> filterCheckRuns(List<CiCheckRun> checkRuns, Predicate<String> jobNameFilter) {
-        if (isNull(checkRuns) || checkRuns.isEmpty()) {
+        if (checkRuns.isEmpty()) {
             return List.of();
         }
         List<CiCheckRun> matched = new ArrayList<>();
         for (CiCheckRun item : checkRuns) {
-            if (nonNull(item.name()) && jobNameFilter.test(item.name())) {
+            if (!item.name().isBlank() && jobNameFilter.test(item.name())) {
                 matched.add(item);
             }
         }
@@ -325,7 +323,7 @@ public class RemoteCiHealingService {
     }
 
     private static boolean isFailingRun(CiCheckRun item) {
-        if (isNull(item.conclusion()) || item.conclusion().isBlank()) {
+        if (item.conclusion().isBlank()) {
             return true;
         }
         String lower = item.conclusion().toLowerCase(Locale.ROOT);

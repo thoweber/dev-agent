@@ -13,6 +13,7 @@ import java.io.Console;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.nio.file.Path;
+import java.util.Objects;
 import java.util.Optional;
 
 import static java.util.Objects.nonNull;
@@ -69,9 +70,9 @@ public abstract class BaseAgentCommand implements Runnable {
     public Path getWorkspaceRoot() {
         String parentDir = "";
         if (nonNull(parentCommand)) {
-            parentDir = parentCommand.getDir();
+            parentDir = Objects.requireNonNullElse(parentCommand.getDir(), "");
         }
-        return WorkspaceContextResolver.resolveEffectiveRoot(dir, parentDir);
+        return WorkspaceContextResolver.resolveEffectiveRoot(Objects.requireNonNullElse(dir, "."), parentDir);
     }
 
     public String getDir() {

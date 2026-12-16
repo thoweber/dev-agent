@@ -56,13 +56,9 @@ public record WorktreeLayout(Path repoRoot) {
     }
 
     public static void validateNoSymlinks(Path boundaryRoot, Path target) {
-        if (isNull(target)) {
-            return;
-        }
-        Path normalizedBoundary = null;
-        if (nonNull(boundaryRoot)) {
-            normalizedBoundary = boundaryRoot.toAbsolutePath().normalize();
-        }
+        Objects.requireNonNull(boundaryRoot, "boundaryRoot must not be null");
+        Objects.requireNonNull(target, "target must not be null");
+        Path normalizedBoundary = boundaryRoot.toAbsolutePath().normalize();
         Path current = target.toAbsolutePath().normalize();
         while (nonNull(current) && !current.equals(normalizedBoundary)) {
             validateSingleNoSymlink(current);
@@ -71,33 +67,22 @@ public record WorktreeLayout(Path repoRoot) {
     }
 
     public static Optional<Path> detectWorktreeRoot(Path workingDir) {
-        if (isNull(workingDir)) {
-            return Optional.empty();
-        }
+        Objects.requireNonNull(workingDir, "workingDir must not be null");
         Path normalized = workingDir.toAbsolutePath().normalize();
         for (int i = 0; i < normalized.getNameCount() - 2; i++) {
             if (GIT_DIR_NAME.equals(normalized.getName(i).toString())
                 && WORKTREES_DIR_NAME.equals(normalized.getName(i + 1).toString())) {
-                Path root = normalized.getRoot();
-                Path worktreeRoot = resolvePrefix(root, normalized.subpath(0, i + 3));
-                Path boundaryRoot = null;
+                Path root = Objects.requireNonNull(normalized.getRoot(), "normalized root must not be null");
+                Path worktreeRoot = root.resolve(normalized.subpath(0, i + 3));
+                Path boundaryRoot = root;
                 if (i > 0) {
-                    boundaryRoot = resolvePrefix(root, normalized.subpath(0, i));
-                } else {
-                    boundaryRoot = root;
+                    boundaryRoot = root.resolve(normalized.subpath(0, i));
                 }
                 validateNoSymlinks(boundaryRoot, worktreeRoot);
                 return Optional.of(worktreeRoot);
             }
         }
         return Optional.empty();
-    }
-
-    private static Path resolvePrefix(Path root, Path subpath) {
-        if (nonNull(root)) {
-            return root.resolve(subpath);
-        }
-        return subpath;
     }
 
     private static void validateSingleNoSymlink(Path path) {

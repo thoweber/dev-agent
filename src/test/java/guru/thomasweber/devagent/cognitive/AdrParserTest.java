@@ -180,8 +180,8 @@ class AdrParserTest {
     @Test
     @DisplayName("Given null filePath or null content - when parseSegments - then handles gracefully")
     void givenNullFilePathOrContent_whenParseSegments_thenHandlesGracefully() {
-        List<TextSegment> segments1 = parser.parseSegments(null, null);
-        List<TextSegment> segments2 = parser.parseSegments(null, "## Heading\n\nContent");
+        List<TextSegment> segments1 = parser.parseSegments("");
+        List<TextSegment> segments2 = parser.parseSegments("## Heading\n\nContent");
 
         assertThat(segments1).isEmpty();
         assertThat(segments2).hasSize(1);

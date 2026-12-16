@@ -27,8 +27,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Automated CodeRabbit Pull Request review triage state machine:
@@ -226,13 +224,11 @@ public class CodeRabbitTriageService {
         String queryText = Objects.toString(thread.path(), "") + " " + threadContext;
         List<ArchitecturalRecord> adrs = adrRetriever.retrieveTopAdrs(request.repoRoot(), queryText, 4);
         String formattedAdrs = adrRetriever.formatAdrs(adrs);
-        ReviewTriageDecision decision = triageAiService.classify(threadContext, formattedAdrs);
-
-        ReviewTriageAction action = ReviewTriageAction.DEFER_TO_HUMAN;
-        if (nonNull(decision) && nonNull(decision.action())) {
-            action = decision.action();
-        }
-        executeTriageAction(request, thread, threadContext, formattedAdrs, decision, action, runState);
+        ReviewTriageDecision decision = Objects.requireNonNullElseGet(
+            triageAiService.classify(threadContext, formattedAdrs),
+            () -> ReviewTriageDecision.builder().build()
+        );
+        executeTriageAction(request, thread, threadContext, formattedAdrs, decision, decision.action(), runState);
     }
 
     private void executeTriageAction(
@@ -327,7 +323,7 @@ public class CodeRabbitTriageService {
         if (comment.botAuthor()) {
             return true;
         }
-        return nonNull(comment.body()) && comment.body().contains(AUTOMATED_REPLY_MARKER);
+        return comment.body().contains(AUTOMATED_REPLY_MARKER);
     }
 
     private static boolean exceedsBotPingPongLimit(ReviewThread thread, int maxBotTurns) {
@@ -339,7 +335,7 @@ public class CodeRabbitTriageService {
     private String formatThreadForAi(ReviewThread thread) {
         StringBuilder sb = new StringBuilder();
         sb.append("File: ").append(Objects.toString(thread.path(), ""))
-            .append(" Line: ").append(Objects.toString(thread.line(), Objects.toString(thread.originalLine(), "?")))
+            .append(" Line: ").append(formatThreadLine(thread))
             .append('\n');
         for (ReviewComment c : thread.comments()) {
             sb.append("[").append(c.authorLogin()).append("]: ").append(c.body()).append('\n');
@@ -347,8 +343,18 @@ public class CodeRabbitTriageService {
         return secretFilter.sanitize(sb.toString()).value();
     }
 
+    private static String formatThreadLine(ReviewThread thread) {
+        if (thread.line() > 0) {
+            return String.valueOf(thread.line());
+        }
+        if (thread.originalLine() > 0) {
+            return String.valueOf(thread.originalLine());
+        }
+        return "?";
+    }
+
     private static String appendAutomatedMarker(String reply) {
-        if (isNull(reply) || reply.contains(AUTOMATED_REPLY_MARKER)) {
+        if (reply.contains(AUTOMATED_REPLY_MARKER)) {
             return reply;
         }
         return reply + "\n\n" + AUTOMATED_REPLY_MARKER;
@@ -368,7 +374,7 @@ public class CodeRabbitTriageService {
     }
 
     private static String buildReply(ReviewTriageDecision decision, String fallback) {
-        if (nonNull(decision) && nonNull(decision.replyBody()) && !decision.replyBody().isBlank()) {
+        if (!decision.replyBody().isBlank()) {
             return decision.replyBody().trim();
         }
         return fallback;
@@ -376,7 +382,7 @@ public class CodeRabbitTriageService {
 
     private static String buildAdrRebuttal(ReviewTriageDecision decision) {
         String base = buildReply(decision, "Pattern is governed by project Architecture Decision Record.");
-        if (nonNull(decision) && nonNull(decision.citedAdrId()) && !decision.citedAdrId().isBlank()) {
+        if (!decision.citedAdrId().isBlank()) {
             String adrId = decision.citedAdrId().trim();
             if (!base.contains(adrId)) {
                 return "[" + adrId + "] " + base;

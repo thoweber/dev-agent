@@ -4,9 +4,9 @@ import guru.thomasweber.devagent.workspace.DigestUtils;
 import jakarta.enterprise.context.ApplicationScoped;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
-import static java.util.Objects.isNull;
 
 /**
  * Normalizes compiler and linter error traces by masking volatile environment variables,
@@ -52,7 +52,8 @@ public class ErrorSignatureExtractor {
         );
 
         public String normalize(String rawTrace) {
-            if (isNull(rawTrace) || rawTrace.isBlank()) {
+            Objects.requireNonNull(rawTrace, "rawTrace must not be null");
+            if (rawTrace.isBlank()) {
                 return "";
             }
 

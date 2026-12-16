@@ -30,6 +30,11 @@ public record RemoteDeliveryOutcome(
     String summaryMessage
 ) {
     public RemoteDeliveryOutcome {
+        skipReason = Objects.requireNonNullElse(skipReason, "");
+        pullRequest = Objects.requireNonNullElseGet(pullRequest, () -> PullRequestRef.builder().build());
+        initialPrSha = Objects.requireNonNullElse(initialPrSha, "");
+        finalCommitSha = Objects.requireNonNullElse(finalCommitSha, "");
         triggerSources = List.copyOf(Objects.requireNonNullElse(triggerSources, List.of()));
+        summaryMessage = Objects.requireNonNullElse(summaryMessage, "");
     }
 }

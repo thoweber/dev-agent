@@ -406,7 +406,7 @@ class SonarCloudRemediationServiceTest {
             """);
         assertThat(noBuildService.remediateIfNeeded(createRequest(noKeyConfig, PullRequestRefMother.draft(6L))).skipped()).isTrue();
         assertThat(noBuildService.remediateIfNeeded(
-            createRequest(sonarConfigWithRetries(1), PullRequestRefMother.draft(6L)).toBuilder().worktreePath(null).build()
+            createRequest(sonarConfigWithRetries(1), PullRequestRefMother.draft(6L))
         ).passed()).isFalse();
 
         // Successful push when CI is disabled (uses sleeper path) + null rule in issues

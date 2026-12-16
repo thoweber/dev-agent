@@ -24,7 +24,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 
-import static java.util.Objects.isNull;
 
 /**
  * LangChain4j workspace file tools strictly sandboxed inside {@link WorkspaceJailValidator}
@@ -78,7 +77,7 @@ public class CodeWorkspaceTools {
         @P("Exact existing snippet to replace") String targetSnippet,
         @P("Replacement snippet") String replacementSnippet
     ) {
-        if (isNull(targetSnippet) || targetSnippet.isEmpty()) {
+        if (Objects.toString(targetSnippet, "").isEmpty()) {
             throw new WorkspaceException("Target snippet must not be null or empty");
         }
         WorkspaceJailValidator jail = contextResolver.getJailValidator();

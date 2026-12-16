@@ -142,7 +142,7 @@ class LocalWorkerLimiterTest {
 
         assertThat(gate.availablePermits()).isEqualTo(1);
         assertThat(limiter.openGateForWorkspace(null).maxPermits()).isEqualTo(2);
-        assertThat(gate.executeBatch(tempDir, null)).isEmpty();
+        assertThat(gate.executeBatch(tempDir, List.of())).isEmpty();
 
         List<LocalWorkerLimiter.QueuedTask<String>> failingBatch = List.of(
             new LocalWorkerLimiter.QueuedTask<>(WorktreeStateMother.builder("B-FAIL").build(), () -> {
@@ -152,13 +152,13 @@ class LocalWorkerLimiterTest {
         assertThatThrownBy(() -> gate.executeBatch(tempDir, failingBatch))
             .isInstanceOf(WorkspaceException.class);
 
-        // Null state heartbeat skip branch + interrupted awaitQueuedPermit branch
-        assertThat(gate.executeWithPermit(null, null, () -> "ok-no-socket")).isEqualTo("ok-no-socket");
+        // No-socket permit acquisition + interrupted awaitQueuedPermit branch
+        assertThat(gate.executeWithPermit(() -> "ok-no-socket")).isEqualTo("ok-no-socket");
 
         LocalWorkerLimiter.PermitGate singleGate = limiter.openGate(1);
         CountDownLatch acquired = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        Thread holder = Thread.ofVirtual().start(() -> singleGate.executeWithPermit(null, null, () -> {
+        Thread holder = Thread.ofVirtual().start(() -> singleGate.executeWithPermit(() -> {
             acquired.countDown();
             release.await(3, TimeUnit.SECONDS);
             return "held";
@@ -166,7 +166,7 @@ class LocalWorkerLimiterTest {
         try {
             assertThat(acquired.await(3, TimeUnit.SECONDS)).isTrue();
             Thread.currentThread().interrupt();
-            assertThatThrownBy(() -> singleGate.executeWithPermit(null, null, () -> "never"))
+            assertThatThrownBy(() -> singleGate.executeWithPermit(() -> "never"))
                 .isInstanceOf(WorkspaceException.class)
                 .hasMessageContaining("Interrupted");
         } catch (InterruptedException _) {

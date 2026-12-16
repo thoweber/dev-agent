@@ -22,6 +22,7 @@ import java.nio.file.Path;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -306,8 +307,10 @@ class WorktreeTaskExecutorTest {
             .thenThrow(new IllegalStateException("git error"));
         assertThat(executor.resolveBaseCommit("proj-b", "TASK-BASE", tempDir)).contains("head-sha");
         assertThat(executor.resolveBaseCommit("proj-b", "TASK-BASE", tempDir)).isEmpty();
-        assertThat(executor.resolveBaseCommit(null, "TASK-BASE", tempDir)).isEmpty();
-        assertThat(executor.resolveBaseCommit("proj-b", "TASK-BASE", null)).isEmpty();
+        assertThatThrownBy(() -> executor.resolveBaseCommit(null, "TASK-BASE", tempDir))
+            .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> executor.resolveBaseCommit("proj-b", "TASK-BASE", null))
+            .isInstanceOf(NullPointerException.class);
         assertThat(executor.resolveCommitSafely(tempDir, "fallback-sha")).isEqualTo("fallback-sha");
 
         when(gitService.commitChanges(any(), any())).thenThrow(new IllegalStateException("nothing to commit"));

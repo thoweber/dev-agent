@@ -131,11 +131,12 @@ class GitWorktreeServiceTest {
     void givenNonGitOrNullDirs_whenChecked_thenHandlesGracefully() {
         GitWorktreeService service = new GitWorktreeService();
 
-        assertThat(service.isGitRepository(null)).isFalse();
+        DevAgentConfig.IsolationConfig isolation = configLoader.loadFromYaml("").isolation();
+        assertThatThrownBy(() -> service.isGitRepository(null)).isInstanceOf(NullPointerException.class);
         assertThat(service.isGitRepository(tempDir.resolve("missing"))).isFalse();
         assertThat(service.isGitRepository(tempDir)).isFalse();
         assertThat(service.listWorktreeTaskIds(tempDir)).isEmpty();
-        assertThatThrownBy(() -> service.allocateWorktree(null, "TASK-1", "slug", null, "target-agent"))
+        assertThatThrownBy(() -> service.allocateWorktree(null, "TASK-1", "slug", isolation, "target-agent"))
             .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -150,7 +151,7 @@ class GitWorktreeServiceTest {
 
         GitWorktreeService service = new GitWorktreeService(executor, new GitExcludeManager());
         String longSlug = "This is a very long user story description that definitely exceeds forty eight characters in length!";
-        WorktreeAllocation first = service.allocateWorktree(tempDir, "TASK-413", longSlug, null, "target-agent");
+        WorktreeAllocation first = service.allocateWorktree(tempDir, "TASK-413", longSlug, configLoader.loadFromYaml("").isolation(), "target-agent");
         assertThat(first.branch()).startsWith("feature/TASK-413-");
         assertThat(first.branch().length()).isLessThanOrEqualTo("feature/TASK-413-".length() + 48);
 
@@ -184,9 +185,9 @@ class GitWorktreeServiceTest {
         Files.createSymbolicLink(repo.resolve(".git/dev-agent-worktrees"), externalDir);
 
         GitWorktreeService service = new GitWorktreeService();
-        assertThatThrownBy(() -> service.allocateWorktree(repo, "TASK-416", "slug", null, "target-agent"))
+        assertThatThrownBy(() -> service.allocateWorktree(repo, "TASK-416", "slug", configLoader.loadFromYaml("").isolation(), "target-agent"))
             .isInstanceOf(SecurityException.class);
-        assertThatThrownBy(() -> service.removeWorktree(repo, "TASK-416", false, null))
+        assertThatThrownBy(() -> service.removeWorktree(repo, "TASK-416", false, ""))
             .isInstanceOf(SecurityException.class);
     }
 
@@ -279,11 +280,11 @@ class GitWorktreeServiceTest {
         assertThatThrownBy(() -> service.commitChanges(tempDir, "   "))
             .isInstanceOf(IllegalArgumentException.class);
 
-        assertThat(service.isGitRepository(null)).isFalse();
+        assertThatThrownBy(() -> service.isGitRepository(null)).isInstanceOf(NullPointerException.class);
         assertThat(service.isGitRepository(tempDir.resolve("missing"))).isFalse();
         assertThat(service.listWorktreeTaskIds(tempDir.resolve("no-worktrees"))).isEmpty();
         service.removeWorktree(tempDir, "TASK-NO-BRANCH", true, "   ");
-        service.removeWorktree(tempDir, "TASK-NULL-BRANCH", true, null);
+        service.removeWorktree(tempDir, "TASK-NULL-BRANCH", true, "");
 
         // Failing stash apply in hydration + non-stash isolation path
         when(mocked.execute(eq(List.of("git", "rev-parse", "HEAD")), any(Path.class), any(Duration.class)))
@@ -301,7 +302,8 @@ class GitWorktreeServiceTest {
         when(mocked.execute(eq(List.of("git", "stash", "apply", "stashsha123")), any(Path.class), any(Duration.class)))
             .thenReturn(ProcessResultMother.failure(1, "", "conflict"));
 
-        assertThatThrownBy(() -> service.allocateWorktree(tempDir, "TASK-HYD-1", "slug", null, "target-agent"))
+        DevAgentConfig.IsolationConfig defaultIsolation = configLoader.loadFromYaml("").isolation();
+        assertThatThrownBy(() -> service.allocateWorktree(tempDir, "TASK-HYD-1", "slug", defaultIsolation, "target-agent"))
             .isInstanceOf(WorkspaceException.class);
 
         // autoStashUncommitted=false skips stash/hydration; failing status/false stdout in isGitRepository; clean commitChanges -> false
@@ -330,7 +332,7 @@ class GitWorktreeServiceTest {
 
         // removeWorktree when worktreeDir physically exists with nested file deletes residuals cleanly
         Files.writeString(wtDir.resolve("leftover.txt"), "residual");
-        service.removeWorktree(tempDir, "TASK-SUB", false, null);
+        service.removeWorktree(tempDir, "TASK-SUB", false, "");
         assertThat(wtDir).doesNotExist();
     }
 
@@ -346,9 +348,10 @@ class GitWorktreeServiceTest {
             .thenReturn(ProcessResultMother.success(""));
         when(mocked.execute(eq(List.of("git", "show-ref", "--verify", "--quiet", "refs/heads/feature/TASK-FAIL-ADD-slug")), any(Path.class), any(Duration.class)))
             .thenReturn(ProcessResultMother.success(""));
+        DevAgentConfig.IsolationConfig defaultIso = configLoader.loadFromYaml("").isolation();
         when(mocked.execute(argThat(cmd -> nonNull(cmd) && cmd.size() >= 3 && "add".equals(cmd.get(2))), any(Path.class), any(Duration.class)))
             .thenReturn(ProcessResultMother.failure(1, "", "add error"));
-        assertThatThrownBy(() -> service.allocateWorktree(tempDir, "TASK-FAIL-ADD", "slug", null, "target-agent"))
+        assertThatThrownBy(() -> service.allocateWorktree(tempDir, "TASK-FAIL-ADD", "slug", defaultIso, "target-agent"))
             .isInstanceOf(WorkspaceException.class);
 
         when(mocked.execute(argThat(cmd -> nonNull(cmd) && cmd.size() >= 3 && "add".equals(cmd.get(2))), any(Path.class), any(Duration.class)))
@@ -357,15 +360,15 @@ class GitWorktreeServiceTest {
             .thenReturn(ProcessResultMother.success(" M Dirty.java\n"));
         when(mocked.execute(eq(List.of("git", "stash", "create")), any(Path.class), any(Duration.class)))
             .thenReturn(ProcessResultMother.success("   "));
-        WorktreeAllocation blankStash = service.allocateWorktree(tempDir, "TASK-FAIL-ADD", "slug", null, "target-agent");
+        WorktreeAllocation blankStash = service.allocateWorktree(tempDir, "TASK-FAIL-ADD", "slug", defaultIso, "target-agent");
         assertThat(blankStash.hydrated()).isFalse();
 
         when(mocked.execute(eq(List.of("git", "rev-parse", "HEAD")), eq(tempDir), any(Duration.class)))
             .thenReturn(ProcessResultMother.failure(1, "", "no head"))
             .thenReturn(ProcessResultMother.success("  "));
-        assertThatThrownBy(() -> service.allocateWorktree(tempDir, "TASK-NOHEAD", "slug", null, "target-agent"))
+        assertThatThrownBy(() -> service.allocateWorktree(tempDir, "TASK-NOHEAD", "slug", defaultIso, "target-agent"))
             .isInstanceOf(WorkspaceException.class);
-        assertThatThrownBy(() -> service.allocateWorktree(tempDir, "TASK-BLANKHEAD", "slug", null, "target-agent"))
+        assertThatThrownBy(() -> service.allocateWorktree(tempDir, "TASK-BLANKHEAD", "slug", defaultIso, "target-agent"))
             .isInstanceOf(WorkspaceException.class);
 
         Path blockedRepo = Files.createDirectories(tempDir.resolve("blocked-wt-repo"));
@@ -373,7 +376,7 @@ class GitWorktreeServiceTest {
         Files.writeString(blockedRepo.resolve(".git/dev-agent-worktrees"), "file blocking dir");
         when(mocked.execute(eq(List.of("git", "rev-parse", "HEAD")), eq(blockedRepo.toRealPath()), any(Duration.class)))
             .thenReturn(ProcessResultMother.success("deadbeef"));
-        assertThatThrownBy(() -> service.allocateWorktree(blockedRepo, "TASK-BLK", "slug", null, "target-agent"))
+        assertThatThrownBy(() -> service.allocateWorktree(blockedRepo, "TASK-BLK", "slug", defaultIso, "target-agent"))
             .isInstanceOf(WorkspaceException.class);
     }
 
@@ -388,7 +391,7 @@ class GitWorktreeServiceTest {
             .thenReturn(ProcessResultMother.failure(2, "", "No such remote"));
         assertThat(service.hasRemote(tempDir, "origin")).isTrue();
         assertThat(service.hasRemote(tempDir, "origin")).isFalse();
-        assertThat(service.hasRemote(null, "origin")).isFalse();
+        assertThatThrownBy(() -> service.hasRemote(null, "origin")).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> service.hasRemote(tempDir, "-evil"))
             .isInstanceOf(SecurityException.class);
 
@@ -463,7 +466,7 @@ class GitWorktreeServiceTest {
         assertThatThrownBy(() -> service.hasRemote(edgeRepo, null)).isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> service.hasRemote(edgeRepo, "  ")).isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> service.hasRemote(edgeRepo, "-origin")).isInstanceOf(SecurityException.class);
-        assertThat(service.hasRemote(null, "origin")).isFalse();
+        assertThatThrownBy(() -> service.hasRemote(null, "origin")).isInstanceOf(NullPointerException.class);
         Path missingDir = edgeRepo.resolve("missing");
         assertThat(service.hasRemote(missingDir, "origin")).isFalse();
 
@@ -607,7 +610,7 @@ class GitWorktreeServiceTest {
         when(mocked.execute(eq(List.of("git", "status", "--porcelain")), eq(snapDir), any(Duration.class)))
             .thenReturn(ProcessResultMother.success("   "));
         assertThat(service.commitChanges(snapDir, "chore: noop")).isFalse();
-        assertThat(service.isGitRepository(null)).isFalse();
+        assertThatThrownBy(() -> service.isGitRepository(null)).isInstanceOf(NullPointerException.class);
 
         // 4) resolveSnapshotIndexPath handles blank git-dir, absolute git-dir, and RuntimeException
         when(mocked.execute(eq(List.of("git", "status", "--porcelain")), eq(snapDir), any(Duration.class)))

@@ -61,7 +61,8 @@ public class WorkspaceRulesLoader {
     }
 
     public String loadRulesContext(Path repoRoot) {
-        if (isNull(repoRoot) || !Files.isDirectory(repoRoot, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(repoRoot)) {
+        Objects.requireNonNull(repoRoot, "repoRoot must not be null");
+        if (!Files.isDirectory(repoRoot, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(repoRoot)) {
             return "";
         }
         List<String> patterns = resolveRulePatterns(repoRoot);
