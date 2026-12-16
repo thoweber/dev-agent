@@ -164,10 +164,11 @@ public class SonarCloudRemediationService {
         String status,
         String summary
     ) {
-        public static class SonarRemediationResultBuilder {
-            private String headSha = "";
-            private String status = "";
-            private String summary = "";
+        public static SonarRemediationResultBuilder builder() {
+            return new SonarRemediationResultBuilder()
+                .headSha("")
+                .status("")
+                .summary("");
         }
     }
 

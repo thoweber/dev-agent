@@ -25,10 +25,11 @@ public record CognitiveContext(
         return CognitiveContext.builder().build();
     }
 
-    public static class CognitiveContextBuilder {
-        private String rulesContext = "";
-        private List<ArchitecturalRecord> adrs = List.of();
-        private String formattedAdrs = "";
-        private String frameworkGuidance = "";
+    public static CognitiveContextBuilder builder() {
+        return new CognitiveContextBuilder()
+            .rulesContext("")
+            .adrs(List.of())
+            .formattedAdrs("")
+            .frameworkGuidance("");
     }
 }

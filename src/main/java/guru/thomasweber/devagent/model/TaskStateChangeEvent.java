@@ -18,12 +18,13 @@ public record TaskStateChangeEvent(
     String stepSummary,
     Instant timestamp
 ) {
-    public static class TaskStateChangeEventBuilder {
-        private String projectId = "";
-        private String taskId = "";
-        private TaskStatus newStatus = TaskStatus.PLANNING;
-        private String phaseName = "";
-        private String stepSummary = "";
-        private Instant timestamp = Instant.EPOCH;
+    public static TaskStateChangeEventBuilder builder() {
+        return new TaskStateChangeEventBuilder()
+            .projectId("")
+            .taskId("")
+            .newStatus(TaskStatus.PLANNING)
+            .phaseName("")
+            .stepSummary("")
+            .timestamp(Instant.EPOCH);
     }
 }

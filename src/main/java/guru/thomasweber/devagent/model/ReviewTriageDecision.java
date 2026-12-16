@@ -15,11 +15,12 @@ public record ReviewTriageDecision(
     String citedAdrId,
     String targetFilePath
 ) {
-    public static class ReviewTriageDecisionBuilder {
-        private ReviewTriageAction action = ReviewTriageAction.DEFER_TO_HUMAN;
-        private String summary = "";
-        private String replyBody = "";
-        private String citedAdrId = "";
-        private String targetFilePath = "";
+    public static ReviewTriageDecisionBuilder builder() {
+        return new ReviewTriageDecisionBuilder()
+            .action(ReviewTriageAction.DEFER_TO_HUMAN)
+            .summary("")
+            .replyBody("")
+            .citedAdrId("")
+            .targetFilePath("");
     }
 }

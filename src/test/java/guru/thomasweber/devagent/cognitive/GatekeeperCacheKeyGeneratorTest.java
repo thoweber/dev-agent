@@ -68,10 +68,6 @@ class GatekeeperCacheKeyGeneratorTest {
     void givenNullOrMissingParams_whenGenerating_thenHandlesGracefully() throws NoSuchMethodException {
         Method method = Object.class.getMethod("toString");
 
-        Object keyNull = generator.generate(method, (Object[]) null);
-        assertThat(keyNull).isNotNull();
-        assertThat(((String) keyNull)).hasSize(64);
-
         Object keyEmpty = generator.generate(method);
         assertThat(keyEmpty).isNotNull();
         assertThat(((String) keyEmpty)).hasSize(64);

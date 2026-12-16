@@ -22,8 +22,6 @@ import java.util.Optional;
 @RegisterForReflection
 public class CognitiveContextLoader {
 
-    private static final int DEFAULT_MAX_ADRS = 4;
-
     private final WorkspaceRulesLoader rulesLoader;
     private final AdrContextRetriever adrRetriever;
     private final WorkspaceContextResolver contextResolver;

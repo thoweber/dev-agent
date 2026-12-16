@@ -21,10 +21,11 @@ public record SanitizedLog(
         errorLines = List.copyOf(errorLines);
     }
 
-    public static class SanitizedLogBuilder {
-        private List<String> errorLines = List.of();
-        private String cleanStdout = "";
-        private String cleanStderr = "";
+    public static SanitizedLogBuilder builder() {
+        return new SanitizedLogBuilder()
+            .errorLines(List.of())
+            .cleanStdout("")
+            .cleanStderr("");
     }
 
     public boolean hasErrors() {

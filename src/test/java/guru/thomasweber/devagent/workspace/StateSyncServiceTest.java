@@ -265,7 +265,7 @@ class StateSyncServiceTest {
             mockPersistence,
             new MarkdownParserService(),
             registryInstance,
-            JacksonTestFixture.stateSocketService(secretFilter, workspace)
+            JacksonTestFixture.stateSocketService(secretFilter)
         );
 
         TaskStateChangeEvent event = TaskStateChangeEvent.builder()
@@ -322,7 +322,7 @@ class StateSyncServiceTest {
             mockPersistence,
             new MarkdownParserService(),
             registryInstance,
-            JacksonTestFixture.stateSocketService(secretFilter, workspace)
+            JacksonTestFixture.stateSocketService(secretFilter)
         );
 
         TaskStateChangeEvent event = TaskStateChangeEvent.builder()
@@ -353,7 +353,7 @@ class StateSyncServiceTest {
             mockPersistence2,
             new MarkdownParserService(),
             registryInstance,
-            JacksonTestFixture.stateSocketService(secretFilter, workspace)
+            JacksonTestFixture.stateSocketService(secretFilter)
         );
         service2.onStateTransition(event.toBuilder().taskId("TASK-TX-FAIL").build());
         Path journalFile2 = workspace.resolveAgentsDir().resolve("runs/TASK-TX-FAIL.md");
@@ -389,7 +389,7 @@ class StateSyncServiceTest {
             mockPersist,
             new MarkdownParserService(),
             unresolvableRegistry,
-            JacksonTestFixture.stateSocketService(secretFilter, workspace)
+            JacksonTestFixture.stateSocketService(secretFilter)
         );
         unresolvableService.onStateTransition(event.toBuilder().taskId("TASK-UNRESOLVABLE").stepSummary("   ").build());
         assertThat(Files.exists(workspace.resolveAgentsDir().resolve("runs/TASK-UNRESOLVABLE.md"))).isTrue();
@@ -408,7 +408,7 @@ class StateSyncServiceTest {
     void testProjectToMarkdownMirrorsStateJsonWhenWorktreeExists() throws IOException {
         WorkspaceContextResolver workspace = new WorkspaceContextResolver(tempDir);
         SecretRedactionFilter secretFilter = new SecretRedactionFilter();
-        StateSocketService socketService = JacksonTestFixture.stateSocketService(secretFilter, workspace);
+        StateSocketService socketService = JacksonTestFixture.stateSocketService(secretFilter);
         StateSyncService service = new StateSyncService(
             workspace, secretFilter, mock(TaskPersistenceService.class), new MarkdownParserService(), socketService
         );

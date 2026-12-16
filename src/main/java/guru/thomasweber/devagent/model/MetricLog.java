@@ -24,14 +24,15 @@ public record MetricLog(
     String retrievedAdrs,
     Instant createdAt
 ) {
-    public static class MetricLogBuilder {
-        private Long id = 0L;
-        private Long taskRunId = 0L;
-        private String phaseName = "";
-        private CognitivePhase cognitivePhase = CognitivePhase.PLANNING;
-        private String modelName = "";
-        private BigDecimal costUsd = BigDecimal.ZERO;
-        private String retrievedAdrs = "";
-        private Instant createdAt = Instant.EPOCH;
+    public static MetricLogBuilder builder() {
+        return new MetricLogBuilder()
+            .id(0L)
+            .taskRunId(0L)
+            .phaseName("")
+            .cognitivePhase(CognitivePhase.PLANNING)
+            .modelName("")
+            .costUsd(BigDecimal.ZERO)
+            .retrievedAdrs("")
+            .createdAt(Instant.EPOCH);
     }
 }

@@ -124,10 +124,11 @@ public class RemoteCiHealingService {
         int turnsUsed,
         String summary
     ) {
-        public static class CiHealingResultBuilder {
-            private CiCheckStatus status = CiCheckStatus.PASSED;
-            private String headSha = "";
-            private String summary = "";
+        public static CiHealingResultBuilder builder() {
+            return new CiHealingResultBuilder()
+                .status(CiCheckStatus.PASSED)
+                .headSha("")
+                .summary("");
         }
     }
 

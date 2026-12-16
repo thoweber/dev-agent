@@ -32,12 +32,13 @@ public record RemoteDeliveryOutcome(
         triggerSources = List.copyOf(triggerSources);
     }
 
-    public static class RemoteDeliveryOutcomeBuilder {
-        private String skipReason = "";
-        private PullRequestRef pullRequest = PullRequestRef.builder().build();
-        private String initialPrSha = "";
-        private String finalCommitSha = "";
-        private List<String> triggerSources = List.of();
-        private String summaryMessage = "";
+    public static RemoteDeliveryOutcomeBuilder builder() {
+        return new RemoteDeliveryOutcomeBuilder()
+            .skipReason("")
+            .pullRequest(PullRequestRef.builder().build())
+            .initialPrSha("")
+            .finalCommitSha("")
+            .triggerSources(List.of())
+            .summaryMessage("");
     }
 }

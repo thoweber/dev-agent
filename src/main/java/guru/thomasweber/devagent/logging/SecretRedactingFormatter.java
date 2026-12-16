@@ -5,8 +5,6 @@ import org.jboss.logmanager.ExtFormatter;
 import org.jboss.logmanager.ExtLogRecord;
 import org.jboss.logmanager.formatters.PatternFormatter;
 
-import static java.util.Objects.isNull;
-
 /**
  * JBoss LogManager formatter applying {@link SecretRedactionFilter} at the log output boundary (ADR-008).
  */
@@ -33,9 +31,6 @@ public class SecretRedactingFormatter extends ExtFormatter {
 
     @Override
     public String format(ExtLogRecord logRecord) {
-        if (isNull(logRecord)) {
-            return "";
-        }
         String formatted = delegate.format(logRecord);
         return secretFilter.scrub(formatted);
     }

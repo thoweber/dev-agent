@@ -135,9 +135,10 @@ public class CodeRabbitTriageService {
         String headSha,
         String summary
     ) {
-        public static class CodeRabbitTriageResultBuilder {
-            private String headSha = "";
-            private String summary = "";
+        public static CodeRabbitTriageResultBuilder builder() {
+            return new CodeRabbitTriageResultBuilder()
+                .headSha("")
+                .summary("");
         }
     }
 

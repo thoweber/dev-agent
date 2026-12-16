@@ -32,9 +32,6 @@ public class GatekeeperCacheKeyGenerator implements CacheKeyGenerator {
     }
 
     private static String formatMethodSignature(Method method) {
-        if (isNull(method)) {
-            return "";
-        }
         String params = Arrays.stream(method.getParameterTypes())
             .map(Class::getName)
             .collect(Collectors.joining(","));
@@ -42,14 +39,14 @@ public class GatekeeperCacheKeyGenerator implements CacheKeyGenerator {
     }
 
     private static String extractDiff(Object[] methodParams) {
-        if (nonNull(methodParams) && methodParams.length > 0 && nonNull(methodParams[0])) {
+        if (methodParams.length > 0 && nonNull(methodParams[0])) {
             return methodParams[0].toString().strip();
         }
         return "";
     }
 
     private static String extractAdrs(Object[] methodParams) {
-        if (isNull(methodParams) || methodParams.length <= 1 || isNull(methodParams[1])) {
+        if (methodParams.length <= 1 || isNull(methodParams[1])) {
             return "";
         }
         Object second = methodParams[1];

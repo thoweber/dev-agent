@@ -24,11 +24,12 @@ public record CognitiveExecutionResult(
         remediationNotes = List.copyOf(remediationNotes);
     }
 
-    public static class CognitiveExecutionResultBuilder {
-        private String approvedPlanJson = "";
-        private String firstCandidateSha = "";
-        private List<String> triggerSources = List.of();
-        private List<String> remediationNotes = List.of();
-        private String summaryMessage = "";
+    public static CognitiveExecutionResultBuilder builder() {
+        return new CognitiveExecutionResultBuilder()
+            .approvedPlanJson("")
+            .firstCandidateSha("")
+            .triggerSources(List.of())
+            .remediationNotes(List.of())
+            .summaryMessage("");
     }
 }

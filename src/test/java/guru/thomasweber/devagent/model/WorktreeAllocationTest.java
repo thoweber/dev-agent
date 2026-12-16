@@ -24,7 +24,8 @@ class WorktreeAllocationTest {
             .build();
 
         assertThat(allocation.taskId()).isEqualTo("TASK-402");
-        assertThatThrownBy(() -> WorktreeAllocation.builder().build()).isInstanceOf(SecurityException.class);
+        WorktreeAllocation.WorktreeAllocationBuilder emptyBuilder = WorktreeAllocation.builder();
+        assertThatThrownBy(emptyBuilder::build).isInstanceOf(SecurityException.class);
         assertThat(WorktreeAllocation.builder().taskId("TASK-402").build().checkpointStash()).isEmpty();
         assertThat(allocation.branch()).isEqualTo("feature/TASK-402-cache");
         assertThat(allocation.worktreePath()).isEqualTo(worktreePath);

@@ -22,10 +22,11 @@ public record ImplementationPlan(
         verificationSteps = List.copyOf(verificationSteps);
     }
 
-    public static class ImplementationPlanBuilder {
-        private String summary = "";
-        private List<String> phases = List.of();
-        private List<String> targetFiles = List.of();
-        private List<String> verificationSteps = List.of();
+    public static ImplementationPlanBuilder builder() {
+        return new ImplementationPlanBuilder()
+            .summary("")
+            .phases(List.of())
+            .targetFiles(List.of())
+            .verificationSteps(List.of());
     }
 }

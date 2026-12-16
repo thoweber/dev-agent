@@ -30,7 +30,8 @@ class WorktreeStateTest {
             .build();
 
         assertThat(state.taskId()).isEqualTo("TASK-401");
-        assertThatThrownBy(() -> WorktreeState.builder().build()).isInstanceOf(SecurityException.class);
+        WorktreeState.WorktreeStateBuilder emptyBuilder = WorktreeState.builder();
+        assertThatThrownBy(emptyBuilder::build).isInstanceOf(SecurityException.class);
         assertThat(state.cost()).isEqualByComparingTo(BigDecimal.ZERO);
         assertThat(state.status()).isEqualTo(TaskStatus.PLANNING);
         assertThat(state.tokens()).isEqualTo(1500L);

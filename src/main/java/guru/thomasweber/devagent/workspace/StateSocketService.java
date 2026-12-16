@@ -30,17 +30,11 @@ public class StateSocketService {
 
     private final ObjectMapper objectMapper;
     private final SecretRedactionFilter secretFilter;
-    private final WorkspaceContextResolver workspaceResolver;
 
     @Inject
-    public StateSocketService(
-        ObjectMapper objectMapper,
-        SecretRedactionFilter secretFilter,
-        WorkspaceContextResolver workspaceResolver
-    ) {
+    public StateSocketService(ObjectMapper objectMapper, SecretRedactionFilter secretFilter) {
         this.objectMapper = objectMapper;
         this.secretFilter = secretFilter;
-        this.workspaceResolver = workspaceResolver;
     }
 
     public Path resolveStateFile(Path repoRoot, TaskId taskId) {

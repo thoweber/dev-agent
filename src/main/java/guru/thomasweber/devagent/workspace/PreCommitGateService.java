@@ -57,10 +57,11 @@ public class PreCommitGateService {
             vulnerabilityFindings = List.copyOf(vulnerabilityFindings);
         }
 
-        public static class PreCommitGateResultBuilder {
-            private List<SecretScanFinding> secretFindings = List.of();
-            private List<VulnerabilityFinding> vulnerabilityFindings = List.of();
-            private String summary = "";
+        public static PreCommitGateResultBuilder builder() {
+            return new PreCommitGateResultBuilder()
+                .secretFindings(List.of())
+                .vulnerabilityFindings(List.of())
+                .summary("");
         }
     }
 

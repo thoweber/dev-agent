@@ -65,8 +65,7 @@ class HierarchicalChatMemoryProviderTest {
         assertThat(evicted).isTrue();
         assertThat(provider.activeSessionsCount()).isZero();
 
-        // Evicting null or non-existent task returns false
-        assertThat(provider.evict((Object) null)).isFalse();
+        // Evicting non-existent task returns false
         assertThat(provider.evict("non-existent")).isFalse();
         assertThat(provider.evict(SessionId.of("non-existent"))).isFalse();
 

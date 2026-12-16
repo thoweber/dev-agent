@@ -98,10 +98,11 @@ public class RetrospectiveDistillationService {
             }
         }
 
-        public static class DistillationOutcomeBuilder {
-            private LessonRetrospective retrospective = LessonRetrospective.builder().build();
-            private String modelName = DEFAULT_MODEL_NAME;
-            private BigDecimal costUsd = BigDecimal.ZERO;
+        public static DistillationOutcomeBuilder builder() {
+            return new DistillationOutcomeBuilder()
+                .retrospective(LessonRetrospective.builder().build())
+                .modelName(DEFAULT_MODEL_NAME)
+                .costUsd(BigDecimal.ZERO);
         }
     }
 
