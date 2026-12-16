@@ -90,8 +90,7 @@ class RemoteDeliveryOrchestratorTest {
         GitHubRemoteResolver remoteResolver = mockResolverPreconditions();
         DraftPullRequestService prService = mock(DraftPullRequestService.class);
         PullRequestRef draftPr = PullRequestRefMother.draft(88L);
-        when(prService.ensureDraftPullRequest(any(), eq("ghp_tok"), eq("feature/TASK-88"), any(), eq("TASK-88"), any()))
-            .thenReturn(draftPr);
+        when(prService.ensureDraftPullRequest(any())).thenReturn(draftPr);
         when(prService.promoteToReadyForReview(any(), eq("ghp_tok"), eq(draftPr))).thenReturn(true);
 
         RemoteCiHealingService ciService = mock(RemoteCiHealingService.class);
@@ -134,7 +133,7 @@ class RemoteDeliveryOrchestratorTest {
         assertThat(outcome.summaryMessage()).contains("awaiting human review and merge");
 
         InOrder order = inOrder(prService, ciService, sonarService, crService);
-        order.verify(prService).ensureDraftPullRequest(any(), eq("ghp_tok"), eq("feature/TASK-88"), any(), eq("TASK-88"), any());
+        order.verify(prService).ensureDraftPullRequest(any());
         order.verify(ciService).pollAndHeal(any());
         order.verify(sonarService).remediateIfNeeded(any());
         order.verify(ciService).pollAndHeal(any());
@@ -149,7 +148,7 @@ class RemoteDeliveryOrchestratorTest {
         GitHubRemoteResolver remoteResolver = mockResolverPreconditions();
         DraftPullRequestService prService = mock(DraftPullRequestService.class);
         PullRequestRef draftPr = PullRequestRefMother.draft(89L);
-        when(prService.ensureDraftPullRequest(any(), any(), any(), any(), any(), any())).thenReturn(draftPr);
+        when(prService.ensureDraftPullRequest(any())).thenReturn(draftPr);
 
         RemoteCiHealingService ciService = mock(RemoteCiHealingService.class);
         when(ciService.pollAndHeal(any())).thenReturn(
@@ -189,7 +188,7 @@ class RemoteDeliveryOrchestratorTest {
         GitHubRemoteResolver remoteResolver = mockResolverPreconditions();
         DraftPullRequestService prService = mock(DraftPullRequestService.class);
         PullRequestRef readyPr = PullRequestRefMother.ready(90L);
-        when(prService.ensureDraftPullRequest(any(), any(), any(), any(), any(), any())).thenReturn(readyPr);
+        when(prService.ensureDraftPullRequest(any())).thenReturn(readyPr);
         when(prService.promoteToReadyForReview(any(), any(), eq(readyPr))).thenReturn(false);
 
         RemoteCiHealingService ciService = mock(RemoteCiHealingService.class);
@@ -222,7 +221,7 @@ class RemoteDeliveryOrchestratorTest {
         GitWorktreeService worktreeService = mockGitPreconditions();
         GitHubRemoteResolver remoteResolver = mockResolverPreconditions();
         DraftPullRequestService prService = mock(DraftPullRequestService.class);
-        when(prService.ensureDraftPullRequest(any(), any(), any(), any(), any(), any()))
+        when(prService.ensureDraftPullRequest(any()))
             .thenReturn(PullRequestRefMother.draft(91L));
         RemoteCiHealingService ciService = mock(RemoteCiHealingService.class);
         when(ciService.pollAndHeal(any())).thenReturn(
@@ -251,7 +250,7 @@ class RemoteDeliveryOrchestratorTest {
         GitWorktreeService worktreeService = mockGitPreconditions();
         GitHubRemoteResolver remoteResolver = mockResolverPreconditions();
         DraftPullRequestService prService = mock(DraftPullRequestService.class);
-        when(prService.ensureDraftPullRequest(any(), any(), any(), any(), any(), any()))
+        when(prService.ensureDraftPullRequest(any()))
             .thenReturn(PullRequestRefMother.draft(92L));
 
         RemoteCiHealingService ciService = mock(RemoteCiHealingService.class);
@@ -290,7 +289,7 @@ class RemoteDeliveryOrchestratorTest {
         GitHubRemoteResolver remoteResolver = mockResolverPreconditions();
         DraftPullRequestService prService = mock(DraftPullRequestService.class);
         PullRequestRef draftPr = PullRequestRefMother.draft(93L);
-        when(prService.ensureDraftPullRequest(any(), any(), any(), any(), any(), any())).thenReturn(draftPr);
+        when(prService.ensureDraftPullRequest(any())).thenReturn(draftPr);
         when(prService.promoteToReadyForReview(any(), any(), eq(draftPr))).thenReturn(true);
 
         RemoteCiHealingService ciService = mock(RemoteCiHealingService.class);
@@ -340,7 +339,7 @@ class RemoteDeliveryOrchestratorTest {
         GitHubRemoteResolver remoteResolver = mockResolverPreconditions();
         DraftPullRequestService prService = mock(DraftPullRequestService.class);
         PullRequestRef draftPr = PullRequestRefMother.draft(95L);
-        when(prService.ensureDraftPullRequest(any(), any(), any(), any(), any(), any())).thenReturn(draftPr);
+        when(prService.ensureDraftPullRequest(any())).thenReturn(draftPr);
         when(prService.promoteToReadyForReview(any(), any(), eq(draftPr))).thenReturn(true);
         RemoteCiHealingService ciService = mock(RemoteCiHealingService.class);
         when(ciService.pollAndHeal(any())).thenReturn(
@@ -376,7 +375,7 @@ class RemoteDeliveryOrchestratorTest {
         GitWorktreeService worktreeService = mockGitPreconditions();
         GitHubRemoteResolver remoteResolver = mockResolverPreconditions();
         DraftPullRequestService prService = mock(DraftPullRequestService.class);
-        when(prService.ensureDraftPullRequest(any(), any(), any(), any(), any(), any()))
+        when(prService.ensureDraftPullRequest(any()))
             .thenReturn(PullRequestRefMother.draft(94L));
         RemoteCiHealingService ciService = mock(RemoteCiHealingService.class);
         when(ciService.pollAndHeal(any()))

@@ -48,15 +48,20 @@ class VerifiedBranchPublisherTest {
             .thenReturn(true);
         when(worktreeService.resolveCurrentCommit(tempDir)).thenReturn("sha-2");
 
-        CommitSha sha1 = CommitSha.of("sha-1");
-        CommitMessage msg = CommitMessage.of("msg");
-        BranchName branch = BranchName.of("branch");
+        VerifiedBranchPublisher.PublishRequest publishRequest = VerifiedBranchPublisher.PublishRequest.builder()
+            .worktreePath(tempDir)
+            .targetDir(TargetDir.DEFAULT)
+            .currentSha(CommitSha.of("sha-1"))
+            .formattedAdrs("adrs")
+            .commitMessage(CommitMessage.of("msg"))
+            .branch(BranchName.of("branch"))
+            .build();
 
-        assertThat(publisher.verifyCommitAndPush(tempDir, TargetDir.DEFAULT, sha1, "adrs", msg, branch))
+        assertThat(publisher.verifyCommitAndPush(publishRequest))
             .isEqualTo(VerifiedBranchPublisher.VerificationOutcome.REJECTED_ROLLED_BACK);
-        assertThat(publisher.verifyCommitAndPush(tempDir, TargetDir.DEFAULT, sha1, "adrs", msg, branch))
+        assertThat(publisher.verifyCommitAndPush(publishRequest))
             .isEqualTo(VerifiedBranchPublisher.VerificationOutcome.NO_CHANGES);
-        assertThat(publisher.verifyCommitAndPush(tempDir, TargetDir.DEFAULT, sha1, "adrs", msg, branch))
+        assertThat(publisher.verifyCommitAndPush(publishRequest))
             .isEqualTo(VerifiedBranchPublisher.VerificationOutcome.COMMITTED_AND_PUSHED);
         assertThat(publisher.resolveCurrentCommit(tempDir)).isEqualTo(CommitSha.of("sha-2"));
     }

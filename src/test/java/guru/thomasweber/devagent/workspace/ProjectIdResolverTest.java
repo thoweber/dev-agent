@@ -59,6 +59,10 @@ class ProjectIdResolverTest {
         assertThat(resolver.normalizeRemote("ssh://git@gitlab.internal.corp/team/project.git"))
             .isEqualTo("gitlab.internal.corp/team/project");
 
+        // SSH with underscore in host (URI.getHost() returns null)
+        assertThat(resolver.normalizeRemote("ssh://git@git_host.example/team/repo.git"))
+            .isEqualTo("git_host.example/team/repo");
+
         // Git protocol
         assertThat(resolver.normalizeRemote("git://github.com/thoweber/dev-agent.git"))
             .isEqualTo("github.com/thoweber/dev-agent");

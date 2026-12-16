@@ -119,7 +119,14 @@ public class RemoteDeliveryOrchestrator {
         String headSha = initialPrSha;
 
         PullRequestRef pr = draftPullRequestService.ensureDraftPullRequest(
-            ctx.coordinate(), ctx.token(), ctx.branch(), ctx.config().delivery().github(), ctx.state().taskId().value(), request.instruction()
+            DraftPullRequestService.DraftPrRequest.builder()
+                .coord(ctx.coordinate())
+                .token(ctx.token())
+                .headBranch(ctx.branch())
+                .githubConfig(ctx.config().delivery().github())
+                .taskId(ctx.state().taskId().value())
+                .story(request.instruction())
+                .build()
         );
 
         phaseTracker.emitPhase(ctx.repoRoot(), ctx.state(), "CI_POLLING", "Polling remote CI checks for PR #" + pr.number());

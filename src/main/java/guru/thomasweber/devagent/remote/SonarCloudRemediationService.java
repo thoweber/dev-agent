@@ -252,12 +252,14 @@ public class SonarCloudRemediationService {
 
         int fixesApplied = fixesAppliedBefore + 1;
         VerifiedBranchPublisher.VerificationOutcome commitOutcome = branchPublisher.verifyCommitAndPush(
-            request.worktreePath(),
-            TargetDir.of(request.targetDir()),
-            CommitSha.of(currentSha),
-            formattedAdrs,
-            CommitMessage.of(buildSonarCommitMessage(gate.issues())),
-            BranchName.of(request.branch())
+            VerifiedBranchPublisher.PublishRequest.builder()
+                .worktreePath(request.worktreePath())
+                .targetDir(TargetDir.of(request.targetDir()))
+                .currentSha(CommitSha.of(currentSha))
+                .formattedAdrs(formattedAdrs)
+                .commitMessage(CommitMessage.of(buildSonarCommitMessage(gate.issues())))
+                .branch(BranchName.of(request.branch()))
+                .build()
         );
         if (commitOutcome == VerifiedBranchPublisher.VerificationOutcome.REJECTED_ROLLED_BACK) {
             if (fixesApplied >= maxTurns) {

@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 /**
@@ -71,6 +72,9 @@ final class GitRemoteUrlNormalizer {
         try {
             URI uri = new URI(sanitized);
             String host = uri.getHost();
+            if (isNull(host) || host.isBlank()) {
+                host = extractHostFromAuthority(authority);
+            }
             String path = uri.getRawPath();
             if (nonNull(host) && !host.isBlank() && nonNull(path) && path.length() > 1) {
                 return Optional.of(new HostAndPath(host, path));
@@ -79,6 +83,22 @@ final class GitRemoteUrlNormalizer {
         } catch (URISyntaxException _) {
             return Optional.empty();
         }
+    }
+
+    private static String extractHostFromAuthority(String authority) {
+        if (authority.startsWith("[")) {
+            int closeBracket = authority.indexOf(']');
+            return closeBracket > 0 ? authority.substring(0, closeBracket + 1) : "";
+        }
+        int colonIdx = authority.indexOf(':');
+        if (colonIdx < 0) {
+            return authority;
+        }
+        String port = authority.substring(colonIdx + 1);
+        if (port.isEmpty() || !port.chars().allMatch(Character::isDigit)) {
+            return "";
+        }
+        return authority.substring(0, colonIdx);
     }
 
     private static boolean isWindowsDrivePath(String path) {
