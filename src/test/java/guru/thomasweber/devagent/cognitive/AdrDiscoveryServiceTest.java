@@ -509,10 +509,11 @@ class AdrDiscoveryServiceTest {
     @Test
     @DisplayName("Given blank content or null arguments - when parseAdrDocument - then enforces non-null and handles blank content")
     void givenNullFilePathAndContent_whenParseAdrDocument_thenHandlesSafely() {
-        assertThat(discoveryService.parseAdrDocument(tempDir.resolve("empty.md"), "   ")).isEmpty();
+        Path emptyPath = tempDir.resolve("empty.md");
+        assertThat(discoveryService.parseAdrDocument(emptyPath, "   ")).isEmpty();
         assertThatThrownBy(() -> discoveryService.parseAdrDocument(null, ""))
             .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> discoveryService.parseAdrDocument(tempDir.resolve("empty.md"), null))
+        assertThatThrownBy(() -> discoveryService.parseAdrDocument(emptyPath, null))
             .isInstanceOf(NullPointerException.class);
     }
 

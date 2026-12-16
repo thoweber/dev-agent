@@ -11,7 +11,6 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 
 
 /**
@@ -74,13 +73,13 @@ public class SonarCloudGateway {
         int page = 1;
         boolean hasMorePages = true;
         while (hasMorePages && all.size() < MAX_SONARCLOUD_RESULTS && (page * PAGE_SIZE) <= MAX_SONARCLOUD_RESULTS) {
-            Optional<SonarCloudDtos.SonarIssuesSearchResponse> respOpt = Optional.ofNullable(
-                sonarClient.searchIssues(authHeader, projectKey, prNumber, "false", PAGE_SIZE, page)
+            SonarCloudDtos.SonarIssuesSearchResponse resp = Objects.requireNonNullElseGet(
+                sonarClient.searchIssues(authHeader, projectKey, prNumber, "false", PAGE_SIZE, page),
+                () -> SonarCloudDtos.SonarIssuesSearchResponse.builder().build()
             );
-            if (respOpt.isEmpty() || respOpt.get().issues().isEmpty()) {
+            if (resp.issues().isEmpty()) {
                 hasMorePages = false;
             } else {
-                SonarCloudDtos.SonarIssuesSearchResponse resp = respOpt.get();
                 for (SonarCloudDtos.SonarIssueItem item : resp.issues()) {
                     all.add(toDomain(item));
                 }
@@ -103,11 +102,10 @@ public class SonarCloudGateway {
     }
 
     private static String extractGateStatus(SonarCloudDtos.SonarQualityGateResponse gate) {
-        Optional<SonarCloudDtos.SonarQualityGateResponse> gateOpt = Optional.ofNullable(gate);
-        if (gateOpt.isEmpty()) {
-            return "ERROR";
-        }
-        String trimmed = gateOpt.get().projectStatus().status().trim();
+        SonarCloudDtos.SonarQualityGateResponse safeGate = Objects.requireNonNullElseGet(
+            gate, () -> new SonarCloudDtos.SonarQualityGateResponse(new SonarCloudDtos.ProjectStatusDto(""))
+        );
+        String trimmed = safeGate.projectStatus().status().trim();
         if (trimmed.isEmpty()) {
             return "ERROR";
         }

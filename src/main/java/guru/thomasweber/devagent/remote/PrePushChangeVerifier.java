@@ -68,14 +68,20 @@ public class PrePushChangeVerifier {
         if (buildService.isEmpty() || !buildService.get().hasApplicableBuildSystem(worktreePath)) {
             return true;
         }
-        Optional<SanitizedLog> compileLog = Optional.ofNullable(buildService.get().compile(worktreePath, "", targetDir));
-        if (compileLog.isPresent() && (compileLog.get().exitCode() != 0 || compileLog.get().hasErrors())) {
-            LOG.warnf("Local compile verification failed before remote push (exit=%d)", compileLog.get().exitCode());
+        SanitizedLog compileLog = Objects.requireNonNullElseGet(
+            buildService.get().compile(worktreePath, "", targetDir),
+            () -> SanitizedLog.builder().build()
+        );
+        if (compileLog.exitCode() != 0 || compileLog.hasErrors()) {
+            LOG.warnf("Local compile verification failed before remote push (exit=%d)", compileLog.exitCode());
             return false;
         }
-        Optional<SanitizedLog> testLog = Optional.ofNullable(buildService.get().test(worktreePath, "", "*Test", targetDir));
-        if (testLog.isPresent() && (testLog.get().exitCode() != 0 || testLog.get().hasErrors())) {
-            LOG.warnf("Local test verification failed before remote push (exit=%d)", testLog.get().exitCode());
+        SanitizedLog testLog = Objects.requireNonNullElseGet(
+            buildService.get().test(worktreePath, "", "*Test", targetDir),
+            () -> SanitizedLog.builder().build()
+        );
+        if (testLog.exitCode() != 0 || testLog.hasErrors()) {
+            LOG.warnf("Local test verification failed before remote push (exit=%d)", testLog.exitCode());
             return false;
         }
         return true;
@@ -96,11 +102,12 @@ public class PrePushChangeVerifier {
         if (architectGatekeeper.isEmpty()) {
             return true;
         }
-        Optional<GateVerdict> verdictOpt = Optional.ofNullable(
-            architectGatekeeper.get().evaluate(diff, retrievedAdrs)
+        GateVerdict verdict = Objects.requireNonNullElseGet(
+            architectGatekeeper.get().evaluate(diff, retrievedAdrs),
+            () -> GateVerdict.builder().approved(true).build()
         );
-        if (verdictOpt.isPresent() && !verdictOpt.get().approved()) {
-            LOG.warnf("ArchitectGatekeeper rejected remediation diff: %s", secretFilter.sanitize(verdictOpt.get().summary()).value());
+        if (!verdict.approved()) {
+            LOG.warnf("ArchitectGatekeeper rejected remediation diff: %s", secretFilter.sanitize(verdict.summary()).value());
             return false;
         }
         return true;

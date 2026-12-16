@@ -185,7 +185,8 @@ class GitWorktreeServiceTest {
         Files.createSymbolicLink(repo.resolve(".git/dev-agent-worktrees"), externalDir);
 
         GitWorktreeService service = new GitWorktreeService();
-        assertThatThrownBy(() -> service.allocateWorktree(repo, "TASK-416", "slug", configLoader.loadFromYaml("").isolation(), "target-agent"))
+        DevAgentConfig.IsolationConfig isolation = configLoader.loadFromYaml("").isolation();
+        assertThatThrownBy(() -> service.allocateWorktree(repo, "TASK-416", "slug", isolation, "target-agent"))
             .isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> service.removeWorktree(repo, "TASK-416", false, ""))
             .isInstanceOf(SecurityException.class);

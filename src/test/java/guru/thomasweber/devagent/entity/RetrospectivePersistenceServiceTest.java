@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
@@ -30,8 +31,9 @@ class RetrospectivePersistenceServiceTest {
 
         LessonRetrospective retro = LessonRetrospectiveMother.proposed("TASK-1");
         assertThat(service.saveRetrospective(retro)).isEqualTo(retro);
-        assertThat(service.saveRetrospective(null)).isNull();
-        assertThat(service.saveRetrospective(retro.toBuilder().taskRunId(null).build()).taskRunId()).isNull();
+        assertThatThrownBy(() -> service.saveRetrospective(null))
+            .isInstanceOf(NullPointerException.class);
+        assertThat(service.saveRetrospective(retro.toBuilder().taskRunId(0L).build()).taskRunId()).isZero();
     }
 
     @Test
@@ -39,8 +41,9 @@ class RetrospectivePersistenceServiceTest {
     void givenUninitializedPanache_whenSaveMetricLog_thenReturnsGracefulDefaults() {
         MetricLog metric = MetricLogMother.retrospective(1L);
         assertThat(service.saveMetricLog(metric)).isEqualTo(metric);
-        assertThat(service.saveMetricLog(null)).isNull();
-        assertThat(service.saveMetricLog(metric.toBuilder().taskRunId(null).build()).taskRunId()).isNull();
+        assertThatThrownBy(() -> service.saveMetricLog(null))
+            .isInstanceOf(NullPointerException.class);
+        assertThat(service.saveMetricLog(metric.toBuilder().taskRunId(0L).build()).taskRunId()).isZero();
     }
 
     @Test

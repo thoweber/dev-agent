@@ -19,8 +19,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
-import static java.util.Objects.isNull;
-
 /**
  * Application service orchestrating backend build execution across dynamic build systems (Axis 1 SPI).
  * Coordinates repository discovery, command synthesis, subprocess lifecycle with timeouts,
@@ -31,6 +29,8 @@ public class BackendBuildService {
 
     public static final String DEFAULT_TARGET_DIR = TargetDir.DEFAULT_VALUE;
     public static final Duration DEFAULT_TIMEOUT = Duration.ofMinutes(5);
+
+    private static final String PROJECT_ROOT_REQUIRED = "projectRoot must not be null";
 
     private final WorkspaceContextResolver contextResolver;
     private final SubprocessExecutor subprocessExecutor;
@@ -125,7 +125,7 @@ public class BackendBuildService {
     }
 
     public List<DependencyCoordinate> extractChangedDependencies(Path projectRoot, String unifiedDiff) {
-        Objects.requireNonNull(projectRoot, "projectRoot must not be null");
+        Objects.requireNonNull(projectRoot, PROJECT_ROOT_REQUIRED);
         if (unifiedDiff.isBlank()) {
             return List.of();
         }
@@ -137,7 +137,7 @@ public class BackendBuildService {
     }
 
     public boolean hasApplicableBuildSystem(Path projectRoot) {
-        Objects.requireNonNull(projectRoot, "projectRoot must not be null");
+        Objects.requireNonNull(projectRoot, PROJECT_ROOT_REQUIRED);
         if (contextResolver.hasRegisteredBackendBuildSystems()) {
             return contextResolver.resolveBackendBuildSystem(projectRoot).isPresent();
         }
@@ -145,7 +145,7 @@ public class BackendBuildService {
     }
 
     public Optional<String> resolveSonarProjectKey(Path projectRoot) {
-        Objects.requireNonNull(projectRoot, "projectRoot must not be null");
+        Objects.requireNonNull(projectRoot, PROJECT_ROOT_REQUIRED);
         if (contextResolver.hasRegisteredBackendBuildSystems()) {
             return contextResolver.resolveBackendBuildSystem(projectRoot)
                 .flatMap(buildSystem -> buildSystem.resolveSonarProjectKey(projectRoot));
@@ -188,7 +188,7 @@ public class BackendBuildService {
     }
 
     private Optional<BackendBuildSystem> resolveBuildSystemOptional(Path projectRoot) {
-        Objects.requireNonNull(projectRoot, "projectRoot must not be null");
+        Objects.requireNonNull(projectRoot, PROJECT_ROOT_REQUIRED);
         if (!contextResolver.hasRegisteredBackendBuildSystems()) {
             return Optional.empty();
         }
@@ -196,7 +196,7 @@ public class BackendBuildService {
     }
 
     public static boolean hasBackendBuildMarker(Path projectRoot) {
-        Objects.requireNonNull(projectRoot, "projectRoot must not be null");
+        Objects.requireNonNull(projectRoot, PROJECT_ROOT_REQUIRED);
         return Files.isRegularFile(projectRoot.resolve("pom.xml"))
             || Files.isRegularFile(projectRoot.resolve("build.gradle"))
             || Files.isRegularFile(projectRoot.resolve("build.gradle.kts"));
@@ -211,8 +211,11 @@ public class BackendBuildService {
     }
 
     private DevAgentConfig loadWorkspaceConfig() {
-        Path configFile = contextResolver.resolveConfigFile();
-        if (isNull(configFile) || !Files.isRegularFile(configFile)) {
+        Path configFile = Objects.requireNonNullElse(
+            contextResolver.resolveConfigFile(),
+            Path.of("nonexistent-dev-agent-config.yaml")
+        );
+        if (!Files.isRegularFile(configFile)) {
             return configLoader.loadFromYaml("");
         }
         return configLoader.load(configFile);
@@ -241,8 +244,8 @@ public class BackendBuildService {
         if (loadWorkspaceConfig().build().backend().devServices().enabled()) {
             return baseCommand;
         }
-        List<String> flags = convention.get().getTestExecutionFlags();
-        if (isNull(flags) || flags.isEmpty()) {
+        List<String> flags = Objects.requireNonNullElse(convention.get().getTestExecutionFlags(), List.of());
+        if (flags.isEmpty()) {
             return baseCommand;
         }
         List<String> combined = new ArrayList<>(baseCommand);

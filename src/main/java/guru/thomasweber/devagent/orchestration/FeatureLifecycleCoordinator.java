@@ -30,8 +30,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
-import static java.util.Objects.nonNull;
-
 /**
  * Application-layer coordinator orchestrating cognitive TDD synthesis, isolated build verification,
  * remote PR delivery, and retrospective learning atop {@link WorktreeTaskExecutor} (ADR-015).
@@ -244,7 +242,7 @@ public class FeatureLifecycleCoordinator {
         if (deliveryOutcome.skipped()) {
             return buildOutcome;
         }
-        if (nonNull(request.out()) && !deliveryOutcome.summaryMessage().isBlank()) {
+        if (!deliveryOutcome.summaryMessage().isBlank()) {
             request.out().println("[dev-agent] " + deliveryOutcome.summaryMessage());
         }
         if (deliveryOutcome.executed() && !deliveryOutcome.deliverySucceeded()) {
@@ -256,7 +254,7 @@ public class FeatureLifecycleCoordinator {
                 .build();
         }
         String lastMessage = buildOutcome.lastMessage();
-        if (nonNull(request.out()) && !deliveryOutcome.summaryMessage().isBlank()) {
+        if (!deliveryOutcome.summaryMessage().isBlank()) {
             lastMessage = deliveryOutcome.summaryMessage();
         }
         return buildOutcome.toBuilder()
@@ -279,7 +277,7 @@ public class FeatureLifecycleCoordinator {
         Optional<TaskRun> savedRunOpt = worktreeTaskExecutor.persistTaskRun(
             terminalOutcome, request.allocation(), request.instruction(), cognitiveResult.approvedPlanJson()
         );
-        Long taskRunId = savedRunOpt.map(TaskRun::id).orElse(null);
+        long taskRunId = savedRunOpt.map(TaskRun::id).orElse(0L);
         if (deliveryOutcome.skipped()) {
             worktreeTaskExecutor.commitPendingLocalChangesSafely(executionRoot, terminalOutcome.taskId());
         }
@@ -297,7 +295,7 @@ public class FeatureLifecycleCoordinator {
                     .projectId(terminalOutcome.projectId())
                     .taskRunId(taskRunId)
                     .taskId(terminalOutcome.taskId())
-                    .prNumber(extractPrNumber(deliveryOutcome).orElse(null))
+                    .prNumber(extractPrNumber(deliveryOutcome).orElse(0))
                     .firstCandidateSha(firstCandidateSha)
                     .initialPrSha(initialPrSha)
                     .finalCommitSha(finalCommitSha)

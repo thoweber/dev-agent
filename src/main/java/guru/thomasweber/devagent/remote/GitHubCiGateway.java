@@ -11,7 +11,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 
 
 /**
@@ -54,13 +53,13 @@ public class GitHubCiGateway {
         int page = 1;
         boolean hasMorePages = true;
         while (page <= MAX_PAGES && hasMorePages) {
-            Optional<GitHubDtos.CheckRunsResponse> responseOpt = Optional.ofNullable(
-                restClient.listCheckRuns(authHeader, coord.owner(), coord.repo(), headSha, PAGE_SIZE, page)
+            GitHubDtos.CheckRunsResponse response = Objects.requireNonNullElseGet(
+                restClient.listCheckRuns(authHeader, coord.owner(), coord.repo(), headSha, PAGE_SIZE, page),
+                () -> new GitHubDtos.CheckRunsResponse(0, List.of())
             );
-            if (responseOpt.isEmpty() || responseOpt.get().checkRuns().isEmpty()) {
+            if (response.checkRuns().isEmpty()) {
                 hasMorePages = false;
             } else {
-                GitHubDtos.CheckRunsResponse response = responseOpt.get();
                 for (GitHubDtos.CheckRunItem item : response.checkRuns()) {
                     runs.add(toDomain(item, ""));
                 }

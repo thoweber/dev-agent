@@ -97,9 +97,11 @@ public class WorktreeTaskExecutor {
         PrintWriter err
     ) {
         public ExecutionRequest {
+            allocation = Objects.requireNonNullElseGet(allocation, () -> WorktreeAllocation.builder().build());
             baseCommit = Objects.requireNonNullElse(baseCommit, "");
             instruction = Objects.requireNonNullElse(instruction, "");
             targetDir = Objects.requireNonNullElse(targetDir, TargetDir.DEFAULT);
+            out = Objects.requireNonNullElseGet(out, () -> new PrintWriter(Writer.nullWriter()));
             err = Objects.requireNonNullElseGet(err, () -> new PrintWriter(Writer.nullWriter()));
         }
     }
@@ -192,15 +194,16 @@ public class WorktreeTaskExecutor {
         socketService.writeHeartbeat(repoRoot, verifying);
 
         if (buildService.hasApplicableBuildSystem(executionRoot)) {
-            Optional<SanitizedLog> logOpt = Optional.ofNullable(
-                buildService.compile(executionRoot, "", targetDir.value())
+            SanitizedLog log = Objects.requireNonNullElseGet(
+                buildService.compile(executionRoot, "", targetDir.value()),
+                () -> SanitizedLog.builder().build()
             );
-            if (logOpt.isPresent() && (logOpt.get().exitCode() != 0 || logOpt.get().hasErrors())) {
+            if (log.exitCode() != 0 || log.hasErrors()) {
                 return verifying.toBuilder()
                     .status(TaskStatus.FAILED)
                     .phase(TaskStatus.FAILED.name())
                     .updatedAt(Instant.now())
-                    .lastMessage("Build verification failed with exit code " + logOpt.get().exitCode())
+                    .lastMessage("Build verification failed with exit code " + log.exitCode())
                     .build();
             }
         }
@@ -247,9 +250,8 @@ public class WorktreeTaskExecutor {
         if (!request.baseCommit().isBlank()) {
             return Optional.of(request.baseCommit());
         }
-        Optional<WorktreeAllocation> allocationOpt = Optional.ofNullable(request.allocation());
-        if (allocationOpt.isPresent() && !allocationOpt.get().baseCommit().isBlank()) {
-            return Optional.of(allocationOpt.get().baseCommit());
+        if (!request.allocation().baseCommit().isBlank()) {
+            return Optional.of(request.allocation().baseCommit());
         }
         return resolveBaseCommit(initialState.projectId(), initialState.taskId(), executionRoot);
     }

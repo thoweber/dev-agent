@@ -303,7 +303,7 @@ class RetrospectiveDistillationServiceTest {
                 .build()
         );
         assertThat(remoteTurnNullConfig.llmInvoked()).isTrue();
-        assertThat(remoteTurnNullConfig.retrospective().targetRuleSlug()).isNull();
+        assertThat(remoteTurnNullConfig.retrospective().targetRuleSlug()).isEmpty();
     }
 
     @Test
@@ -332,7 +332,7 @@ class RetrospectiveDistillationServiceTest {
                 .config(customDirsConfig.learning())
                 .build()
         );
-        assertThat(nullRepoOutcome.retrospective().lessonMarkdownPath()).isNull();
+        assertThat(nullRepoOutcome.retrospective().lessonMarkdownPath()).isEmpty();
     }
 
     @Test

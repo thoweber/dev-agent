@@ -288,8 +288,6 @@ public class CognitiveTddPipeline {
 
     private static final class ImplementationProgress {
 
-        private static final int DEFAULT_MAX_RETRIES = 3;
-
         private final PipelineRequest request;
         private final int maxRetries;
         private final String approvedPlanJson;

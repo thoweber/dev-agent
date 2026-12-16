@@ -49,13 +49,19 @@ public class WorktreeVerificationService {
             return Optional.empty();
         }
         emitInfo(taskId, "Compiling and running local tests");
-        Optional<SanitizedLog> compileLogOpt = Optional.ofNullable(buildService.compile(worktreePath, "", targetDir));
-        if (compileLogOpt.isPresent() && (compileLogOpt.get().exitCode() != 0 || compileLogOpt.get().hasErrors())) {
-            return Optional.of(formatBuildErrors("Compilation failed", compileLogOpt.get()));
+        SanitizedLog compileLog = Objects.requireNonNullElseGet(
+            buildService.compile(worktreePath, "", targetDir),
+            () -> SanitizedLog.builder().build()
+        );
+        if (compileLog.exitCode() != 0 || compileLog.hasErrors()) {
+            return Optional.of(formatBuildErrors("Compilation failed", compileLog));
         }
-        Optional<SanitizedLog> testLogOpt = Optional.ofNullable(buildService.test(worktreePath, "", "*Test", targetDir));
-        if (testLogOpt.isPresent() && (testLogOpt.get().exitCode() != 0 || testLogOpt.get().hasErrors())) {
-            return Optional.of(formatBuildErrors("Tests failed", testLogOpt.get()));
+        SanitizedLog testLog = Objects.requireNonNullElseGet(
+            buildService.test(worktreePath, "", "*Test", targetDir),
+            () -> SanitizedLog.builder().build()
+        );
+        if (testLog.exitCode() != 0 || testLog.hasErrors()) {
+            return Optional.of(formatBuildErrors("Tests failed", testLog));
         }
         return Optional.empty();
     }
