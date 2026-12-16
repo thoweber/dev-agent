@@ -1,6 +1,9 @@
 package guru.thomasweber.devagent.workspace;
 
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.ProjectId;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
@@ -46,7 +49,7 @@ class WorktreeTaskExecutorTest {
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
 
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, "", "target-custom"))
+        when(buildService.compile(worktreeDir, "", TargetDir.of("target-custom")))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
         TaskRun existing = TaskRunMother.builder("TASK-EX-1")
             .branch("feature/TASK-EX-1-demo")
@@ -55,7 +58,7 @@ class WorktreeTaskExecutorTest {
             .userStory("Original story")
             .retryCount(3)
             .build();
-        when(persistenceService.findByProjectAndTask("proj-1", "TASK-EX-1")).thenReturn(Optional.of(existing));
+        when(persistenceService.findByProjectAndTask(ProjectId.fromCoordinate("proj-1").idString(), "TASK-EX-1")).thenReturn(Optional.of(existing));
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
 
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
@@ -67,8 +70,8 @@ class WorktreeTaskExecutorTest {
             worktreeService
         );
         WorktreeState initial = WorktreeStateMother.builder("TASK-EX-1")
-            .projectId("proj-1")
-            .branch("feature/TASK-EX-1-demo")
+            .projectId(ProjectId.fromCoordinate("proj-1"))
+            .branch(BranchName.of("feature/TASK-EX-1-demo"))
             .build();
         WorktreeAllocation allocation = WorktreeAllocation.builder()
             .taskId("TASK-EX-1")
@@ -107,7 +110,7 @@ class WorktreeTaskExecutorTest {
 
         verify(syncService).projectToMarkdown(savedCaptor.getValue());
         verify(alertService).notifyTaskOutcome(tempDir, result);
-        verify(worktreeService).removeWorktree(tempDir, "TASK-EX-1", false, "feature/TASK-EX-1-demo");
+        verify(worktreeService).removeWorktree(tempDir, TaskId.of("TASK-EX-1"), false, "feature/TASK-EX-1-demo");
     }
 
     @Test
@@ -123,10 +126,10 @@ class WorktreeTaskExecutorTest {
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
 
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, "", "target-agent"))
+        when(buildService.compile(worktreeDir, "", TargetDir.DEFAULT))
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(2).build())
             .thenThrow(new IllegalStateException("compile exploded token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234"));
-        when(persistenceService.findByProjectAndTask("proj-1", "TASK-EX-2")).thenReturn(Optional.empty());
+        when(persistenceService.findByProjectAndTask(ProjectId.fromCoordinate("proj-1").idString(), "TASK-EX-2")).thenReturn(Optional.empty());
         when(persistenceService.saveTask(any(TaskRun.class))).thenThrow(new IllegalStateException("db offline"));
 
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
@@ -138,8 +141,8 @@ class WorktreeTaskExecutorTest {
             worktreeService
         );
         WorktreeState initial = WorktreeStateMother.builder("TASK-EX-2")
-            .projectId("proj-1")
-            .branch("feature/TASK-EX-2-fail")
+            .projectId(ProjectId.fromCoordinate("proj-1"))
+            .branch(BranchName.of("feature/TASK-EX-2-fail"))
             .build();
         StringWriter errWriter = new StringWriter();
         PrintWriter err = new PrintWriter(errWriter);
@@ -155,7 +158,7 @@ class WorktreeTaskExecutorTest {
                 .build()
         );
         assertThat(failedCompile.status()).isEqualTo(TaskStatus.FAILED);
-        assertThat(failedCompile.lastMessage()).contains("exit code 1");
+        assertThat(failedCompile.lastMessage().value()).contains("exit code 1");
 
         WorktreeState failedException = executor.executeInWorktree(
             WorktreeTaskExecutor.ExecutionRequest.builder()
@@ -169,7 +172,7 @@ class WorktreeTaskExecutorTest {
                 .build()
         );
         assertThat(failedException.status()).isEqualTo(TaskStatus.FAILED);
-        assertThat(failedException.lastMessage()).contains("compile exploded");
+        assertThat(failedException.lastMessage().value()).contains("compile exploded");
         assertThat(errWriter.toString())
             .contains("compile exploded")
             .doesNotContain("ghp_1234567890abcdefghijklmnopqrstuvwxyz1234");
@@ -188,7 +191,7 @@ class WorktreeTaskExecutorTest {
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
 
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, "", TargetDir.DEFAULT_VALUE))
+        when(buildService.compile(worktreeDir, "", TargetDir.DEFAULT))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(1).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
 
@@ -201,8 +204,8 @@ class WorktreeTaskExecutorTest {
             worktreeService
         );
         WorktreeState initial = WorktreeStateMother.builder("TASK-SPI-1")
-            .projectId("proj-spi")
-            .branch("feature/TASK-SPI-1-custom")
+            .projectId(ProjectId.fromCoordinate("proj-spi"))
+            .branch(BranchName.of("feature/TASK-SPI-1-custom"))
             .build();
 
         WorktreeState failedByErrors = executor.executeInWorktree(
@@ -235,7 +238,7 @@ class WorktreeTaskExecutorTest {
             .checkpointStash("existing-stash")
             .userStory("Old story")
             .build();
-        when(persistenceService.findByProjectAndTask("proj-spi", "TASK-SPI-1"))
+        when(persistenceService.findByProjectAndTask(ProjectId.fromCoordinate("proj-spi").idString(), "TASK-SPI-1"))
             .thenReturn(Optional.of(populatedExisting))
             .thenReturn(Optional.empty());
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -275,7 +278,7 @@ class WorktreeTaskExecutorTest {
             persistence,
             gitService
         );
-        WorktreeState state = WorktreeStateMother.builder("TASK-BASE").projectId("proj-b").build();
+        WorktreeState state = WorktreeStateMother.builder("TASK-BASE").projectId(ProjectId.fromCoordinate("proj-b")).build();
         WorktreeAllocation allocWithBase = WorktreeAllocation.builder()
             .taskId("TASK-BASE")
             .branch("feature/TASK-BASE")
@@ -291,7 +294,7 @@ class WorktreeTaskExecutorTest {
             WorktreeTaskExecutor.ExecutionRequest.builder().allocation(allocWithBase).build(), state, tempDir
         )).contains("alloc-sha");
 
-        when(persistence.findByProjectAndTask("proj-b", "TASK-BASE"))
+        when(persistence.findByProjectAndTask(ProjectId.fromCoordinate("proj-b").idString(), "TASK-BASE"))
             .thenReturn(Optional.of(TaskRunMother.builder("TASK-BASE").baseCommit("db-sha").build()))
             .thenThrow(new IllegalStateException("db unavailable"))
             .thenReturn(Optional.empty());

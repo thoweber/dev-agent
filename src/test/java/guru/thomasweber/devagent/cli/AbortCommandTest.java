@@ -3,6 +3,7 @@ package guru.thomasweber.devagent.cli;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
+import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.TaskRunMother;
@@ -133,7 +134,7 @@ class AbortCommandTest {
         try (destroySleeper; PrintWriter outWriter = new PrintWriter(out)) {
             WorktreeState active = WorktreeStateMother.active("TASK-KILL-1", sleeper.pid())
                 .toBuilder()
-                .branch("feature/TASK-KILL-1-demo")
+                .branch(BranchName.of("feature/TASK-KILL-1-demo"))
                 .build();
             socketService.writeHeartbeat(tempDir, active);
 
@@ -175,7 +176,7 @@ class AbortCommandTest {
     void testAbortWithDeleteBranchFlag() throws IOException {
         StateSocketService socketService = JacksonTestFixture.stateSocketService();
         socketService.writeHeartbeat(tempDir, WorktreeStateMother.crashed("TASK-DEL-1").toBuilder()
-            .branch("feature/TASK-DEL-1-old")
+            .branch(BranchName.of("feature/TASK-DEL-1-old"))
             .build());
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         TaskPersistenceService persistenceService = mock(TaskPersistenceService.class);
@@ -205,7 +206,7 @@ class AbortCommandTest {
             WorktreeState recycled = WorktreeStateMother.active("TASK-RECYCLED", sleeper.pid())
                 .toBuilder()
                 .pidStartedAt(Instant.now().minusSeconds(3600))
-                .branch("feature/TASK-RECYCLED-demo")
+                .branch(BranchName.of("feature/TASK-RECYCLED-demo"))
                 .build();
             socketService.writeHeartbeat(tempDir, recycled);
 

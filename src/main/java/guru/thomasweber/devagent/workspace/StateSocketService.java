@@ -1,6 +1,8 @@
 package guru.thomasweber.devagent.workspace;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.ChatMessage;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.WorkerProcess;
 import guru.thomasweber.devagent.model.WorktreeState;
@@ -54,7 +56,7 @@ public class StateSocketService {
     }
 
     public void writeHeartbeat(Path repoRoot, WorktreeState state) {
-        TaskId safeTaskId = TaskId.of(state.taskId());
+        TaskId safeTaskId = state.taskId();
         WorktreeLayout layout = layoutFor(repoRoot);
         Path stateFile = layout.stateFile(safeTaskId);
         Path worktreeDir = Objects.requireNonNullElseGet(stateFile.getParent(), () -> Path.of("."));
@@ -136,13 +138,14 @@ public class StateSocketService {
     }
 
     private WorktreeState sanitizeState(WorktreeState state) {
-        String cleanMessage = state.lastMessage();
+        ChatMessage cleanMessage = state.lastMessage();
         if (!cleanMessage.isBlank()) {
-            cleanMessage = secretFilter.sanitize(cleanMessage).value();
+            cleanMessage = ChatMessage.of(secretFilter.sanitize(cleanMessage.value()).value());
         }
-        String cleanBranch = state.branch();
-        if (!cleanBranch.isBlank()) {
-            cleanBranch = secretFilter.sanitize(cleanBranch).value();
+        BranchName cleanBranch = state.branch();
+        String sanitizedBranch = secretFilter.sanitize(cleanBranch.value()).value();
+        if (!sanitizedBranch.equals(cleanBranch.value())) {
+            cleanBranch = BranchName.of(sanitizedBranch.replace("***", ""));
         }
         return state.toBuilder()
             .branch(cleanBranch)

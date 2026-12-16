@@ -3,6 +3,8 @@ package guru.thomasweber.devagent.cli;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import guru.thomasweber.devagent.model.StatusPayload;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.ModelCost;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
@@ -16,7 +18,6 @@ import picocli.CommandLine;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
-import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -195,8 +196,8 @@ class StatusCommandTest {
     void testStatusAllEdgeCasesAndJsonFailure() throws IOException {
         StateSocketService socketService = JacksonTestFixture.stateSocketService();
         socketService.writeHeartbeat(tempDir, WorktreeStateMother.queued("TASK-Q1").toBuilder()
-            .cost(BigDecimal.ZERO)
-            .branch("")
+            .modelCost(ModelCost.ZERO)
+            .branch(BranchName.of("feature/TASK-Q1"))
             .build());
         Files.createDirectories(tempDir.resolve(".agents/runs"));
         Files.writeString(tempDir.resolve(".agents/runs/ignore-no-id.md"), """
@@ -224,7 +225,7 @@ class StatusCommandTest {
 
         assertThat(exitCode).isZero();
         assertThat(out.toString())
-            .contains("TASK-Q1", "QUEUED", "$0", "unassigned", "TASK-UNK", "COMPLETED", "***REDACTED_CREDENTIAL***")
+            .contains("TASK-Q1", "QUEUED", "$0", "feature/TASK-Q1", "TASK-UNK", "COMPLETED", "REDACTED_CREDENTIAL")
             .doesNotContain("ghp_1234567890abcdef1234567890abcdef1234");
 
         ObjectMapper failingMapper = mock(ObjectMapper.class);

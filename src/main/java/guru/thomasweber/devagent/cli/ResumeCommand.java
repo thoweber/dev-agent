@@ -4,6 +4,9 @@ import io.quarkus.arc.Unremovable;
 import jakarta.enterprise.context.Dependent;
 import jakarta.inject.Inject;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.ChatMessage;
+import guru.thomasweber.devagent.model.Pid;
 import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskRun;
@@ -189,24 +192,29 @@ public class ResumeCommand extends BaseTaskCommand implements Callable<Integer> 
             WorkerProcess workerProcess = WorkerProcess.of(pid);
             WorktreeState resumedState = socketService.readState(repoRoot, targetTaskId)
                 .map(existing -> existing.toBuilder()
-                    .pid(workerProcess.pid())
+                    .pid(Pid.of(workerProcess.pid()))
                     .pidStartedAt(workerProcess.startedAt().orElse(Instant.EPOCH))
                     .updatedAt(Instant.now())
-                    .lastMessage("Resumed detached worker")
+                    .lastMessage(ChatMessage.of("Resumed detached worker"))
                     .build())
-                .orElseGet(() -> WorktreeState.builder()
-                    .taskId(targetTaskId)
-                    .projectId(task.projectId())
-                    .status(task.status())
-                    .phase(task.currentPhase())
-                    .pid(workerProcess.pid())
-                    .pidStartedAt(workerProcess.startedAt().orElse(Instant.EPOCH))
-                    .branch(task.branch())
-                    .worktreePath(resolveEffectiveWorktreeDir(repoRoot, targetTaskId).toString())
-                    .startedAt(task.createdAt())
-                    .updatedAt(Instant.now())
-                    .lastMessage("Resumed detached worker")
-                    .build());
+                .orElseGet(() -> {
+                    TaskId safeTaskId = TaskId.of(targetTaskId);
+                    BranchName branchName = task.branch().isBlank()
+                        ? BranchName.forTask(safeTaskId)
+                        : BranchName.of(task.branch());
+                    return WorktreeState.builder()
+                        .taskId(safeTaskId)
+                        .projectId(parseProjectId(task.projectId()))
+                        .status(task.status())
+                        .pid(Pid.of(workerProcess.pid()))
+                        .pidStartedAt(workerProcess.startedAt().orElse(Instant.EPOCH))
+                        .branch(branchName)
+                        .worktreePath(resolveEffectiveWorktreeDir(repoRoot, targetTaskId))
+                        .startedAt(task.createdAt())
+                        .updatedAt(Instant.now())
+                        .lastMessage(ChatMessage.of("Resumed detached worker"))
+                        .build();
+                });
             socketService.writeHeartbeat(repoRoot, resumedState);
             persistenceService.saveTask(task.toBuilder().pid(pid).updatedAt(Instant.now()).build());
             out.println(RESUMING_TASK_PREFIX + targetTaskId + " (PID " + pid + ")");
@@ -215,6 +223,17 @@ public class ResumeCommand extends BaseTaskCommand implements Callable<Integer> 
 
         out.println(RESUMING_TASK_PREFIX + targetTaskId);
         return 0;
+    }
+
+    private static ProjectId parseProjectId(String raw) {
+        if (raw.isBlank()) {
+            return ProjectId.fromCoordinate("unknown");
+        }
+        try {
+            return ProjectId.fromString(raw);
+        } catch (IllegalArgumentException _) {
+            return ProjectId.fromCoordinate(raw);
+        }
     }
 
     private Optional<String> validateTaskEligibility(Path repoRoot, TaskRun task, String targetTaskId) {

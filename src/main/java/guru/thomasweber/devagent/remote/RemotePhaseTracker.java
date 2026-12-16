@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.remote;
 
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
+import guru.thomasweber.devagent.model.ChatMessage;
 import guru.thomasweber.devagent.model.TaskStateChangeEvent;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeState;
@@ -51,17 +52,16 @@ public class RemotePhaseTracker {
         SanitizedOutput sanitized = secretFilter.sanitize(message);
         WorktreeState updated = state.toBuilder()
             .status(TaskStatus.CI_POLLING)
-            .phase(phase)
             .updatedAt(now)
-            .lastMessage(sanitized.value())
+            .lastMessage(ChatMessage.of(sanitized.value()))
             .build();
         socketService.writeHeartbeat(repoRoot, updated);
         if (nonNull(persistenceService)) {
             try {
                 persistenceService.recordStateChange(
                     TaskStateChangeEvent.builder()
-                        .projectId(state.projectId())
-                        .taskId(state.taskId())
+                        .projectId(state.projectId().idString())
+                        .taskId(state.taskId().value())
                         .newStatus(TaskStatus.CI_POLLING)
                         .phaseName(phase)
                         .stepSummary(sanitized.value())

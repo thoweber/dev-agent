@@ -16,6 +16,7 @@ import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
 import guru.thomasweber.devagent.workspace.BackendBuildService;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
+import guru.thomasweber.devagent.workspace.TargetDir;
 import guru.thomasweber.devagent.workspace.SubprocessExecutor;
 import guru.thomasweber.devagent.workspace.WorkspaceContextResolver;
 import org.junit.jupiter.api.DisplayName;
@@ -129,9 +130,9 @@ class RemoteCiHealingServiceTest {
 
         BackendBuildService buildService = mock(BackendBuildService.class);
         when(buildService.hasApplicableBuildSystem(tempDir)).thenReturn(true);
-        when(buildService.compile(tempDir, "", "target-agent"))
+        when(buildService.compile(tempDir, "", TargetDir.DEFAULT))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
-        when(buildService.test(tempDir, "", "*Test", "target-agent"))
+        when(buildService.test(tempDir, "", "*Test", TargetDir.DEFAULT))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
 
         ArchitectGatekeeper gatekeeper = mock(ArchitectGatekeeper.class);
@@ -295,7 +296,7 @@ class RemoteCiHealingServiceTest {
 
         BackendBuildService buildService = mock(BackendBuildService.class);
         when(buildService.hasApplicableBuildSystem(tempDir)).thenReturn(true);
-        when(buildService.compile(tempDir, "", "target-agent"))
+        when(buildService.compile(tempDir, "", TargetDir.DEFAULT))
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(1).build());
 
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
@@ -388,10 +389,10 @@ class RemoteCiHealingServiceTest {
 
         BackendBuildService buildService = mock(BackendBuildService.class);
         when(buildService.hasApplicableBuildSystem(tempDir)).thenReturn(true);
-        when(buildService.compile(tempDir, "", "target-agent"))
+        when(buildService.compile(tempDir, "", TargetDir.DEFAULT))
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(1).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
-        when(buildService.test(tempDir, "", "*Test", "target-agent"))
+        when(buildService.test(tempDir, "", "*Test", TargetDir.DEFAULT))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
 
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);

@@ -25,8 +25,8 @@ class GitExcludeManagerTest {
         Files.writeString(excludeFile, "# existing comment\n*.iml\n");
 
         GitExcludeManager manager = new GitExcludeManager();
-        manager.ensureExcluded(tempDir, "target-agent");
-        manager.ensureExcluded(tempDir, "target-agent/");
+        manager.ensureExcluded(tempDir, TargetDir.DEFAULT);
+        manager.ensureExcluded(tempDir, TargetDir.of("target-agent/"));
 
         List<String> lines = Files.readAllLines(excludeFile);
         assertThat(lines).contains("# existing comment", "*.iml", "target-agent/", ".cache-agent/", "state.json", "worker.log");
@@ -37,7 +37,7 @@ class GitExcludeManagerTest {
     @DisplayName("Given directory without .git - when ensureExcluded called - then skips gracefully")
     void givenNonGitDirectory_whenEnsureExcluded_thenSkipsGracefully() {
         GitExcludeManager manager = new GitExcludeManager();
-        manager.ensureExcluded(tempDir, "target-agent");
+        manager.ensureExcluded(tempDir, TargetDir.DEFAULT);
 
         assertThat(tempDir.resolve(".git")).doesNotExist();
     }
@@ -51,7 +51,7 @@ class GitExcludeManagerTest {
         Files.createSymbolicLink(excludeFile, externalFile);
 
         GitExcludeManager manager = new GitExcludeManager();
-        assertThatThrownBy(() -> manager.ensureExcluded(tempDir, "target-agent"))
+        assertThatThrownBy(() -> manager.ensureExcluded(tempDir, TargetDir.DEFAULT))
             .isInstanceOf(SecurityException.class)
             .hasMessageContaining("Symbolic link");
         Files.deleteIfExists(externalFile);
@@ -61,12 +61,12 @@ class GitExcludeManagerTest {
     @DisplayName("Given null repoRoot or blank targetDir - when ensureExcluded called - then handles gracefully")
     void givenNullRepoRootOrBlankTargetDir_whenEnsureExcluded_thenHandlesGracefully() throws IOException {
         GitExcludeManager manager = new GitExcludeManager();
-        assertThatThrownBy(() -> manager.ensureExcluded(null, "target-agent"))
+        assertThatThrownBy(() -> manager.ensureExcluded(null, TargetDir.DEFAULT))
             .isInstanceOf(NullPointerException.class);
 
         Files.createDirectories(tempDir.resolve(".git"));
-        manager.ensureExcluded(tempDir, "   ");
-        manager.ensureExcluded(tempDir, "");
+        manager.ensureExcluded(tempDir, TargetDir.of("   "));
+        manager.ensureExcluded(tempDir, TargetDir.of(""));
 
         Path excludeFile = tempDir.resolve(".git/info/exclude");
         assertThat(Files.readAllLines(excludeFile)).contains("target-agent/", ".cache-agent/");
@@ -82,7 +82,7 @@ class GitExcludeManagerTest {
         Files.writeString(worktreeRoot.resolve(".git"), "gitdir: " + worktreeGitDir + "\n");
 
         GitExcludeManager manager = new GitExcludeManager();
-        manager.ensureExcluded(worktreeRoot, "target-agent");
+        manager.ensureExcluded(worktreeRoot, TargetDir.DEFAULT);
 
         assertThat(Files.readAllLines(commonGit.resolve("info/exclude"))).contains("target-agent/", "state.json");
     }
@@ -95,12 +95,12 @@ class GitExcludeManagerTest {
         Files.writeString(wt1.resolve(".git"), "gitdir: ../relgit\n");
 
         GitExcludeManager manager = new GitExcludeManager();
-        manager.ensureExcluded(wt1, "target-agent");
+        manager.ensureExcluded(wt1, TargetDir.DEFAULT);
         assertThat(Files.readAllLines(relGitDir.resolve("info/exclude"))).contains("target-agent/");
 
         Path wt2 = Files.createDirectories(tempDir.resolve("wt2"));
         Files.writeString(wt2.resolve(".git"), "not-a-gitdir\n");
-        manager.ensureExcluded(wt2, "target-agent");
+        manager.ensureExcluded(wt2, TargetDir.DEFAULT);
         assertThat(wt2.resolve("info/exclude")).doesNotExist();
     }
 
@@ -112,20 +112,20 @@ class GitExcludeManagerTest {
         Files.createSymbolicLink(repoA.resolve(".git"), targetDir);
 
         GitExcludeManager manager = new GitExcludeManager();
-        assertThatThrownBy(() -> manager.ensureExcluded(repoA, "target-agent"))
+        assertThatThrownBy(() -> manager.ensureExcluded(repoA, TargetDir.DEFAULT))
             .isInstanceOf(SecurityException.class);
 
         Path repoB = Files.createDirectories(tempDir.resolve("repoB"));
         Files.createDirectories(repoB.resolve(".git"));
         Files.createSymbolicLink(repoB.resolve(".git/info"), targetDir);
-        assertThatThrownBy(() -> manager.ensureExcluded(repoB, "target-agent"))
+        assertThatThrownBy(() -> manager.ensureExcluded(repoB, TargetDir.DEFAULT))
             .isInstanceOf(SecurityException.class);
 
         Path repoC = Files.createDirectories(tempDir.resolve("repoC"));
         Path symGitDir = tempDir.resolve("sym-gitdir");
         Files.createSymbolicLink(symGitDir, targetDir);
         Files.writeString(repoC.resolve(".git"), "gitdir: " + symGitDir + "\n");
-        assertThatThrownBy(() -> manager.ensureExcluded(repoC, "target-agent"))
+        assertThatThrownBy(() -> manager.ensureExcluded(repoC, TargetDir.DEFAULT))
             .isInstanceOf(SecurityException.class);
 
         Path repoD = Files.createDirectories(tempDir.resolve("repoD"));
@@ -133,7 +133,7 @@ class GitExcludeManagerTest {
         Path commonFile = Files.createTempFile("common", ".txt");
         Files.createSymbolicLink(realGitDir.resolve("commondir"), commonFile);
         Files.writeString(repoD.resolve(".git"), "gitdir: " + realGitDir + "\n");
-        assertThatThrownBy(() -> manager.ensureExcluded(repoD, "target-agent"))
+        assertThatThrownBy(() -> manager.ensureExcluded(repoD, TargetDir.DEFAULT))
             .isInstanceOf(SecurityException.class);
         Files.deleteIfExists(commonFile);
 
@@ -144,12 +144,12 @@ class GitExcludeManagerTest {
         Files.createSymbolicLink(symCommonDir, targetDir);
         Files.writeString(realGitDirE.resolve("commondir"), "../sym-commondir-target\n");
         Files.writeString(repoE.resolve(".git"), "gitdir: " + realGitDirE + "\n");
-        assertThatThrownBy(() -> manager.ensureExcluded(repoE, "target-agent"))
+        assertThatThrownBy(() -> manager.ensureExcluded(repoE, TargetDir.DEFAULT))
             .isInstanceOf(SecurityException.class);
 
         Path repoDirAsExclude = Files.createDirectories(tempDir.resolve("repoDirExclude"));
         Files.createDirectories(repoDirAsExclude.resolve(".git/info/exclude"));
-        assertThatThrownBy(() -> manager.ensureExcluded(repoDirAsExclude, "target-agent"))
+        assertThatThrownBy(() -> manager.ensureExcluded(repoDirAsExclude, TargetDir.DEFAULT))
             .isInstanceOf(WorkspaceException.class);
     }
 }

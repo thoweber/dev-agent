@@ -6,6 +6,7 @@ import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.CiCheckStatus;
 import guru.thomasweber.devagent.model.PullRequestRef;
 import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
+import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
 import guru.thomasweber.devagent.testutil.JacksonTestFixture;
@@ -475,8 +476,8 @@ class RemoteDeliveryOrchestratorTest {
     private RemoteDeliveryOrchestrator.DeliveryRequest createRequest(boolean offline, String yaml) {
         DevAgentConfig config = configLoader.loadFromYaml(yaml);
         WorktreeState state = WorktreeStateMother.builder("TASK-88")
-            .branch("feature/TASK-88")
-            .worktreePath(tempDir.toString())
+            .branch(BranchName.of("feature/TASK-88"))
+            .worktreePath(tempDir)
             .build();
         return RemoteDeliveryOrchestrator.DeliveryRequest.builder()
             .repoRoot(tempDir)

@@ -1,9 +1,16 @@
 package guru.thomasweber.devagent.testutil;
 
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.ChatMessage;
+import guru.thomasweber.devagent.model.ModelCost;
+import guru.thomasweber.devagent.model.Pid;
+import guru.thomasweber.devagent.model.ProjectId;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeState;
 
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.time.Instant;
 
 /**
@@ -11,7 +18,7 @@ import java.time.Instant;
  */
 public final class WorktreeStateMother {
 
-    public static final String DEFAULT_PROJECT_ID = "test-project-socket";
+    public static final ProjectId DEFAULT_PROJECT_ID = ProjectId.fromCoordinate("test-project-socket");
     public static final long DEAD_PID = 999999999L;
 
     private WorktreeStateMother() {}
@@ -19,56 +26,48 @@ public final class WorktreeStateMother {
     public static WorktreeState.WorktreeStateBuilder builder(String taskId) {
         Instant now = Instant.now();
         return WorktreeState.builder()
-            .taskId(taskId)
+            .taskId(TaskId.of(taskId))
             .projectId(DEFAULT_PROJECT_ID)
             .status(TaskStatus.PLANNING)
-            .phase("PLANNING")
-            .tokens(0L)
-            .cost(BigDecimal.ZERO)
-            .branch("feature/" + taskId)
-            .worktreePath(".git/dev-agent-worktrees/" + taskId)
+            .modelCost(ModelCost.ZERO)
+            .branch(BranchName.of("feature/" + taskId))
+            .worktreePath(Path.of(".git/dev-agent-worktrees/" + taskId))
             .startedAt(now)
             .updatedAt(now)
-            .lastMessage("Initialized");
+            .lastMessage(ChatMessage.of("Initialized"));
     }
 
     public static WorktreeState active(String taskId, long pid) {
         return builder(taskId)
             .status(TaskStatus.VERIFYING)
-            .phase("VERIFYING")
-            .pid(pid)
-            .tokens(1200L)
-            .cost(new BigDecimal("0.05"))
-            .lastMessage("Executing Maven verification")
+            .pid(Pid.of(pid))
+            .modelCost(ModelCost.of(1200L, new BigDecimal("0.05")))
+            .lastMessage(ChatMessage.of("Executing Maven verification"))
             .build();
     }
 
     public static WorktreeState queued(String taskId) {
         return builder(taskId)
             .status(TaskStatus.QUEUED)
-            .phase("QUEUED")
-            .pid(0L)
-            .lastMessage("Waiting for available worker permit")
+            .pid(Pid.NONE)
+            .lastMessage(ChatMessage.of("Waiting for available worker permit"))
             .build();
     }
 
     public static WorktreeState crashed(String taskId) {
         return builder(taskId)
             .status(TaskStatus.GREEN_PATCH)
-            .phase("GREEN_PATCH")
-            .pid(DEAD_PID)
-            .lastMessage("Worker terminated unexpectedly")
+            .pid(Pid.of(DEAD_PID))
+            .lastMessage(ChatMessage.of("Worker terminated unexpectedly"))
             .build();
     }
 
     public static WorktreeState completed(String taskId) {
         return builder(taskId)
             .status(TaskStatus.COMPLETED)
-            .phase("COMPLETED")
-            .pid(DEAD_PID)
-            .tokens(2500L)
-            .cost(new BigDecimal("0.12"))
-            .lastMessage("Task completed successfully")
+            .pid(Pid.of(DEAD_PID))
+            .modelCost(ModelCost.of(2500L, new BigDecimal("0.12")))
+            .lastMessage(ChatMessage.of("Task completed successfully"))
             .build();
     }
 }

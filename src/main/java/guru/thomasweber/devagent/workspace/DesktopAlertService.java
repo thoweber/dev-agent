@@ -68,7 +68,7 @@ public class DesktopAlertService {
         String title = "dev-agent: " + state.taskId() + " " + state.status().name();
         String rawBody = "Task finished with status " + state.status().name();
         if (!state.lastMessage().isBlank()) {
-            rawBody = state.lastMessage();
+            rawBody = state.lastMessage().value();
         }
         String sanitizedTitle = secretFilter.sanitize(title).value();
         String sanitizedBody = secretFilter.sanitize(rawBody).value();

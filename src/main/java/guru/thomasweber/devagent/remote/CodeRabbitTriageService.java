@@ -5,6 +5,10 @@ import guru.thomasweber.devagent.cognitive.CodeRabbitTriageAiService;
 import guru.thomasweber.devagent.cognitive.RemoteRemediationAiService;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.model.ArchitecturalRecord;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.CommitMessage;
+import guru.thomasweber.devagent.model.CommitSha;
+import guru.thomasweber.devagent.workspace.TargetDir;
 import guru.thomasweber.devagent.model.DeliveryDuration;
 import guru.thomasweber.devagent.model.GitHubCoordinate;
 import guru.thomasweber.devagent.model.PullRequestRef;
@@ -273,14 +277,14 @@ public class CodeRabbitTriageService {
         );
         VerifiedBranchPublisher.VerificationOutcome commitOutcome = branchPublisher.verifyCommitAndPush(
             request.worktreePath(),
-            request.targetDir(),
-            runState.currentSha,
+            TargetDir.of(request.targetDir()),
+            CommitSha.of(runState.currentSha),
             formattedAdrs,
-            buildReviewCommitMessage(thread),
-            request.branch()
+            CommitMessage.of(buildReviewCommitMessage(thread)),
+            BranchName.of(request.branch())
         );
         if (commitOutcome == VerifiedBranchPublisher.VerificationOutcome.COMMITTED_AND_PUSHED) {
-            runState.currentSha = branchPublisher.resolveCurrentCommit(request.worktreePath());
+            runState.currentSha = branchPublisher.resolveCurrentCommit(request.worktreePath()).value();
             runState.pushedCommit = true;
             String reply = appendAutomatedMarker(buildReply(decision, "Applied code fix and verified locally."));
             gateway.replyAndResolveThread(request.coordinate(), request.token(), thread.threadId(), reply);

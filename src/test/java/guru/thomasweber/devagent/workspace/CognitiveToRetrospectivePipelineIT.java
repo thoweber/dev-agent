@@ -16,6 +16,8 @@ import guru.thomasweber.devagent.model.LessonRetrospective;
 import guru.thomasweber.devagent.model.RuleOutcome;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.orchestration.FeatureLifecycleCoordinator;
 import guru.thomasweber.devagent.testutil.GateVerdictMother;
@@ -112,11 +114,12 @@ class CognitiveToRetrospectivePipelineIT {
         when(architectGatekeeper.evaluate(anyString(), any(List.class)))
             .thenReturn(GateVerdictMother.approved());
 
-        String projectId = projectIdResolver.resolveForPath(repoRoot).idString();
+        ProjectId projectIdObj = projectIdResolver.resolveForPath(repoRoot);
+        String projectId = projectIdObj.idString();
         WorktreeState initial = WorktreeStateMother.builder("TASK-IT-CLEAN")
-            .projectId(projectId)
-            .branch(allocation.branch())
-            .worktreePath(allocation.worktreePath().toString())
+            .projectId(projectIdObj)
+            .branch(BranchName.of(allocation.branch()))
+            .worktreePath(allocation.worktreePath())
             .build();
 
         WorktreeState terminal = taskExecutor.execute(
@@ -168,11 +171,12 @@ class CognitiveToRetrospectivePipelineIT {
         when(architectGatekeeper.conductPostMortem(anyString(), anyString(), anyString()))
             .thenReturn(PostMortemVerdictMother.proposedNew());
 
-        String projectId = projectIdResolver.resolveForPath(repoRoot).idString();
+        ProjectId projectIdObj = projectIdResolver.resolveForPath(repoRoot);
+        String projectId = projectIdObj.idString();
         WorktreeState initial = WorktreeStateMother.builder("TASK-IT-LEARN")
-            .projectId(projectId)
-            .branch(allocation.branch())
-            .worktreePath(allocation.worktreePath().toString())
+            .projectId(projectIdObj)
+            .branch(BranchName.of(allocation.branch()))
+            .worktreePath(allocation.worktreePath())
             .build();
 
         WorktreeState terminal = taskExecutor.execute(

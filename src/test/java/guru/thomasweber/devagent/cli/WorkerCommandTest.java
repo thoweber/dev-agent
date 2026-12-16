@@ -14,6 +14,8 @@ import guru.thomasweber.devagent.model.CognitiveContext;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.UiEvent;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.orchestration.FeatureLifecycleCoordinator;
 import guru.thomasweber.devagent.spi.build.SanitizedLog;
@@ -30,6 +32,7 @@ import guru.thomasweber.devagent.workspace.PreCommitGateService;
 import guru.thomasweber.devagent.workspace.ProjectIdResolver;
 import guru.thomasweber.devagent.workspace.StateSocketService;
 import guru.thomasweber.devagent.workspace.StateSyncService;
+import guru.thomasweber.devagent.workspace.TargetDir;
 import guru.thomasweber.devagent.workspace.WorkspaceContextResolver;
 import guru.thomasweber.devagent.workspace.WorktreeTaskExecutor;
 import guru.thomasweber.devagent.workspace.WorktreeVerificationService;
@@ -87,7 +90,7 @@ class WorkerCommandTest {
         Optional<WorktreeState> state = socketService.readState(tempDir, "TASK-801");
         assertThat(state).isPresent();
         assertThat(state.get().status()).isEqualTo(TaskStatus.COMPLETED);
-        assertThat(state.get().worktreePath()).isEqualTo(worktreeDir.toString());
+        assertThat(state.get().worktreePath()).isEqualTo(worktreeDir);
         verify(alertService).notifyTaskOutcome(eq(tempDir.toAbsolutePath().normalize()), any(WorktreeState.class));
     }
 
@@ -104,7 +107,7 @@ class WorkerCommandTest {
         TaskPersistenceService persistenceService = mock(TaskPersistenceService.class);
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, "", "target-agent"))
+        when(buildService.compile(worktreeDir, "", TargetDir.DEFAULT))
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(1).build());
 
         WorkerCommand command = new WorkerCommand(
@@ -147,7 +150,7 @@ class WorkerCommandTest {
         TaskPersistenceService persistenceService = mock(TaskPersistenceService.class);
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, "", "target-custom"))
+        when(buildService.compile(worktreeDir, "", TargetDir.of("target-custom")))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
 
         WorkerCommand command = new WorkerCommand(
@@ -182,7 +185,7 @@ class WorkerCommandTest {
         BackendBuildService buildService = mock(BackendBuildService.class);
         TaskPersistenceService persistenceService = mock(TaskPersistenceService.class);
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
-        when(buildService.compile(worktreeDir, "", "target-agent"))
+        when(buildService.compile(worktreeDir, "", TargetDir.DEFAULT))
             .thenThrow(new IllegalStateException("build crash"));
 
         WorkerCommand command = new WorkerCommand(
@@ -212,7 +215,7 @@ class WorkerCommandTest {
         Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-805"));
         StateSocketService socketService = JacksonTestFixture.stateSocketService();
         socketService.writeHeartbeat(tempDir, WorktreeStateMother.builder("TASK-805")
-            .branch("feature/TASK-805-keep")
+            .branch(BranchName.of("feature/TASK-805-keep"))
             .build());
         TaskRun existing = TaskRunMother.builder("TASK-805")
             .branch("feature/TASK-805-keep")
@@ -249,7 +252,7 @@ class WorkerCommandTest {
         assertThat(savedCaptor.getValue().userStory()).isEqualTo("Existing story");
         assertThat(savedCaptor.getValue().retryCount()).isEqualTo(2);
         assertThat(savedCaptor.getValue().status()).isEqualTo(TaskStatus.COMPLETED);
-        verify(worktreeService).removeWorktree(tempDir.toRealPath(), "TASK-805", false, "feature/TASK-805-keep");
+        verify(worktreeService).removeWorktree(tempDir.toRealPath(), TaskId.of("TASK-805"), false, "feature/TASK-805-keep");
 
         // Now verify auto-prune-on-complete=false preserves worktree and non-blank instruction updates userStory
         Files.createDirectories(tempDir.resolve(".agents"));
@@ -259,7 +262,7 @@ class WorkerCommandTest {
                 auto-prune-on-complete: false
             """);
         assertThat(cmd.execute("--dir=" + tempDir, "--task-id=TASK-805", "--instruction=Updated story")).isZero();
-        verify(worktreeService).removeWorktree(tempDir.toRealPath(), "TASK-805", false, "feature/TASK-805-keep");
+        verify(worktreeService).removeWorktree(tempDir.toRealPath(), TaskId.of("TASK-805"), false, "feature/TASK-805-keep");
     }
 
     @Test

@@ -1,6 +1,10 @@
 package guru.thomasweber.devagent.remote;
 
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.CommitMessage;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
+import guru.thomasweber.devagent.workspace.TargetDir;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -10,7 +14,6 @@ import java.nio.file.Path;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class VerifiedBranchPublisherTest {
@@ -19,18 +22,13 @@ class VerifiedBranchPublisherTest {
     Path tempDir;
 
     @Test
-    @DisplayName("Given rollbackSafely with null or blank inputs - when called - then returns safely without git calls")
-    void givenNullOrBlankRollbackInputs_whenCalled_thenSkipsGitReset() {
+    @DisplayName("Given rollbackSafely with valid CommitSha and TargetDir - when called - then delegates to git reset")
+    void givenValidRollbackInputs_whenCalled_thenDelegatesToGitReset() {
         PrePushChangeVerifier verifier = mock(PrePushChangeVerifier.class);
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         VerifiedBranchPublisher publisher = new VerifiedBranchPublisher(verifier, worktreeService);
 
-        publisher.rollbackSafely(tempDir, "", "target-agent");
-        publisher.rollbackSafely(tempDir, "   ", "target-agent");
-
-        verifyNoInteractions(worktreeService);
-
-        publisher.rollbackSafely(tempDir, "sha-1", "target-agent");
+        publisher.rollbackSafely(tempDir, CommitSha.of("sha-1"), TargetDir.DEFAULT);
         verify(worktreeService).resetToBase(tempDir, "sha-1", "target-agent");
     }
 
@@ -41,7 +39,7 @@ class VerifiedBranchPublisherTest {
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         VerifiedBranchPublisher publisher = new VerifiedBranchPublisher(verifier, worktreeService);
 
-        when(verifier.verifyChanges(tempDir, "target-agent", "sha-1", "adrs"))
+        when(verifier.verifyChanges(tempDir, TargetDir.DEFAULT, "sha-1", "adrs"))
             .thenReturn(false)
             .thenReturn(true)
             .thenReturn(true);
@@ -50,12 +48,16 @@ class VerifiedBranchPublisherTest {
             .thenReturn(true);
         when(worktreeService.resolveCurrentCommit(tempDir)).thenReturn("sha-2");
 
-        assertThat(publisher.verifyCommitAndPush(tempDir, "target-agent", "sha-1", "adrs", "msg", "branch"))
+        CommitSha sha1 = CommitSha.of("sha-1");
+        CommitMessage msg = CommitMessage.of("msg");
+        BranchName branch = BranchName.of("branch");
+
+        assertThat(publisher.verifyCommitAndPush(tempDir, TargetDir.DEFAULT, sha1, "adrs", msg, branch))
             .isEqualTo(VerifiedBranchPublisher.VerificationOutcome.REJECTED_ROLLED_BACK);
-        assertThat(publisher.verifyCommitAndPush(tempDir, "target-agent", "sha-1", "adrs", "msg", "branch"))
+        assertThat(publisher.verifyCommitAndPush(tempDir, TargetDir.DEFAULT, sha1, "adrs", msg, branch))
             .isEqualTo(VerifiedBranchPublisher.VerificationOutcome.NO_CHANGES);
-        assertThat(publisher.verifyCommitAndPush(tempDir, "target-agent", "sha-1", "adrs", "msg", "branch"))
+        assertThat(publisher.verifyCommitAndPush(tempDir, TargetDir.DEFAULT, sha1, "adrs", msg, branch))
             .isEqualTo(VerifiedBranchPublisher.VerificationOutcome.COMMITTED_AND_PUSHED);
-        assertThat(publisher.resolveCurrentCommit(tempDir)).isEqualTo("sha-2");
+        assertThat(publisher.resolveCurrentCommit(tempDir)).isEqualTo(CommitSha.of("sha-2"));
     }
 }

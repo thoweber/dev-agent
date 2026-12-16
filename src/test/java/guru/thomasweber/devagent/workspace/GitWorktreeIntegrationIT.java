@@ -3,6 +3,7 @@ package guru.thomasweber.devagent.workspace;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
+import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import io.quarkus.test.junit.QuarkusTest;
@@ -67,8 +68,8 @@ class GitWorktreeIntegrationIT {
         assertThat(Files.readString(tempRepo.resolve(".git/info/exclude"))).contains("target-agent/");
 
         WorktreeState state = WorktreeStateMother.active("TASK-IT-WT", ProcessHandle.current().pid()).toBuilder()
-            .branch(allocation.branch())
-            .worktreePath(allocation.worktreePath().toString())
+            .branch(BranchName.of(allocation.branch()))
+            .worktreePath(allocation.worktreePath())
             .build();
         socketService.writeHeartbeat(tempRepo, state);
         assertThat(socketService.readState(tempRepo, "TASK-IT-WT")).isPresent();

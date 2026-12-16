@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.cli;
 
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
+import guru.thomasweber.devagent.model.ChatMessage;
 import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
@@ -84,9 +85,8 @@ public class AbortCommand extends BaseTaskCommand {
         if (socketOpt.isPresent()) {
             WorktreeState aborted = socketOpt.get().toBuilder()
                 .status(TaskStatus.ABORTED)
-                .phase(TaskStatus.ABORTED.name())
                 .updatedAt(Instant.now())
-                .lastMessage("Task aborted by user")
+                .lastMessage(ChatMessage.of("Task aborted by user"))
                 .build();
             socketService.writeHeartbeat(repoRoot, aborted);
         }
@@ -101,7 +101,7 @@ public class AbortCommand extends BaseTaskCommand {
         }
         abortedRunOpt.ifPresent(abortedRun -> syncAbortJournalSafely(repoRoot, abortedRun));
 
-        String branch = socketOpt.map(WorktreeState::branch)
+        String branch = socketOpt.map(state -> state.branch().value())
             .orElseGet(() -> persistedOpt.map(TaskRun::branch).orElse(""));
         worktreeService.removeWorktree(repoRoot, trimmedId, deleteBranch, branch);
     }
@@ -120,8 +120,8 @@ public class AbortCommand extends BaseTaskCommand {
             .taskId(trimmedId)
             .status(TaskStatus.ABORTED)
             .currentPhase(TaskStatus.ABORTED.name())
-            .branch(socketState.branch())
-            .pid(socketState.pid())
+            .branch(socketState.branch().value())
+            .pid(socketState.pid().value())
             .createdAt(socketState.startedAt())
             .updatedAt(Instant.now())
             .build();

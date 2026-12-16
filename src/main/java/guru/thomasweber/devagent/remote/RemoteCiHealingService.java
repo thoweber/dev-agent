@@ -5,6 +5,10 @@ import guru.thomasweber.devagent.cognitive.LoopCircuitBreaker;
 import guru.thomasweber.devagent.cognitive.RemoteRemediationAiService;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.model.ArchitecturalRecord;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.CommitMessage;
+import guru.thomasweber.devagent.model.CommitSha;
+import guru.thomasweber.devagent.workspace.TargetDir;
 import guru.thomasweber.devagent.model.CiCheckRun;
 import guru.thomasweber.devagent.model.CiCheckStatus;
 import guru.thomasweber.devagent.model.DeliveryDuration;
@@ -211,11 +215,11 @@ public class RemoteCiHealingService {
         int maxTurns = Math.max(0, request.budgetConfig().maxSelfHealingRetries());
         VerifiedBranchPublisher.VerificationOutcome commitOutcome = branchPublisher.verifyCommitAndPush(
             request.worktreePath(),
-            request.targetDir(),
-            currentSha,
+            TargetDir.of(request.targetDir()),
+            CommitSha.of(currentSha),
             formattedAdrs,
-            "fix(ci): resolve remote build failure (attempt " + attemptNumber + ")",
-            request.branch()
+            CommitMessage.of("fix(ci): resolve remote build failure (attempt " + attemptNumber + ")"),
+            BranchName.of(request.branch())
         );
         if (commitOutcome == VerifiedBranchPublisher.VerificationOutcome.REJECTED_ROLLED_BACK) {
             if (attemptNumber >= maxTurns) {
@@ -230,7 +234,7 @@ public class RemoteCiHealingService {
                 buildResult(CiCheckStatus.FAILED, currentSha, attemptNumber, "AI remediation produced no workspace changes for failing CI.")
             );
         }
-        String updatedSha = branchPublisher.resolveCurrentCommit(request.worktreePath());
+        String updatedSha = branchPublisher.resolveCurrentCommit(request.worktreePath()).value();
         circuitBreaker.recordSuccess(request.taskId());
         return new ContinueHealing(attemptNumber, updatedSha);
     }

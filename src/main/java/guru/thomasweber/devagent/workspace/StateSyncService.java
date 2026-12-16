@@ -3,6 +3,11 @@ package guru.thomasweber.devagent.workspace;
 import guru.thomasweber.devagent.workspace.MarkdownParserService.ParsedMarkdown;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.StepAudit;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.ChatMessage;
+import guru.thomasweber.devagent.model.ModelCost;
+import guru.thomasweber.devagent.model.Pid;
+import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStateChangeEvent;
@@ -20,7 +25,6 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Files;
-import java.math.BigDecimal;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -193,29 +197,39 @@ public class StateSyncService {
             return;
         }
         Optional<WorktreeState> existing = stateSocketService.readState(repoRoot, taskId);
-        long pid = existing.map(WorktreeState::pid).orElse(0L);
+        Pid pid = existing.map(WorktreeState::pid).orElse(Pid.NONE);
         if (taskRun.pid() > 0L) {
-            pid = taskRun.pid();
+            pid = Pid.of(taskRun.pid());
         }
-        String branch = existing.map(WorktreeState::branch).orElse("");
+        BranchName branch = existing.map(WorktreeState::branch)
+            .orElseGet(() -> BranchName.forTask(taskId));
         if (!taskRun.branch().isBlank()) {
-            branch = taskRun.branch();
+            branch = BranchName.of(taskRun.branch());
         }
         WorktreeState updated = WorktreeState.builder()
-            .taskId(taskId.value())
-            .projectId(taskRun.projectId())
+            .taskId(taskId)
+            .projectId(parseProjectId(taskRun.projectId()))
             .status(taskRun.status())
-            .phase(taskRun.currentPhase())
-            .tokens(existing.map(WorktreeState::tokens).orElse(0L))
-            .cost(existing.map(WorktreeState::cost).orElse(BigDecimal.ZERO))
+            .modelCost(existing.map(WorktreeState::modelCost).orElse(ModelCost.ZERO))
             .pid(pid)
             .branch(branch)
-            .worktreePath(worktreeDir.toString())
+            .worktreePath(worktreeDir)
             .startedAt(existing.map(WorktreeState::startedAt).orElse(taskRun.createdAt()))
             .updatedAt(taskRun.updatedAt())
-            .lastMessage(existing.map(WorktreeState::lastMessage).orElse(taskRun.currentPhase()))
+            .lastMessage(existing.map(WorktreeState::lastMessage).orElseGet(() -> ChatMessage.of(taskRun.currentPhase())))
             .build();
         stateSocketService.writeHeartbeat(repoRoot, updated);
+    }
+
+    private static ProjectId parseProjectId(String raw) {
+        if (raw.isBlank()) {
+            return ProjectId.fromCoordinate("unknown");
+        }
+        try {
+            return ProjectId.fromString(raw);
+        } catch (IllegalArgumentException _) {
+            return ProjectId.fromCoordinate(raw);
+        }
     }
 
     /**

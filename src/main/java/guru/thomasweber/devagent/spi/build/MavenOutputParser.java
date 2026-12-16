@@ -7,8 +7,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
-
 
 /**
  * Robust Maven build/test output parser and log sanitizer.
@@ -38,6 +38,20 @@ public class MavenOutputParser {
         "^[a-zA-Z0-9_$.]+(?:Exception|Error|Failure):\\s*.*"
     );
 
+    private static final List<Predicate<String>> MEANINGFUL_ERROR_RULES = List.of(
+        trimmed -> trimmed.startsWith("[ERROR]") && !trimmed.equals("[ERROR]") && !trimmed.equals("[ERROR] BUILD FAILURE"),
+        trimmed -> trimmed.contains("<<< FAILURE!") || trimmed.contains("<<< ERROR!"),
+        trimmed -> trimmed.contains("ERROR [") || trimmed.contains("FATAL ["),
+        trimmed -> trimmed.startsWith("Fatal error") || trimmed.startsWith("javac:"),
+        trimmed -> EXCEPTION_HEADER.matcher(trimmed).matches()
+    );
+
+    private static final List<Predicate<String>> CONTINUATION_RULES = List.of(
+        trimmed -> trimmed.startsWith("at ") || trimmed.startsWith("Caused by:") || trimmed.startsWith("Suppressed:"),
+        trimmed -> trimmed.startsWith("...") && trimmed.endsWith("more"),
+        trimmed -> EXCEPTION_HEADER.matcher(trimmed).matches()
+    );
+
     public SanitizedLog parse(String rawStdout, String rawStderr) {
         return parseInternal(false, 0, rawStdout, rawStderr);
     }
@@ -48,28 +62,10 @@ public class MavenOutputParser {
 
     private SanitizedLog parseInternal(boolean hasExplicitExitCode, int explicitExitCode, String rawStdout, String rawStderr) {
         List<String> errorLines = new ArrayList<>();
-        StringBuilder cleanStdoutBuilder = new StringBuilder();
-        StringBuilder cleanStderrBuilder = new StringBuilder();
+        String cleanStdout = processStreamIfPresent(rawStdout, errorLines);
+        String cleanStderr = processStreamIfPresent(rawStderr, errorLines);
 
-        if (!rawStdout.isBlank()) {
-            processLogStream(rawStdout, cleanStdoutBuilder, errorLines);
-        }
-
-        if (!rawStderr.isBlank()) {
-            processLogStream(rawStderr, cleanStderrBuilder, errorLines);
-        }
-
-        String cleanStdout = cleanStdoutBuilder.toString().stripTrailing();
-        String cleanStderr = cleanStderrBuilder.toString().stripTrailing();
-
-        int effectiveExitCode = 0;
-        if (hasExplicitExitCode) {
-            effectiveExitCode = explicitExitCode;
-        } else if (!errorLines.isEmpty()) {
-            effectiveExitCode = 1;
-        }
-
-        // Invariant: If exitCode != 0, critical diagnostics must NEVER be omitted
+        int effectiveExitCode = resolveEffectiveExitCode(hasExplicitExitCode, explicitExitCode, errorLines);
         if (effectiveExitCode != 0 && errorLines.isEmpty()) {
             recoverOmittedErrors(cleanStdout, cleanStderr, errorLines);
         }
@@ -83,17 +79,33 @@ public class MavenOutputParser {
             .build();
     }
 
-    private static void processLogStream(String rawStream, StringBuilder cleanBuilder, List<String> errorLines) {
-        String[] lines = rawStream.split(LINE_SPLIT_REGEX);
-        boolean inErrorBlock = false;
+    private static String processStreamIfPresent(String rawStream, List<String> errorLines) {
+        if (rawStream.isBlank()) {
+            return "";
+        }
+        StringBuilder cleanBuilder = new StringBuilder();
+        processLogStream(rawStream, cleanBuilder, errorLines);
+        return cleanBuilder.toString().stripTrailing();
+    }
 
-        for (String line : lines) {
-            if (isDownloadNoise(line)) {
+    private static int resolveEffectiveExitCode(boolean hasExplicit, int explicit, List<String> errorLines) {
+        if (hasExplicit) {
+            return explicit;
+        }
+        if (!errorLines.isEmpty()) {
+            return 1;
+        }
+        return 0;
+    }
+
+    private static void processLogStream(String rawStream, StringBuilder cleanBuilder, List<String> errorLines) {
+        boolean inErrorBlock = false;
+        for (String line : rawStream.split(LINE_SPLIT_REGEX)) {
+            if (DOWNLOAD_PROGRESS.matcher(line.trim()).matches()) {
                 inErrorBlock = false;
                 continue;
             }
             cleanBuilder.append(line).append(System.lineSeparator());
-
             if (isMeaningfulErrorLine(line)) {
                 errorLines.add(line.trim());
                 inErrorBlock = true;
@@ -106,11 +118,6 @@ public class MavenOutputParser {
         }
     }
 
-    private static boolean isDownloadNoise(String line) {
-        String trimmed = line.trim();
-        return DOWNLOAD_PROGRESS.matcher(trimmed).matches();
-    }
-
     private static boolean isMeaningfulErrorLine(String line) {
         String trimmed = line.trim();
         if (MAVEN_NOISE_ERROR.matcher(trimmed).matches() || SUREFIRE_SUMMARY_HEADER.matcher(trimmed).matches()) {
@@ -119,19 +126,7 @@ public class MavenOutputParser {
         if (trimmed.startsWith("[ERROR] Tests run:") && !trimmed.contains("<<< FAILURE!")) {
             return false;
         }
-        if (trimmed.startsWith("[ERROR]") && !trimmed.equals("[ERROR]") && !trimmed.equals("[ERROR] BUILD FAILURE")) {
-            return true;
-        }
-        if (trimmed.contains("<<< FAILURE!") || trimmed.contains("<<< ERROR!")) {
-            return true;
-        }
-        if (trimmed.contains("ERROR [") || trimmed.contains("FATAL [")) {
-            return true;
-        }
-        if (trimmed.startsWith("Fatal error") || trimmed.startsWith("javac:")) {
-            return true;
-        }
-        return EXCEPTION_HEADER.matcher(trimmed).matches();
+        return MEANINGFUL_ERROR_RULES.stream().anyMatch(rule -> rule.test(trimmed));
     }
 
     private static boolean isErrorContinuation(String line) {
@@ -145,29 +140,21 @@ public class MavenOutputParser {
         if (line.startsWith("  ") || line.startsWith("\t")) {
             return true;
         }
-        if (trimmed.startsWith("at ") || trimmed.startsWith("Caused by:") || trimmed.startsWith("Suppressed:")
-            || (trimmed.startsWith("...") && trimmed.endsWith("more"))) {
-            return true;
-        }
-        return EXCEPTION_HEADER.matcher(trimmed).matches();
+        return CONTINUATION_RULES.stream().anyMatch(rule -> rule.test(trimmed));
     }
 
     private static void recoverOmittedErrors(String cleanStdout, String cleanStderr, List<String> errorLines) {
         if (!cleanStderr.isBlank()) {
-            recoverFromStderr(cleanStderr, errorLines);
+            for (String errLine : cleanStderr.split(LINE_SPLIT_REGEX)) {
+                String trimmed = errLine.trim();
+                if (!trimmed.isBlank()) {
+                    errorLines.add(trimmed);
+                }
+            }
             return;
         }
         if (!cleanStdout.isBlank()) {
             recoverFromStdout(cleanStdout, errorLines);
-        }
-    }
-
-    private static void recoverFromStderr(String cleanStderr, List<String> errorLines) {
-        for (String errLine : cleanStderr.split(LINE_SPLIT_REGEX)) {
-            String trimmed = errLine.trim();
-            if (!trimmed.isBlank()) {
-                errorLines.add(trimmed);
-            }
         }
     }
 

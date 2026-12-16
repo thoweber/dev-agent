@@ -16,6 +16,7 @@ import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.PullRequestRefMother;
 import guru.thomasweber.devagent.testutil.ReviewThreadMother;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
+import guru.thomasweber.devagent.workspace.TargetDir;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -132,7 +133,7 @@ class CodeRabbitTriageServiceTest {
         when(adrRetriever.retrieveTopAdrs(any(), anyString(), anyInt())).thenReturn(List.of(ArchitecturalRecordMother.adr003()));
         when(adrRetriever.formatAdrs(any())).thenReturn("[ADR-003]");
         PrePushChangeVerifier verifier = mock(PrePushChangeVerifier.class);
-        when(verifier.verifyChanges(eq(tempDir), eq("target-agent"), eq("sha-1"), anyString()))
+        when(verifier.verifyChanges(eq(tempDir), eq(TargetDir.DEFAULT), eq("sha-1"), anyString()))
             .thenReturn(true);
 
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
@@ -269,7 +270,7 @@ class CodeRabbitTriageServiceTest {
         AdrContextRetriever adrRetriever = mock(AdrContextRetriever.class);
         when(adrRetriever.formatAdrs(any())).thenReturn("No ADRs");
         PrePushChangeVerifier verifier = mock(PrePushChangeVerifier.class);
-        when(verifier.verifyChanges(eq(tempDir), eq("target-agent"), eq("sha-1"), anyString()))
+        when(verifier.verifyChanges(eq(tempDir), eq(TargetDir.DEFAULT), eq("sha-1"), anyString()))
             .thenReturn(false);
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
 
@@ -402,7 +403,7 @@ class CodeRabbitTriageServiceTest {
         AdrContextRetriever adrRetriever = mock(AdrContextRetriever.class);
         when(adrRetriever.formatAdrs(any())).thenReturn("ADRs");
         PrePushChangeVerifier verifier = mock(PrePushChangeVerifier.class);
-        when(verifier.verifyChanges(eq(tempDir), eq("target-agent"), eq("sha-1"), anyString()))
+        when(verifier.verifyChanges(eq(tempDir), eq(TargetDir.DEFAULT), eq("sha-1"), anyString()))
             .thenReturn(true);
 
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
@@ -457,7 +458,7 @@ class CodeRabbitTriageServiceTest {
         AdrContextRetriever adrRetriever = mock(AdrContextRetriever.class);
         when(adrRetriever.formatAdrs(any())).thenReturn("ADRs");
         PrePushChangeVerifier verifier = mock(PrePushChangeVerifier.class);
-        when(verifier.verifyChanges(eq(tempDir), eq("target-agent"), eq("sha-1"), anyString()))
+        when(verifier.verifyChanges(eq(tempDir), eq(TargetDir.DEFAULT), eq("sha-1"), anyString()))
             .thenReturn(true);
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         when(worktreeService.commitChanges(tempDir, "fix(review): address review finding in workspace")).thenReturn(true);

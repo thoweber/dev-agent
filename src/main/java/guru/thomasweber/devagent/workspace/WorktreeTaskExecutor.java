@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.workspace;
 
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
+import guru.thomasweber.devagent.model.ChatMessage;
 import guru.thomasweber.devagent.model.ImplementationPlan;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
@@ -97,7 +98,7 @@ public class WorktreeTaskExecutor {
         public ExecutionRequest {
             allocation = Objects.requireNonNullElseGet(
                 allocation,
-                () -> WorktreeAllocation.builder().taskId(initialState.taskId()).build()
+                () -> WorktreeAllocation.builder().taskId(initialState.taskId().value()).build()
             );
             baseCommit = Objects.requireNonNullElse(baseCommit, "");
             instruction = Objects.requireNonNullElse(instruction, "");
@@ -131,9 +132,8 @@ public class WorktreeTaskExecutor {
             err.println("[dev-agent] Worker execution failed for task " + initialState.taskId() + ": " + redactedError);
             terminalState = initialState.toBuilder()
                 .status(TaskStatus.FAILED)
-                .phase(TaskStatus.FAILED.name())
                 .updatedAt(Instant.now())
-                .lastMessage("Execution failed: " + redactedError)
+                .lastMessage(ChatMessage.of("Execution failed: " + redactedError))
                 .build();
         }
 
@@ -144,7 +144,7 @@ public class WorktreeTaskExecutor {
         if (terminalState.status() == TaskStatus.COMPLETED
             && autoPruneOnComplete
             && !repoRoot.equals(executionRoot)) {
-            worktreeService.removeWorktree(repoRoot, terminalState.taskId(), false, terminalState.branch());
+            worktreeService.removeWorktree(repoRoot, terminalState.taskId(), false, terminalState.branch().value());
         }
         return terminalState;
     }
@@ -164,15 +164,20 @@ public class WorktreeTaskExecutor {
         String approvedPlanJson
     ) {
         try {
-            Optional<TaskRun> existingOpt = persistenceService.findByProjectAndTask(state.projectId(), state.taskId());
+            Optional<TaskRun> existingOpt = persistenceService.findByProjectAndTask(
+                state.projectId().idString(),
+                state.taskId().value()
+            );
             TaskRun run = existingOpt
                 .map(existing -> mergeExistingRun(existing, state, allocation, instruction, approvedPlanJson))
                 .orElseGet(() -> createNewRun(state, allocation, instruction, approvedPlanJson));
 
             TaskRun saved = persistenceService.saveTask(run);
             stateSyncService.projectToMarkdown(saved);
-            return Optional.of(persistenceService.findByProjectAndTask(state.projectId(), state.taskId())
-                .orElse(saved));
+            return Optional.of(persistenceService.findByProjectAndTask(
+                state.projectId().idString(),
+                state.taskId().value()
+            ).orElse(saved));
         } catch (RuntimeException _) {
             // Non-blocking fallback when persistence runtime is unavailable
             return Optional.empty();
@@ -187,29 +192,26 @@ public class WorktreeTaskExecutor {
     ) {
         WorktreeState verifying = runningState.toBuilder()
             .status(TaskStatus.VERIFYING)
-            .phase(TaskStatus.VERIFYING.name())
             .updatedAt(Instant.now())
-            .lastMessage("Verifying workspace build inside worktree")
+            .lastMessage(ChatMessage.of("Verifying workspace build inside worktree"))
             .build();
         socketService.writeHeartbeat(repoRoot, verifying);
 
         if (buildService.hasApplicableBuildSystem(executionRoot)) {
-            SanitizedLog log = buildService.compile(executionRoot, "", targetDir.value());
+            SanitizedLog log = buildService.compile(executionRoot, "", targetDir);
             if (log.exitCode() != 0 || log.hasErrors()) {
                 return verifying.toBuilder()
                     .status(TaskStatus.FAILED)
-                    .phase(TaskStatus.FAILED.name())
                     .updatedAt(Instant.now())
-                    .lastMessage("Build verification failed with exit code " + log.exitCode())
+                    .lastMessage(ChatMessage.of("Build verification failed with exit code " + log.exitCode()))
                     .build();
             }
         }
 
         return verifying.toBuilder()
             .status(TaskStatus.COMPLETED)
-            .phase(TaskStatus.COMPLETED.name())
             .updatedAt(Instant.now())
-            .lastMessage("Completed in isolated worktree")
+            .lastMessage(ChatMessage.of("Completed in isolated worktree"))
             .build();
     }
 
@@ -246,7 +248,7 @@ public class WorktreeTaskExecutor {
         if (!request.allocation().baseCommit().isBlank()) {
             return Optional.of(request.allocation().baseCommit());
         }
-        return resolveBaseCommit(initialState.projectId(), initialState.taskId(), executionRoot);
+        return resolveBaseCommit(initialState.projectId().idString(), initialState.taskId().value(), executionRoot);
     }
 
     public void commitPendingLocalChangesSafely(Path executionRoot, String taskId) {
@@ -290,11 +292,11 @@ public class WorktreeTaskExecutor {
         }
         return existing.toBuilder()
             .status(state.status())
-            .currentPhase(state.phase())
-            .branch(state.branch().isBlank() ? existing.branch() : state.branch())
+            .currentPhase(state.status().name())
+            .branch(state.branch().value())
             .baseCommit(baseCommit)
             .checkpointStash(checkpointStash)
-            .pid(state.pid())
+            .pid(state.pid().value())
             .updatedAt(state.updatedAt())
             .userStory(resolvedStory)
             .approvedPlanJson(resolvedPlan)
@@ -307,18 +309,18 @@ public class WorktreeTaskExecutor {
         String instruction,
         String approvedPlanJson
     ) {
-        String branch = state.branch();
+        String branch = state.branch().value();
         String baseCommit = "";
         String checkpointStash = allocation.checkpointStash();
         return TaskRun.builder()
-            .projectId(state.projectId())
-            .taskId(state.taskId())
+            .projectId(state.projectId().idString())
+            .taskId(state.taskId().value())
             .status(state.status())
-            .currentPhase(state.phase())
+            .currentPhase(state.status().name())
             .branch(branch)
             .baseCommit(baseCommit)
             .checkpointStash(checkpointStash)
-            .pid(state.pid())
+            .pid(state.pid().value())
             .createdAt(state.startedAt())
             .updatedAt(state.updatedAt())
             .userStory(instruction)

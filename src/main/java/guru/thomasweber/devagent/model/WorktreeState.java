@@ -3,8 +3,9 @@ package guru.thomasweber.devagent.model;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import lombok.Builder;
 
-import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Objects;
 
 /**
  * Ephemeral heartbeat state serialized atomically into {@code .git/dev-agent-worktrees/<task-id>/state.json}.
@@ -12,37 +13,33 @@ import java.time.Instant;
 @RegisterForReflection
 @Builder(toBuilder = true)
 public record WorktreeState(
-    String taskId,
-    String projectId,
+    TaskId taskId,
+    ProjectId projectId,
     TaskStatus status,
-    String phase,
-    long tokens,
-    BigDecimal cost,
-    Long pid,
+    ModelCost modelCost,
+    Pid pid,
     Instant pidStartedAt,
-    String branch,
-    String worktreePath,
+    BranchName branch,
+    Path worktreePath,
     Instant startedAt,
     Instant updatedAt,
-    String lastMessage
+    ChatMessage lastMessage
 ) {
     public WorktreeState {
-        TaskId.of(taskId);
+        Objects.requireNonNull(taskId, "taskId must not be null");
+        Objects.requireNonNull(projectId, "projectId must not be null");
+        Objects.requireNonNull(branch, "branch must not be null");
     }
 
     public static WorktreeStateBuilder builder() {
         return new WorktreeStateBuilder()
-            .taskId("")
-            .projectId("")
             .status(TaskStatus.PLANNING)
-            .phase(TaskStatus.PLANNING.name())
-            .cost(BigDecimal.ZERO)
-            .pid(0L)
+            .modelCost(ModelCost.ZERO)
+            .pid(Pid.NONE)
             .pidStartedAt(Instant.EPOCH)
-            .branch("")
-            .worktreePath("")
+            .worktreePath(Path.of(""))
             .startedAt(Instant.EPOCH)
             .updatedAt(Instant.EPOCH)
-            .lastMessage("");
+            .lastMessage(ChatMessage.EMPTY);
     }
 }
