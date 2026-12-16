@@ -25,7 +25,7 @@ public record WorktreeLayout(Path repoRoot) {
         if (isNull(repoRoot)) {
             throw new IllegalArgumentException("repoRoot must not be null");
         }
-        repoRoot = Objects.requireNonNull(PathGuard.toRealOrNormalized(repoRoot), "repoRoot must not be null");
+        repoRoot = PathGuard.toRealOrNormalized(repoRoot);
     }
 
     public static WorktreeLayout forRoot(Path repoRoot) {

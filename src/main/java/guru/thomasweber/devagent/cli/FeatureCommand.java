@@ -46,7 +46,7 @@ import static java.util.Objects.isNull;
 public class FeatureCommand extends BaseAgentCommand implements Callable<Integer> {
 
     @Parameters(index = "0", description = "The feature story or task instruction", arity = "0..1")
-    private String instruction;
+    private String instruction = "";
 
     @Option(names = {"--gui"}, description = "Launch local Vert.x web review server on localhost:9999")
     private boolean gui;

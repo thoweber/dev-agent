@@ -76,7 +76,7 @@ public class BackendBuildService {
     public SanitizedLog compile(Path projectRoot, String modulePath, String targetDir) {
         Path effectiveRoot = Objects.requireNonNullElseGet(projectRoot, this::resolveActiveRoot);
         String effectiveTarget = TargetDir.of(targetDir).value();
-        String safeModule = BackendBuildSystem.normalizeModulePath(effectiveRoot, modulePath).orElse(null);
+        String safeModule = BackendBuildSystem.normalizeModulePath(effectiveRoot, modulePath).orElse("");
         ensureExcludes(effectiveRoot, effectiveTarget);
 
         BackendBuildSystem buildSystem = resolveBuildSystem(effectiveRoot);
@@ -114,8 +114,8 @@ public class BackendBuildService {
     public SanitizedLog test(Path projectRoot, String modulePath, String testPattern, String targetDir) {
         Path effectiveRoot = Objects.requireNonNullElseGet(projectRoot, this::resolveActiveRoot);
         String effectiveTarget = TargetDir.of(targetDir).value();
-        String safeModule = BackendBuildSystem.normalizeModulePath(effectiveRoot, modulePath).orElse(null);
-        String safePattern = BackendBuildSystem.normalizeTestPattern(testPattern).orElse(null);
+        String safeModule = BackendBuildSystem.normalizeModulePath(effectiveRoot, modulePath).orElse("");
+        String safePattern = BackendBuildSystem.normalizeTestPattern(testPattern).orElse("");
         ensureExcludes(effectiveRoot, effectiveTarget);
 
         BackendBuildSystem buildSystem = resolveBuildSystem(effectiveRoot);
@@ -159,6 +159,12 @@ public class BackendBuildService {
         return Optional.empty();
     }
 
+    public SanitizedLog sanitizeBuildLog(int exitCode, String rawStdout, String rawStderr) {
+        String safeStdout = Objects.requireNonNullElse(rawStdout, "");
+        String safeStderr = Objects.requireNonNullElse(rawStderr, "");
+        return fallbackSanitize(exitCode, safeStdout, safeStderr);
+    }
+
     public SanitizedLog sanitizeBuildLog(Path projectRoot, int exitCode, String rawStdout, String rawStderr) {
         String safeStdout = Objects.requireNonNullElse(rawStdout, "");
         String safeStderr = Objects.requireNonNullElse(rawStderr, "");
@@ -166,6 +172,10 @@ public class BackendBuildService {
         if (buildSystem.isPresent()) {
             return buildSystem.get().sanitizeOutput(exitCode, safeStdout, safeStderr);
         }
+        return fallbackSanitize(exitCode, safeStdout, safeStderr);
+    }
+
+    private static SanitizedLog fallbackSanitize(int exitCode, String safeStdout, String safeStderr) {
         List<String> lines = new ArrayList<>();
         if (!safeStdout.isBlank()) {
             lines.addAll(safeStdout.lines().map(String::trim).filter(line -> !line.isEmpty()).toList());

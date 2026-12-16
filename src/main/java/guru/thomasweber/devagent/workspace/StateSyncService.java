@@ -63,7 +63,7 @@ public class StateSyncService {
 
     @Transactional
     public void onStateTransition(@Observes TaskStateChangeEvent event) {
-        SanitizedOutput sanitizedSummary = null;
+        SanitizedOutput sanitizedSummary = SanitizedOutput.empty();
         if (nonNull(event.stepSummary()) && !event.stepSummary().isBlank()) {
             sanitizedSummary = secretFilter.sanitize(event.stepSummary());
         }

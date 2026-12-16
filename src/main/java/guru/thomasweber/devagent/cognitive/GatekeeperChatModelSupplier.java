@@ -9,6 +9,7 @@ import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
@@ -32,28 +33,38 @@ public class GatekeeperChatModelSupplier implements Supplier<ChatModel> {
             + "\"lessonTitle\":\"Post-mortem skipped\",\"lessonMarkdown\":\"No ChatModel bean registered in production runtime.\","
             + "\"ruleTitle\":\"\",\"ruleSummary\":\"\",\"ruleBody\":\"\"}";
 
-    private final Instance<ChatModel> chatModelInstance;
-    private final LaunchMode launchModeOverride;
+    private final Supplier<Optional<ChatModel>> chatModelSupplier;
+    private final Supplier<LaunchMode> launchModeSupplier;
 
     @Inject
     public GatekeeperChatModelSupplier(Instance<ChatModel> chatModelInstance) {
-        this(chatModelInstance, null);
+        this(FallbackChatModelFactory.toSupplier(chatModelInstance), LaunchMode::current);
     }
 
     public GatekeeperChatModelSupplier(Instance<ChatModel> chatModelInstance, LaunchMode launchModeOverride) {
-        this.chatModelInstance = chatModelInstance;
-        this.launchModeOverride = launchModeOverride;
+        this(
+            FallbackChatModelFactory.toSupplier(chatModelInstance),
+            FallbackChatModelFactory.fixedLaunchMode(launchModeOverride)
+        );
     }
 
     public GatekeeperChatModelSupplier() {
-        this(null, null);
+        this(Optional::empty, LaunchMode::current);
+    }
+
+    private GatekeeperChatModelSupplier(
+        Supplier<Optional<ChatModel>> chatModelSupplier,
+        Supplier<LaunchMode> launchModeSupplier
+    ) {
+        this.chatModelSupplier = chatModelSupplier;
+        this.launchModeSupplier = launchModeSupplier;
     }
 
     @Override
     public ChatModel get() {
         ChatModel delegate = FallbackChatModelFactory.resolveOrDispatch(
-            chatModelInstance,
-            launchModeOverride,
+            chatModelSupplier,
+            launchModeSupplier.get(),
             req -> selectPromptResponse(req, TEST_POSTMORTEM_RESPONSE, TEST_RESPONSE),
             req -> selectPromptResponse(req, NORMAL_POSTMORTEM_RESPONSE, NORMAL_RESPONSE)
         );

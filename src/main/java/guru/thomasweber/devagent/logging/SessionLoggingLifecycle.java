@@ -17,7 +17,6 @@ import java.nio.file.Path;
 import java.util.Objects;
 
 import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Hooks Picocli command execution and Quarkus shutdown events to configure per-session logging.
@@ -58,7 +57,7 @@ public class SessionLoggingLifecycle {
                 .commandName(commandName)
                 .build()
         );
-        if (nonNull(configOutcome.warning())) {
+        if (!configOutcome.warning().isBlank()) {
             LOG.warnf("Using default configuration due to invalid .agents/dev-agent.yaml: %s", configOutcome.warning());
         }
     }
@@ -102,7 +101,7 @@ public class SessionLoggingLifecycle {
 
     private LoadOutcome loadConfigSafely(Path repoRoot) {
         try {
-            return new LoadOutcome(configLoader.loadForWorkspace(repoRoot), null);
+            return new LoadOutcome(configLoader.loadForWorkspace(repoRoot), "");
         } catch (SecurityException e) {
             throw e;
         } catch (RuntimeException e) {

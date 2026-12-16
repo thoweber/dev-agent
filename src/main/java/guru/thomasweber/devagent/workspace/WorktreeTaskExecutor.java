@@ -49,12 +49,12 @@ public class WorktreeTaskExecutor {
         GitWorktreeService worktreeService,
         SecretRedactionFilter secretFilter
     ) {
-        this.socketService = socketService;
-        this.stateSyncService = stateSyncService;
-        this.buildService = buildService;
-        this.alertService = alertService;
-        this.persistenceService = persistenceService;
-        this.worktreeService = worktreeService;
+        this.socketService = Objects.requireNonNull(socketService, "socketService must not be null");
+        this.stateSyncService = Objects.requireNonNull(stateSyncService, "stateSyncService must not be null");
+        this.buildService = Objects.requireNonNull(buildService, "buildService must not be null");
+        this.alertService = Objects.requireNonNull(alertService, "alertService must not be null");
+        this.persistenceService = Objects.requireNonNull(persistenceService, "persistenceService must not be null");
+        this.worktreeService = Objects.requireNonNull(worktreeService, "worktreeService must not be null");
         this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
     }
 
@@ -146,11 +146,11 @@ public class WorktreeTaskExecutor {
         socketService.writeHeartbeat(repoRoot, state);
     }
 
-    public TaskRun persistTaskRun(WorktreeState state, WorktreeAllocation allocation, String instruction) {
-        return persistTaskRun(state, allocation, instruction, null);
+    public Optional<TaskRun> persistTaskRun(WorktreeState state, WorktreeAllocation allocation, String instruction) {
+        return persistTaskRun(state, allocation, instruction, "");
     }
 
-    public TaskRun persistTaskRun(
+    public Optional<TaskRun> persistTaskRun(
         WorktreeState state,
         WorktreeAllocation allocation,
         String instruction,
@@ -166,10 +166,10 @@ public class WorktreeTaskExecutor {
             if (nonNull(saved)) {
                 stateSyncService.projectToMarkdown(saved);
             }
-            return saved;
+            return Optional.ofNullable(saved);
         } catch (RuntimeException _) {
             // Non-blocking fallback when persistence runtime is unavailable
-            return null;
+            return Optional.empty();
         }
     }
 
@@ -188,7 +188,7 @@ public class WorktreeTaskExecutor {
         socketService.writeHeartbeat(repoRoot, verifying);
 
         if (buildService.hasApplicableBuildSystem(executionRoot)) {
-            SanitizedLog log = buildService.compile(executionRoot, null, targetDir.value());
+            SanitizedLog log = buildService.compile(executionRoot, "", targetDir.value());
             if (nonNull(log) && (log.exitCode() != 0 || log.hasErrors())) {
                 return verifying.toBuilder()
                     .status(TaskStatus.FAILED)
@@ -207,46 +207,43 @@ public class WorktreeTaskExecutor {
             .build();
     }
 
-    public String resolveBaseCommit(String projectId, String taskId, Path executionRoot) {
-        if (nonNull(persistenceService) && nonNull(projectId) && nonNull(taskId)) {
+    public Optional<String> resolveBaseCommit(String projectId, String taskId, Path executionRoot) {
+        if (nonNull(projectId) && nonNull(taskId)) {
             try {
                 Optional<String> persisted = persistenceService.findByProjectAndTask(projectId, taskId)
                     .map(TaskRun::baseCommit)
                     .filter(sha -> nonNull(sha) && !sha.isBlank());
                 if (persisted.isPresent()) {
-                    return persisted.get();
+                    return persisted;
                 }
             } catch (RuntimeException _) {
                 // Fall back to Git worktree inspection when persistence is unavailable
             }
         }
-        if (nonNull(worktreeService) && nonNull(executionRoot) && worktreeService.isGitRepository(executionRoot)) {
+        if (nonNull(executionRoot) && worktreeService.isGitRepository(executionRoot)) {
             try {
                 String head = worktreeService.resolveCurrentCommit(executionRoot);
                 if (nonNull(head) && !head.isBlank()) {
-                    return head;
+                    return Optional.of(head);
                 }
             } catch (RuntimeException _) {
                 // Ignore if HEAD cannot be resolved
             }
         }
-        return null;
+        return Optional.empty();
     }
 
-    public String resolveEffectiveBaseCommit(ExecutionRequest request, WorktreeState initialState, Path executionRoot) {
+    public Optional<String> resolveEffectiveBaseCommit(ExecutionRequest request, WorktreeState initialState, Path executionRoot) {
         if (nonNull(request.baseCommit()) && !request.baseCommit().isBlank()) {
-            return request.baseCommit();
+            return Optional.of(request.baseCommit());
         }
         if (nonNull(request.allocation()) && nonNull(request.allocation().baseCommit()) && !request.allocation().baseCommit().isBlank()) {
-            return request.allocation().baseCommit();
+            return Optional.of(request.allocation().baseCommit());
         }
         return resolveBaseCommit(initialState.projectId(), initialState.taskId(), executionRoot);
     }
 
     public void commitPendingLocalChangesSafely(Path executionRoot, String taskId) {
-        if (isNull(worktreeService)) {
-            return;
-        }
         try {
             worktreeService.commitChanges(executionRoot, "feat(" + taskId + "): implement verified changes");
         } catch (RuntimeException _) {
@@ -255,9 +252,6 @@ public class WorktreeTaskExecutor {
     }
 
     public String resolveCommitSafely(Path executionRoot, String fallback) {
-        if (isNull(worktreeService)) {
-            return fallback;
-        }
         try {
             return worktreeService.resolveCurrentCommit(executionRoot);
         } catch (RuntimeException _) {

@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -28,9 +29,11 @@ class TaskPersistenceServiceTest {
     private final TaskPersistenceService service = new TaskPersistenceService();
 
     @Test
-    @DisplayName("Given null entity - toDomain returns null")
+    @DisplayName("Given null entity - toDomain throws NullPointerException")
     void testToDomainNull() {
-        assertThat(service.toDomain(null)).isNull();
+        assertThatThrownBy(() -> service.toDomain(null))
+            .isInstanceOf(NullPointerException.class)
+            .hasMessageContaining("entity");
     }
 
     @Test
@@ -104,10 +107,12 @@ class TaskPersistenceServiceTest {
     @DisplayName("Given StepAuditEntity and MetricLogEntity - verifies properties and sanitization sinks")
     void testEntityPropertyAccess() {
         StepAuditEntity step = new StepAuditEntity();
-        step.setSanitizedInput(null);
-        step.setOutputSummary(null);
-        assertThat(step.sanitizedInput).isNull();
-        assertThat(step.outputSummary).isNull();
+        assertThatThrownBy(() -> step.setSanitizedInput(null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> step.setOutputSummary(null)).isInstanceOf(NullPointerException.class);
+        step.setSanitizedInput(SanitizedOutput.empty());
+        step.setOutputSummary(SanitizedOutput.empty());
+        assertThat(step.sanitizedInput).isEmpty();
+        assertThat(step.outputSummary).isEmpty();
 
         SecretRedactionFilter filter = new SecretRedactionFilter();
         step.setSanitizedInput(filter.sanitize("git push password=mySecret123"));

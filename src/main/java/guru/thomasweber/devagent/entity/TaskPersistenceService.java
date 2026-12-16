@@ -160,9 +160,7 @@ public class TaskPersistenceService {
     }
 
     public TaskRun toDomain(TaskRunEntity entity) {
-        if (isNull(entity)) {
-            return null;
-        }
+        Objects.requireNonNull(entity, "entity must not be null");
         List<StepAudit> stepAudits = new ArrayList<>();
         if (nonNull(entity.steps)) {
             for (StepAuditEntity stepEntity : entity.steps) {

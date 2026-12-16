@@ -48,7 +48,7 @@ class UiEventDispatcherTest {
 
         assertThat(received).hasSize(6);
         assertThat(((TokenDeltaEvent) received.get(0)).deltaText()).doesNotContain("ghp_1234567890");
-        assertThat(((ToolStartedEvent) received.get(1)).targetSummary()).isNull();
+        assertThat(((ToolStartedEvent) received.get(1)).targetSummary()).isEmpty();
         assertThat(((DiffApprovalEvent) received.get(2)).decisionReason()).doesNotContain("sk-ant-api03");
         assertThat(((DiagnosticEvent) received.get(3)).message()).contains("***REDACTED");
         assertThat(((CostUpdatedEvent) received.get(4)).modelName()).isEqualTo("claude");

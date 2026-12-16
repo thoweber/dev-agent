@@ -6,12 +6,14 @@ import picocli.CommandLine.ParentCommand;
 import picocli.CommandLine.Spec;
 import guru.thomasweber.devagent.DevAgentCommand;
 import guru.thomasweber.devagent.workspace.WorkspaceContextResolver;
+import org.jspecify.annotations.Nullable;
 
 import java.io.BufferedReader;
 import java.io.Console;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.nio.file.Path;
+import java.util.Optional;
 
 import static java.util.Objects.nonNull;
 
@@ -21,31 +23,31 @@ import static java.util.Objects.nonNull;
 public abstract class BaseAgentCommand implements Runnable {
 
     @Spec
-    protected CommandSpec spec;
+    protected @Nullable CommandSpec spec;
 
     @ParentCommand
-    protected DevAgentCommand parentCommand;
+    protected @Nullable DevAgentCommand parentCommand;
 
     @Option(names = {"-d", "--dir", "--workspace"}, description = "Target workspace root directory", defaultValue = ".")
     protected String dir = ".";
 
-    private BufferedReader in;
+    private Optional<BufferedReader> in = Optional.empty();
 
     public void setIn(BufferedReader in) {
-        this.in = in;
+        this.in = Optional.ofNullable(in);
     }
 
     @SuppressWarnings("java:S8450")
     protected BufferedReader getIn() {
-        if (nonNull(in)) {
-            return in;
+        if (in.isPresent()) {
+            return in.get();
         }
         return new BufferedReader(new InputStreamReader(System.in));
     }
 
     protected boolean isInteractive() {
         Console console = System.console();
-        return nonNull(in) || (nonNull(console) && console.isTerminal());
+        return in.isPresent() || (nonNull(console) && console.isTerminal());
     }
 
     @SuppressWarnings("java:S106")
@@ -65,7 +67,7 @@ public abstract class BaseAgentCommand implements Runnable {
     }
 
     public Path getWorkspaceRoot() {
-        String parentDir = null;
+        String parentDir = "";
         if (nonNull(parentCommand)) {
             parentDir = parentCommand.getDir();
         }
@@ -81,6 +83,9 @@ public abstract class BaseAgentCommand implements Runnable {
     }
 
     public int getVerbosityCount() {
-        return nonNull(parentCommand) ? parentCommand.getVerbosityCount() : 0;
+        if (nonNull(parentCommand)) {
+            return parentCommand.getVerbosityCount();
+        }
+        return 0;
     }
 }

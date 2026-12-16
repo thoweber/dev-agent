@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.model;
 
 import io.quarkus.runtime.annotations.RegisterForReflection;
+import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -18,7 +19,7 @@ import static java.util.Objects.isNull;
  * graceful-then-forcible process termination.
  */
 @RegisterForReflection
-public record WorkerProcess(long pid, Instant startedAt) {
+public record WorkerProcess(long pid, @Nullable Instant startedAt) {
 
     private static final long PID_START_TOLERANCE_SECONDS = 2L;
     private static final Duration DEFAULT_GRACE_PERIOD = Duration.ofMillis(100);
@@ -34,14 +35,14 @@ public record WorkerProcess(long pid, Instant startedAt) {
     }
 
     public static WorkerProcess of(long pid) {
-        return new WorkerProcess(pid, resolveStartInstant(pid));
+        return new WorkerProcess(pid, resolveStartInstant(pid).orElse(null));
     }
 
-    public static WorkerProcess of(long pid, Instant startedAt) {
+    public static WorkerProcess of(long pid, @Nullable Instant startedAt) {
         return new WorkerProcess(pid, startedAt);
     }
 
-    public static Optional<WorkerProcess> from(Long pid, Instant startedAt) {
+    public static Optional<WorkerProcess> from(@Nullable Long pid, @Nullable Instant startedAt) {
         if (isNull(pid) || pid <= 0) {
             return Optional.empty();
         }
@@ -97,9 +98,8 @@ public record WorkerProcess(long pid, Instant startedAt) {
         return ProcessHandle.of(pid).filter(this::matches);
     }
 
-    private static Instant resolveStartInstant(long pid) {
+    private static Optional<Instant> resolveStartInstant(long pid) {
         return ProcessHandle.of(pid)
-            .flatMap(handle -> handle.info().startInstant())
-            .orElse(null);
+            .flatMap(handle -> handle.info().startInstant());
     }
 }

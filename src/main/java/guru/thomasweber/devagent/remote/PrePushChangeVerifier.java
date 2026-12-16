@@ -14,6 +14,7 @@ import org.jboss.logging.Logger;
 
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.Optional;
 
 import static java.util.Objects.nonNull;
 
@@ -27,8 +28,8 @@ public class PrePushChangeVerifier {
 
     private static final Logger LOG = Logger.getLogger(PrePushChangeVerifier.class);
 
-    private final BackendBuildService buildService;
-    private final ArchitectGatekeeper architectGatekeeper;
+    private final Optional<BackendBuildService> buildService;
+    private final Optional<ArchitectGatekeeper> architectGatekeeper;
     private final GitWorktreeService gitWorktreeService;
     private final SecretRedactionFilter secretFilter;
 
@@ -39,10 +40,17 @@ public class PrePushChangeVerifier {
         GitWorktreeService gitWorktreeService,
         SecretRedactionFilter secretFilter
     ) {
-        this.buildService = buildService;
-        this.architectGatekeeper = architectGatekeeper;
+        this.buildService = Optional.ofNullable(buildService);
+        this.architectGatekeeper = Optional.ofNullable(architectGatekeeper);
         this.gitWorktreeService = Objects.requireNonNullElseGet(gitWorktreeService, GitWorktreeService::new);
         this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
+    }
+
+    public PrePushChangeVerifier(GitWorktreeService gitWorktreeService) {
+        this.buildService = Optional.empty();
+        this.architectGatekeeper = Optional.empty();
+        this.gitWorktreeService = Objects.requireNonNull(gitWorktreeService, "gitWorktreeService must not be null");
+        this.secretFilter = new SecretRedactionFilter();
     }
 
     public boolean verifyChanges(
@@ -58,15 +66,15 @@ public class PrePushChangeVerifier {
     }
 
     private boolean verifyBuildAndTests(Path worktreePath, String targetDir) {
-        if (Objects.isNull(buildService) || !buildService.hasApplicableBuildSystem(worktreePath)) {
+        if (buildService.isEmpty() || !buildService.get().hasApplicableBuildSystem(worktreePath)) {
             return true;
         }
-        SanitizedLog compileLog = buildService.compile(worktreePath, null, targetDir);
+        SanitizedLog compileLog = buildService.get().compile(worktreePath, "", targetDir);
         if (nonNull(compileLog) && (compileLog.exitCode() != 0 || compileLog.hasErrors())) {
             LOG.warnf("Local compile verification failed before remote push (exit=%d)", compileLog.exitCode());
             return false;
         }
-        SanitizedLog testLog = buildService.test(worktreePath, null, "*Test", targetDir);
+        SanitizedLog testLog = buildService.get().test(worktreePath, "", "*Test", targetDir);
         if (nonNull(testLog) && (testLog.exitCode() != 0 || testLog.hasErrors())) {
             LOG.warnf("Local test verification failed before remote push (exit=%d)", testLog.exitCode());
             return false;
@@ -86,10 +94,10 @@ public class PrePushChangeVerifier {
             LOG.warn("Rejected remediation diff modifying protected CI, hook, or wrapper paths.");
             return false;
         }
-        if (Objects.isNull(architectGatekeeper)) {
+        if (architectGatekeeper.isEmpty()) {
             return true;
         }
-        GateVerdict verdict = architectGatekeeper.evaluate(diff, Objects.requireNonNullElse(retrievedAdrs, ""));
+        GateVerdict verdict = architectGatekeeper.get().evaluate(diff, Objects.requireNonNullElse(retrievedAdrs, ""));
         if (nonNull(verdict) && !verdict.approved()) {
             LOG.warnf("ArchitectGatekeeper rejected remediation diff: %s", secretFilter.sanitize(verdict.summary()).value());
             return false;

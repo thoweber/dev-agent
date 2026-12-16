@@ -14,6 +14,7 @@ import jakarta.inject.Inject;
 import org.jboss.logmanager.Level;
 import org.jboss.logmanager.LogContext;
 import org.jboss.logmanager.Logger;
+import org.jspecify.annotations.Nullable;
 import org.jboss.logmanager.handlers.ConsoleHandler;
 import org.jboss.logmanager.handlers.ConsoleHandler.Target;
 import org.jboss.logmanager.handlers.FileHandler;
@@ -72,7 +73,7 @@ public class SessionLoggingService implements AutoCloseable {
     private final Path defaultLogDir;
     private final Clock clock;
     private final List<Handler> activeHandlers = new ArrayList<>();
-    private SessionLoggingHandle activeHandle;
+    private @Nullable SessionLoggingHandle activeHandle;
 
     @Inject
     public SessionLoggingService(SecretRedactionFilter secretFilter) {
@@ -149,13 +150,17 @@ public class SessionLoggingService implements AutoCloseable {
             .consoleEnabled(consoleEnabled)
             .build();
 
-        String commandName = (isNull(effective.commandName()) || effective.commandName().isBlank())
-            ? "dev-agent"
-            : effective.commandName().strip();
-        appLogger.log(
-            Level.INFO,
-            String.format("Starting dev-agent session %s (command=%s, verbosity=%s)", sessionId.value(), commandName, verbosity)
-        );
+        if (isNull(effective.commandName()) || effective.commandName().isBlank()) {
+            appLogger.log(
+                Level.INFO,
+                String.format("Starting dev-agent session %s (command=%s, verbosity=%s)", sessionId.value(), "dev-agent", verbosity)
+            );
+        } else {
+            appLogger.log(
+                Level.INFO,
+                String.format("Starting dev-agent session %s (command=%s, verbosity=%s)", sessionId.value(), effective.commandName().strip(), verbosity)
+            );
+        }
         appLogger.log(
             Level.DEBUG,
             String.format("Session logging sinks configured (file=%s, stderr=%s)", sessionLogFile, consoleEnabled)
@@ -170,7 +175,7 @@ public class SessionLoggingService implements AutoCloseable {
         return activeHandle.verbosity().verbosityCount();
     }
 
-    public synchronized SessionLoggingHandle currentHandle() {
+    public synchronized @Nullable SessionLoggingHandle currentHandle() {
         return activeHandle;
     }
 
@@ -210,9 +215,10 @@ public class SessionLoggingService implements AutoCloseable {
         String rawDir = loggingConfig.dir().get().strip();
         if (rawDir.equals("~") || rawDir.startsWith("~/") || rawDir.startsWith("~\\")) {
             Path userHome = Path.of(System.getProperty("user.home", ".")).toAbsolutePath().normalize();
-            Path expanded = rawDir.equals("~")
-                ? userHome
-                : userHome.resolve(rawDir.substring(2)).normalize();
+            Path expanded = userHome;
+            if (!rawDir.equals("~")) {
+                expanded = userHome.resolve(rawDir.substring(2)).normalize();
+            }
             assertNoSymlinks(userHome, expanded);
             return expanded;
         }
@@ -222,9 +228,10 @@ public class SessionLoggingService implements AutoCloseable {
             return assertParentAndTargetNoSymlinks(candidate.normalize());
         }
 
-        Path effectiveRoot = nonNull(workspaceRoot)
-            ? PathGuard.toRealOrNormalized(workspaceRoot)
-            : Path.of(".").toAbsolutePath().normalize();
+        Path effectiveRoot = Path.of(".").toAbsolutePath().normalize();
+        if (nonNull(workspaceRoot)) {
+            effectiveRoot = PathGuard.toRealOrNormalized(workspaceRoot);
+        }
         Path resolved = effectiveRoot.resolve(candidate).normalize();
         if (!resolved.startsWith(effectiveRoot)) {
             throw new SecurityException("Configured log directory escapes workspace root: " + rawDir);
@@ -237,8 +244,10 @@ public class SessionLoggingService implements AutoCloseable {
         Path parent = target.getParent();
         if (nonNull(parent)) {
             rejectIfSymbolicLink(parent);
+            assertNoSymlinks(parent, target);
+        } else {
+            rejectIfSymbolicLink(target);
         }
-        assertNoSymlinks(parent, target);
         return target;
     }
 

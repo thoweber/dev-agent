@@ -26,6 +26,7 @@ import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.Objects;
 import java.util.Optional;
 
 import static java.util.Objects.isNull;
@@ -72,11 +73,12 @@ final class MavenErrorPronePomSynthesizer {
                 return Optional.empty();
             }
             Path ephemeralPom = targetPath.resolve(ERRORPRONE_POM_FILENAME);
-            String relToModule = computeRelativePrefix(ephemeralPom.getParent(), moduleDir);
+            Path ephemeralParent = Objects.requireNonNullElse(ephemeralPom.getParent(), targetPath);
+            String relToModule = computeRelativePrefix(ephemeralParent, moduleDir);
 
             String packaging = findDirectChildText(project, "packaging").orElse("jar").trim();
             if ("pom".equalsIgnoreCase(packaging)) {
-                if (!synthesizeReactorModules(project, moduleDir, ephemeralPom.getParent(), effectiveTarget, spec)) {
+                if (!synthesizeReactorModules(project, moduleDir, ephemeralParent, effectiveTarget, spec)) {
                     return Optional.empty();
                 }
                 adjustParentRelativePath(doc, project, moduleDir, relToModule);
@@ -102,7 +104,7 @@ final class MavenErrorPronePomSynthesizer {
         String effectiveTarget,
         ErrorProneSpec spec
     ) {
-        Element modulesEl = findDirectChild(project, "modules");
+        Element modulesEl = findDirectChild(project, "modules").orElse(null);
         if (isNull(modulesEl)) {
             return false;
         }
@@ -148,11 +150,11 @@ final class MavenErrorPronePomSynthesizer {
         Path moduleDir,
         String relToModule
     ) {
-        Element parent = findDirectChild(project, "parent");
+        Element parent = findDirectChild(project, "parent").orElse(null);
         if (isNull(parent)) {
             return;
         }
-        Element relativePathEl = findDirectChild(parent, "relativePath");
+        Element relativePathEl = findDirectChild(parent, "relativePath").orElse(null);
         if (nonNull(relativePathEl)) {
             String rel = relativePathEl.getTextContent().trim();
             if (!rel.isEmpty() && !Path.of(rel).isAbsolute()) {
@@ -160,12 +162,12 @@ final class MavenErrorPronePomSynthesizer {
             }
             return;
         }
-        Path parentPom = null;
-        if (nonNull(moduleDir.getParent())) {
-            parentPom = moduleDir.getParent().resolve(MavenBuildSystem.POM_XML);
-        }
-        if (nonNull(parentPom) && Files.isRegularFile(parentPom, LinkOption.NOFOLLOW_LINKS)) {
-            appendTextElement(doc, parent, "relativePath", relToModule + "../pom.xml");
+        Path moduleParent = moduleDir.getParent();
+        if (nonNull(moduleParent)) {
+            Path parentPom = moduleParent.resolve(MavenBuildSystem.POM_XML);
+            if (Files.isRegularFile(parentPom, LinkOption.NOFOLLOW_LINKS)) {
+                appendTextElement(doc, parent, "relativePath", relToModule + "../pom.xml");
+            }
         }
     }
 
@@ -184,13 +186,13 @@ final class MavenErrorPronePomSynthesizer {
         adjustResourceDirectories(doc, build, "testResources", "testResource", relToModule, relToModule + "src/test/resources");
 
         Element plugins = ensureDirectChild(doc, build, "plugins");
-        Element compilerPlugin = findCompilerPlugin(plugins);
-        if (isNull(compilerPlugin)) {
-            compilerPlugin = doc.createElement("plugin");
-            appendTextElement(doc, compilerPlugin, "groupId", COMPILER_PLUGIN_GROUP);
-            appendTextElement(doc, compilerPlugin, TAG_ARTIFACT_ID, COMPILER_PLUGIN_ARTIFACT);
-            plugins.appendChild(compilerPlugin);
-        }
+        Element compilerPlugin = findCompilerPlugin(plugins).orElseGet(() -> {
+            Element created = doc.createElement("plugin");
+            appendTextElement(doc, created, "groupId", COMPILER_PLUGIN_GROUP);
+            appendTextElement(doc, created, TAG_ARTIFACT_ID, COMPILER_PLUGIN_ARTIFACT);
+            plugins.appendChild(created);
+            return created;
+        });
 
         Element config = ensureDirectChild(doc, compilerPlugin, "configuration");
         setOrUpdateDirectory(doc, config, "fork", "true");
@@ -218,7 +220,7 @@ final class MavenErrorPronePomSynthesizer {
         String relToModule,
         String defaultDir
     ) {
-        Element container = findDirectChild(build, containerTag);
+        Element container = findDirectChild(build, containerTag).orElse(null);
         if (isNull(container)) {
             container = doc.createElement(containerTag);
             Element item = doc.createElement(itemTag);
@@ -243,7 +245,7 @@ final class MavenErrorPronePomSynthesizer {
         String relToModule,
         String defaultDir
     ) {
-        Element existing = findDirectChild(parent, tagName);
+        Element existing = findDirectChild(parent, tagName).orElse(null);
         if (isNull(existing)) {
             appendTextElement(doc, parent, tagName, defaultDir);
             return;
@@ -255,7 +257,7 @@ final class MavenErrorPronePomSynthesizer {
     }
 
     private static void setOrUpdateDirectory(Document doc, Element parent, String tagName, String value) {
-        Element existing = findDirectChild(parent, tagName);
+        Element existing = findDirectChild(parent, tagName).orElse(null);
         if (isNull(existing)) {
             appendTextElement(doc, parent, tagName, value);
         } else {
@@ -263,47 +265,44 @@ final class MavenErrorPronePomSynthesizer {
         }
     }
 
-    private static Element findCompilerPlugin(Element plugins) {
+    private static Optional<Element> findCompilerPlugin(Element plugins) {
         NodeList children = plugins.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
             Node child = children.item(i);
             if (child instanceof Element plugin && "plugin".equals(plugin.getTagName())) {
                 Optional<String> artifactId = findDirectChildText(plugin, TAG_ARTIFACT_ID);
                 if (artifactId.isPresent() && COMPILER_PLUGIN_ARTIFACT.equals(artifactId.get().trim())) {
-                    return plugin;
+                    return Optional.of(plugin);
                 }
             }
         }
-        return null;
+        return Optional.empty();
     }
 
     private static Element ensureDirectChild(Document doc, Element parent, String tagName) {
-        Element existing = findDirectChild(parent, tagName);
-        if (nonNull(existing)) {
-            return existing;
+        Optional<Element> existing = findDirectChild(parent, tagName);
+        if (existing.isPresent()) {
+            return existing.get();
         }
         Element created = doc.createElement(tagName);
         parent.appendChild(created);
         return created;
     }
 
-    private static Element findDirectChild(Element parent, String tagName) {
+    private static Optional<Element> findDirectChild(Element parent, String tagName) {
         NodeList children = parent.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
             Node child = children.item(i);
             if (child instanceof Element el && tagName.equals(el.getTagName())) {
-                return el;
+                return Optional.of(el);
             }
         }
-        return null;
+        return Optional.empty();
     }
 
     private static Optional<String> findDirectChildText(Element parent, String tagName) {
-        Element child = findDirectChild(parent, tagName);
-        if (isNull(child)) {
-            return Optional.empty();
-        }
-        return Optional.ofNullable(child.getTextContent());
+        return findDirectChild(parent, tagName)
+            .map(child -> Objects.requireNonNullElse(child.getTextContent(), ""));
     }
 
     private static void appendTextElement(Document doc, Element parent, String tagName, String text) {

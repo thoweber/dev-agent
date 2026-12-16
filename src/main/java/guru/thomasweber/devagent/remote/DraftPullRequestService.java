@@ -58,7 +58,7 @@ public class DraftPullRequestService {
         String story
     ) {
         GitHubRestClient restClient = clientFactory.createGitHubRestClient(coord.apiBaseUrl());
-        String authHeader = RemoteAuthHeaders.formatBearerAuth(token);
+        String authHeader = RemoteAuthHeaders.formatBearerAuth(token).orElse("");
         String headQuery = coord.owner() + ":" + headBranch;
         String targetBranch = "main";
         if (nonNull(githubConfig)) {
@@ -111,7 +111,7 @@ public class DraftPullRequestService {
             return false;
         }
         GitHubGraphQlClient graphQlClient = clientFactory.createGitHubGraphQlClient(coord.graphqlUrl());
-        String authHeader = RemoteAuthHeaders.formatBearerAuth(token);
+        String authHeader = RemoteAuthHeaders.formatBearerAuth(token).orElse("");
         JsonNode response = graphQlClient.execute(
             authHeader,
             new GitHubDtos.GraphQlRequest(MARK_PR_READY_MUTATION, Map.of("pullRequestId", pr.nodeId()))
@@ -139,7 +139,8 @@ public class DraftPullRequestService {
                 new GitHubDtos.AddLabelsRequest(githubConfig.labels().get())
             );
         } catch (RuntimeException e) {
-            LOG.warnf("Failed to apply PR labels on #%d: %s", prNumber, secretFilter.sanitize(e.getMessage()).value());
+            LOG.warnf("Failed to apply PR labels on #%d: %s", prNumber,
+                secretFilter.sanitize(Objects.requireNonNullElse(e.getMessage(), e.getClass().getSimpleName())).value());
         }
     }
 

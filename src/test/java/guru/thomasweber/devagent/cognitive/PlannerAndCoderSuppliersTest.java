@@ -94,7 +94,9 @@ class PlannerAndCoderSuppliersTest {
         when(resolvable.isResolvable()).thenReturn(true);
         when(resolvable.get()).thenReturn(cdiBean);
 
-        ChatModel resolved = FallbackChatModelFactory.resolveOrFallback(resolvable, LaunchMode.NORMAL, "t", "n");
+        ChatModel resolved = FallbackChatModelFactory.resolveOrFallback(
+            FallbackChatModelFactory.toSupplier(resolvable), LaunchMode.NORMAL, "t", "n"
+        );
         ChatResponse response = resolved.chat(ChatRequest.builder().messages(UserMessage.from("hi")).build());
 
         assertThat(response.aiMessage().text()).isEqualTo("cdi-response");

@@ -8,6 +8,7 @@ import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaCall;
 import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaConstructor;
 import com.tngtech.archunit.core.domain.JavaConstructorCall;
 import com.tngtech.archunit.core.domain.JavaModifier;
@@ -48,6 +49,7 @@ import jakarta.inject.Inject;
 import jakarta.persistence.Entity;
 import jakarta.transaction.Transactional;
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
+import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -60,8 +62,10 @@ import java.lang.reflect.Method;
 import java.net.http.HttpClient;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.codeUnits;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.constructors;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
@@ -486,4 +490,52 @@ public class AgentArchitectureTest {
             .orShould().dependOnClassesThat().haveSimpleNameEndingWith("PreCommitGateService")
             .orShould().dependOnClassesThat().haveSimpleNameEndingWith("CognitiveContextLoader")
             .as("CognitiveTddPipeline must consume pre-loaded CognitiveContext in PipelineRequest and delegate planning/build/git plumbing (ADR-015)");
+
+    @ArchTest
+    public static final ArchRule productionPackagesMustBeNullMarked =
+        classes()
+            .that().resideInAPackage("guru.thomasweber.devagent..")
+            .and().haveNameNotMatching(".*(Test|IT|Mother|Fixture|Assert)(\\$.*)?$")
+            .and().resideOutsideOfPackage("..testutil..")
+            .and().doNotHaveSimpleName("package-info")
+            .should(new ArchCondition<>("belong to a @NullMarked package") {
+                @Override
+                public void check(JavaClass javaClass, ConditionEvents events) {
+                    if (!javaClass.getPackage().isAnnotatedWith(NullMarked.class)) {
+                        events.add(SimpleConditionEvent.violated(
+                            javaClass,
+                            String.format(
+                                "Production class %s resides in package %s without @NullMarked package-info.java",
+                                javaClass.getName(),
+                                javaClass.getPackageName()
+                            )
+                        ));
+                    }
+                }
+            })
+            .as("Every production package must declare @NullMarked in package-info.java");
+
+    @ArchTest
+    public static final ArchRule methodsAndConstructorsMustNotAcceptOptionalParameters =
+        codeUnits()
+            .that().areDeclaredInClassesThat().resideInAPackage("guru.thomasweber.devagent..")
+            .and().areDeclaredInClassesThat().haveNameNotMatching(".*(Test|IT|Mother|Fixture|Assert)(\\$.*)?$")
+            .and().areDeclaredInClassesThat().resideOutsideOfPackage("..testutil..")
+            .should(new ArchCondition<>("not declare java.util.Optional parameters") {
+                @Override
+                public void check(JavaCodeUnit codeUnit, ConditionEvents events) {
+                    boolean hasOptionalParam = codeUnit.getRawParameterTypes().stream()
+                        .anyMatch(paramType -> paramType.isEquivalentTo(Optional.class));
+                    if (hasOptionalParam) {
+                        events.add(SimpleConditionEvent.violated(
+                            codeUnit,
+                            String.format(
+                                "Code unit %s declares an Optional parameter; resolve Optional at the calling site instead",
+                                codeUnit.getFullName()
+                            )
+                        ));
+                    }
+                }
+            })
+            .as("Production methods and constructors must never accept Optional<T> as a parameter");
 }

@@ -8,6 +8,7 @@ import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import org.eclipse.microprofile.rest.client.annotation.ClientHeaderParam;
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Declarative REST client for SonarCloud Quality Gate and issue search APIs.
@@ -22,16 +23,16 @@ public interface SonarCloudRestClient {
     @GET
     @Path("/qualitygates/project_status")
     SonarCloudDtos.SonarQualityGateResponse getQualityGateStatus(
-        @HeaderParam("Authorization") String authorization,
+        @HeaderParam("Authorization") @Nullable String authorization,
         @QueryParam("projectKey") String projectKey,
         @QueryParam("pullRequest") Long pullRequest,
-        @QueryParam("branch") String branch
+        @QueryParam("branch") @Nullable String branch
     );
 
     @GET
     @Path("/issues/search")
     SonarCloudDtos.SonarIssuesSearchResponse searchIssues(
-        @HeaderParam("Authorization") String authorization,
+        @HeaderParam("Authorization") @Nullable String authorization,
         @QueryParam("componentKeys") String componentKeys,
         @QueryParam("pullRequest") Long pullRequest,
         @QueryParam("resolved") String resolved,

@@ -50,28 +50,40 @@ public class RemoteLogSanitizer {
     }
 
     public SanitizedLog sanitizeFailureLog(String rawLog) {
-        return sanitizeFailureLog(null, rawLog);
+        if (isNull(rawLog) || rawLog.isBlank()) {
+            return SanitizedLog.builder().exitCode(1).errorCount(0).errorLines(List.of()).build();
+        }
+        return backendBuildService.sanitizeBuildLog(1, scrubRawLog(rawLog), "");
     }
 
     public SanitizedLog sanitizeFailureLog(Path projectRoot, String rawLog) {
         if (isNull(rawLog) || rawLog.isBlank()) {
             return SanitizedLog.builder().exitCode(1).errorCount(0).errorLines(List.of()).build();
         }
+        return backendBuildService.sanitizeBuildLog(projectRoot, 1, scrubRawLog(rawLog), "");
+    }
+
+    private String scrubRawLog(String rawLog) {
         String withoutAnsi = ANSI_PATTERN.matcher(rawLog).replaceAll("");
         String withoutTimestamps = ACTIONS_TIMESTAMP.matcher(withoutAnsi).replaceAll("");
-        String scrubbed = secretFilter.sanitize(withoutTimestamps).value();
-        return backendBuildService.sanitizeBuildLog(projectRoot, 1, scrubbed, "");
+        return secretFilter.sanitize(withoutTimestamps).value();
     }
 
     public String formatForPrompt(String rawLog) {
-        return formatForPrompt(null, rawLog);
+        if (isNull(rawLog) || rawLog.isBlank()) {
+            return "";
+        }
+        return formatParsedForPrompt(sanitizeFailureLog(rawLog));
     }
 
     public String formatForPrompt(Path projectRoot, String rawLog) {
         if (isNull(rawLog) || rawLog.isBlank()) {
             return "";
         }
-        SanitizedLog parsed = sanitizeFailureLog(projectRoot, rawLog);
+        return formatParsedForPrompt(sanitizeFailureLog(projectRoot, rawLog));
+    }
+
+    private String formatParsedForPrompt(SanitizedLog parsed) {
         String body;
         if (!parsed.errorLines().isEmpty()) {
             body = String.join("\n", parsed.errorLines());

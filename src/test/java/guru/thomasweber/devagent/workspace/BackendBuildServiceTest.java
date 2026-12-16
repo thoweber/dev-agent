@@ -73,7 +73,7 @@ class BackendBuildServiceTest {
         when(contextResolver.resolveBackendBuildSystem(repoRoot)).thenReturn(Optional.of(buildSystem));
 
         List<String> command = List.of("./mvnw", "-B", "-Dproject.build.directory=target-agent", "test", "-Dtest=OrderServiceTest");
-        when(buildSystem.buildTestCommand(repoRoot, null, "OrderServiceTest", "target-agent")).thenReturn(command);
+        when(buildSystem.buildTestCommand(repoRoot, "", "OrderServiceTest", "target-agent")).thenReturn(command);
 
         ProcessResult processResult = ProcessResultMother.failure(1, "[ERROR] Tests run: 1, Failures: 1", "");
         when(subprocessExecutor.execute(eq(command), eq(repoRoot), any(Duration.class))).thenReturn(processResult);
@@ -118,7 +118,7 @@ class BackendBuildServiceTest {
         when(contextResolver.resolveBackendBuildSystem(customRoot)).thenReturn(Optional.of(buildSystem));
 
         List<String> command = List.of("./mvnw", "-B", "-Dproject.build.directory=custom-target", "test-compile");
-        when(buildSystem.buildCompileCommand(customRoot, null, "custom-target")).thenReturn(command);
+        when(buildSystem.buildCompileCommand(customRoot, "", "custom-target")).thenReturn(command);
 
         ProcessResult processResult = ProcessResultMother.success("OK");
         when(subprocessExecutor.execute(eq(command), eq(customRoot), any(Duration.class))).thenReturn(processResult);
@@ -127,7 +127,7 @@ class BackendBuildServiceTest {
         when(buildSystem.sanitizeOutput(0, "OK", "")).thenReturn(expectedLog);
 
         BackendBuildService service = new BackendBuildService(contextResolver, subprocessExecutor);
-        SanitizedLog actualLog = service.compile(customRoot, null, "custom-target");
+        SanitizedLog actualLog = service.compile(customRoot, "", "custom-target");
 
         assertThat(actualLog).isEqualTo(expectedLog);
     }
@@ -196,7 +196,7 @@ class BackendBuildServiceTest {
         when(contextResolver.resolveBackendBuildSystem(repoRoot)).thenReturn(Optional.of(buildSystem));
 
         List<String> command = List.of("./mvnw", "test-compile");
-        when(buildSystem.buildCompileCommand(repoRoot, null, "target-agent")).thenReturn(command);
+        when(buildSystem.buildCompileCommand(repoRoot, "", "target-agent")).thenReturn(command);
 
         ProcessResult timedOutResult = ProcessResultMother.timedOut();
         when(subprocessExecutor.execute(eq(command), eq(repoRoot), any(Duration.class))).thenReturn(timedOutResult);
@@ -223,7 +223,7 @@ class BackendBuildServiceTest {
         when(contextResolver.resolveBackendBuildSystem(repoRoot)).thenReturn(Optional.of(buildSystem));
 
         List<String> command = List.of("./mvnw", "test");
-        when(buildSystem.buildTestCommand(repoRoot, null, null, "target-agent")).thenReturn(command);
+        when(buildSystem.buildTestCommand(repoRoot, "", "", "target-agent")).thenReturn(command);
 
         ProcessResult truncatedResult = ProcessResultMother.truncated("huge output");
         when(subprocessExecutor.execute(eq(command), eq(repoRoot), any(Duration.class))).thenReturn(truncatedResult);
@@ -260,7 +260,7 @@ class BackendBuildServiceTest {
         when(contextResolver.resolveBackendBuildSystem(worktreeRoot)).thenReturn(Optional.of(buildSystem));
 
         List<String> command = List.of("./mvnw", "-B", "-Dproject.build.directory=target-custom", "test-compile");
-        when(buildSystem.buildCompileCommand(worktreeRoot, null, "target-custom")).thenReturn(command);
+        when(buildSystem.buildCompileCommand(worktreeRoot, "", "target-custom")).thenReturn(command);
         when(subprocessExecutor.execute(eq(command), eq(worktreeRoot), any(Duration.class)))
             .thenReturn(ProcessResultMother.success("OK"));
         SanitizedLog expected = SanitizedLog.builder().exitCode(0).build();
@@ -366,8 +366,8 @@ class BackendBuildServiceTest {
         when(convention.getTestExecutionFlags()).thenReturn(List.of("-Dquarkus.devservices.enabled=false"));
 
         List<String> compileCmd = List.of("./mvnw", "-B", "-f", "target-agent/errorprone-pom.xml", "test-compile");
-        when(buildSystem.buildCompileCommand(repoRoot, null, "target-agent", epSpec)).thenReturn(compileCmd);
-        when(buildSystem.buildTestCommand(repoRoot, null, "*Test", "target-agent"))
+        when(buildSystem.buildCompileCommand(repoRoot, "", "target-agent", epSpec)).thenReturn(compileCmd);
+        when(buildSystem.buildTestCommand(repoRoot, "", "*Test", "target-agent"))
             .thenReturn(List.of("./mvnw", "-B", "-Dproject.build.directory=target-agent", "test", "-Dtest=*Test"));
         when(subprocessExecutor.execute(any(), eq(repoRoot), any(Duration.class)))
             .thenReturn(ProcessResultMother.success("OK"));
@@ -376,10 +376,10 @@ class BackendBuildServiceTest {
         BackendBuildService service = new BackendBuildService(
             resolver, subprocessExecutor, new DevAgentConfigLoader(), new GitExcludeManager()
         );
-        service.compile(repoRoot, null, "target-agent");
-        service.test(repoRoot, null, "*Test", "target-agent");
+        service.compile(repoRoot, "", "target-agent");
+        service.test(repoRoot, "", "*Test", "target-agent");
 
-        verify(buildSystem).buildCompileCommand(repoRoot, null, "target-agent", epSpec);
+        verify(buildSystem).buildCompileCommand(repoRoot, "", "target-agent", epSpec);
         verify(subprocessExecutor).execute(
             eq(List.of("./mvnw", "-B", "-Dproject.build.directory=target-agent", "test", "-Dtest=*Test", "-Dquarkus.devservices.enabled=false")),
             eq(repoRoot),
@@ -414,8 +414,8 @@ class BackendBuildServiceTest {
         when(resolver.resolveBackendFrameworkConvention(repoRoot)).thenReturn(Optional.of(convention));
         List<DependencyCoordinate> expectedDeps = List.of(new DependencyCoordinate("Maven", "g:a", "1.0.0"));
         when(buildSystem.extractChangedDependencies("+diff", repoRoot)).thenReturn(expectedDeps);
-        when(buildSystem.buildCompileCommand(repoRoot, null, "target-agent")).thenReturn(List.of("mvn", "test-compile"));
-        when(buildSystem.buildTestCommand(repoRoot, null, "*Test", "target-agent")).thenReturn(List.of("mvn", "test"));
+        when(buildSystem.buildCompileCommand(repoRoot, "", "target-agent")).thenReturn(List.of("mvn", "test-compile"));
+        when(buildSystem.buildTestCommand(repoRoot, "", "*Test", "target-agent")).thenReturn(List.of("mvn", "test"));
         when(subprocessExecutor.execute(any(), eq(repoRoot), any(Duration.class)))
             .thenReturn(ProcessResultMother.success("OK"));
         when(buildSystem.sanitizeOutput(0, "OK", "")).thenReturn(SanitizedLog.builder().exitCode(0).build());
@@ -424,13 +424,13 @@ class BackendBuildServiceTest {
             resolver, subprocessExecutor, new DevAgentConfigLoader(), new GitExcludeManager()
         );
         assertThat(service.extractChangedDependencies(repoRoot, "+diff")).isEqualTo(expectedDeps);
-        service.compile(repoRoot, null, "target-agent");
-        service.test(repoRoot, null, "*Test", "target-agent");
+        service.compile(repoRoot, "", "target-agent");
+        service.test(repoRoot, "", "*Test", "target-agent");
 
         // Disabled dev-services with empty convention flags + unregistered build system fallbacks
         Files.writeString(repoRoot.resolve(".agents/dev-agent.yaml"), "");
         when(convention.getTestExecutionFlags()).thenReturn(List.of());
-        service.test(repoRoot, null, "*Test", "target-agent");
+        service.test(repoRoot, "", "*Test", "target-agent");
 
         when(resolver.hasRegisteredBackendBuildSystems()).thenReturn(false);
         assertThat(service.extractChangedDependencies(null, "+diff")).isEmpty();

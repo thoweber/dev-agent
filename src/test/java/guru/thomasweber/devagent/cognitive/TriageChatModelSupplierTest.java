@@ -39,7 +39,7 @@ class TriageChatModelSupplierTest {
             TriageChatModelSupplier supplier = new TriageChatModelSupplier(instance);
             ChatRequest req = ChatRequest.builder().messages(UserMessage.from("triage")).build();
             ChatResponse actual = supplier.get().doChat(req);
-            LlmTelemetryRecorder.TokenTelemetry captured = LlmTelemetryRecorder.consumeCapture();
+            LlmTelemetryRecorder.TokenTelemetry captured = LlmTelemetryRecorder.consumeCapture().orElseThrow();
 
             assertThat(actual).isSameAs(expected);
             assertThat(captured.modelName()).isEqualTo("claude-haiku-4-5");

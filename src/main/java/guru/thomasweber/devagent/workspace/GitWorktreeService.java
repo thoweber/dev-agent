@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -95,9 +96,9 @@ public class GitWorktreeService {
 
         createOrAttachWorktree(canonicalRoot, worktreeDir, branchName, baseCommit);
 
-        String checkpointStash = null;
+        Optional<String> stashOpt = Optional.empty();
         if (isNull(isolation) || isolation.autoStashUncommitted()) {
-            checkpointStash = hydrateUncommittedChanges(canonicalRoot, worktreeDir);
+            stashOpt = hydrateUncommittedChanges(canonicalRoot, worktreeDir);
         }
 
         LOG.debugf(
@@ -105,15 +106,15 @@ public class GitWorktreeService {
             taskId.value(),
             branchName,
             baseCommit,
-            nonNull(checkpointStash)
+            stashOpt.isPresent()
         );
         return WorktreeAllocation.builder()
             .taskId(taskId.value())
             .branch(branchName)
             .worktreePath(worktreeDir)
             .baseCommit(baseCommit)
-            .checkpointStash(checkpointStash)
-            .hydrated(nonNull(checkpointStash))
+            .checkpointStash(stashOpt.orElse(null))
+            .hydrated(stashOpt.isPresent())
             .build();
     }
 
@@ -253,10 +254,11 @@ public class GitWorktreeService {
         if (isNull(status) || !status.isSuccess() || isNull(status.stdOut()) || status.stdOut().isBlank()) {
             return head;
         }
-        Path tempIndex = resolveSnapshotIndexPath(worktreePath);
-        if (isNull(tempIndex)) {
+        Optional<Path> tempIndexOpt = resolveSnapshotIndexPath(worktreePath);
+        if (tempIndexOpt.isEmpty()) {
             return head;
         }
+        Path tempIndex = tempIndexOpt.get();
         try {
             Map<String, String> indexEnv = Map.of("GIT_INDEX_FILE", tempIndex.toAbsolutePath().toString());
             ProcessResult readTree = subprocessExecutor.execute(
@@ -314,20 +316,20 @@ public class GitWorktreeService {
         }
     }
 
-    private Path resolveSnapshotIndexPath(Path worktreePath) {
+    private Optional<Path> resolveSnapshotIndexPath(Path worktreePath) {
         ProcessResult gitDirResult = subprocessExecutor.execute(
             List.of("git", GIT_REV_PARSE, "--git-dir"),
             worktreePath,
             GIT_TIMEOUT
         );
         if (isNull(gitDirResult) || !gitDirResult.isSuccess() || isNull(gitDirResult.stdOut()) || gitDirResult.stdOut().isBlank()) {
-            return null;
+            return Optional.empty();
         }
         Path gitDir = Path.of(gitDirResult.stdOut().trim());
         if (!gitDir.isAbsolute()) {
             gitDir = worktreePath.resolve(gitDir);
         }
-        return gitDir.normalize().resolve("dev-agent-snapshot-" + UUID.randomUUID() + ".idx");
+        return Optional.of(gitDir.normalize().resolve("dev-agent-snapshot-" + UUID.randomUUID() + ".idx"));
     }
 
     public String computeDiffBetween(Path worktreePath, String fromSha, String toSha) {
@@ -466,21 +468,21 @@ public class GitWorktreeService {
         }
     }
 
-    private String hydrateUncommittedChanges(Path repoRoot, Path worktreeDir) {
+    private Optional<String> hydrateUncommittedChanges(Path repoRoot, Path worktreeDir) {
         ProcessResult status = subprocessExecutor.execute(List.of("git", GIT_STATUS, GIT_PORCELAIN), repoRoot, GIT_TIMEOUT);
         if (!status.isSuccess() || status.stdOut().isBlank()) {
-            return null;
+            return Optional.empty();
         }
         ProcessResult stashCreate = subprocessExecutor.execute(List.of("git", "stash", "create"), repoRoot, GIT_TIMEOUT);
         if (!stashCreate.isSuccess() || stashCreate.stdOut().isBlank()) {
-            return null;
+            return Optional.empty();
         }
         String stashSha = stashCreate.stdOut().trim();
         ProcessResult apply = subprocessExecutor.execute(List.of("git", "stash", "apply", stashSha), worktreeDir, GIT_TIMEOUT);
         if (!apply.isSuccess()) {
             throw new WorkspaceException("Failed to hydrate uncommitted changes into worktree: " + apply.stdErr());
         }
-        return stashSha;
+        return Optional.of(stashSha);
     }
 
     private void deleteDirectoryQuietly(Path dir) {

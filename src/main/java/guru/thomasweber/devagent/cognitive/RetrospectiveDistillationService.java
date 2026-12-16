@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 import static java.util.Objects.isNull;
@@ -143,14 +144,17 @@ public class RetrospectiveDistillationService {
         String dossier = buildDossier(request, changedFiles);
         String learnedDirRel = resolveLearnedRulesDir(request.config());
         String lessonsDirRel = resolveLessonsDir(request.config());
-        String existingLearnedRules = artifactStore.readExistingLearnedRules(request.repoRoot(), learnedDirRel);
+        String existingLearnedRules = "";
+        if (nonNull(request.repoRoot())) {
+            existingLearnedRules = artifactStore.readExistingLearnedRules(request.repoRoot(), learnedDirRel);
+        }
 
         LlmTelemetryRecorder.startCapture();
         PostMortemVerdict rawVerdict;
-        LlmTelemetryRecorder.TokenTelemetry telemetry;
+        Optional<LlmTelemetryRecorder.TokenTelemetry> telemetryOpt;
         try {
             rawVerdict = architectGatekeeper.conductPostMortem(diff, dossier, existingLearnedRules);
-            telemetry = LlmTelemetryRecorder.consumeCapture();
+            telemetryOpt = LlmTelemetryRecorder.consumeCapture();
         } finally {
             LlmTelemetryRecorder.clear();
         }
@@ -165,7 +169,7 @@ public class RetrospectiveDistillationService {
                 .build()
         );
 
-        String lessonRelPath = writeLessonMarkdown(request.repoRoot(), lessonsDirRel, request.taskId(), verdict, dossier);
+        Optional<String> lessonRelPath = writeLessonMarkdown(request.repoRoot(), lessonsDirRel, request.taskId(), verdict, dossier);
         RuleOutcome effectiveOutcome = normalizeRuleOutcome(verdict);
         String sanitizedSlug = null;
         if (verdict.generalizable()
@@ -192,7 +196,7 @@ public class RetrospectiveDistillationService {
             .affectedPaths(String.join(",", changedFiles))
             .ruleOutcome(effectiveOutcome)
             .targetRuleSlug(sanitizedSlug)
-            .lessonMarkdownPath(lessonRelPath)
+            .lessonMarkdownPath(lessonRelPath.orElse(null))
             .bm25RetrievalCount(0)
             .createdAt(now)
             .build();
@@ -200,8 +204,9 @@ public class RetrospectiveDistillationService {
         String capturedModel = "architect-gate";
         int promptTokens = 0;
         int completionTokens = 0;
-        if (nonNull(telemetry)) {
-            if (nonNull(telemetry.modelName()) && !telemetry.modelName().isBlank()) {
+        if (telemetryOpt.isPresent()) {
+            LlmTelemetryRecorder.TokenTelemetry telemetry = telemetryOpt.get();
+            if (!telemetry.modelName().isBlank()) {
                 capturedModel = telemetry.modelName();
             }
             promptTokens = telemetry.promptTokens();
@@ -218,7 +223,7 @@ public class RetrospectiveDistillationService {
             .build();
     }
 
-    private String writeLessonMarkdown(
+    private Optional<String> writeLessonMarkdown(
         Path repoRoot,
         String lessonsDirRel,
         String taskId,
@@ -226,7 +231,7 @@ public class RetrospectiveDistillationService {
         String dossier
     ) {
         if (isNull(repoRoot)) {
-            return null;
+            return Optional.empty();
         }
         String safeTaskId = TaskId.of(taskId).value();
         String title = sanitizeSingleLineHeading(Objects.requireNonNullElse(verdict.lessonTitle(), "Retrospective " + safeTaskId));

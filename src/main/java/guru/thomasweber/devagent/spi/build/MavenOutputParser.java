@@ -41,14 +41,14 @@ public class MavenOutputParser {
     );
 
     public SanitizedLog parse(String rawStdout, String rawStderr) {
-        return parseInternal(null, rawStdout, rawStderr);
+        return parseInternal(false, 0, rawStdout, rawStderr);
     }
 
     public SanitizedLog parse(int exitCode, String rawStdout, String rawStderr) {
-        return parseInternal(exitCode, rawStdout, rawStderr);
+        return parseInternal(true, exitCode, rawStdout, rawStderr);
     }
 
-    private SanitizedLog parseInternal(Integer explicitExitCode, String rawStdout, String rawStderr) {
+    private SanitizedLog parseInternal(boolean hasExplicitExitCode, int explicitExitCode, String rawStdout, String rawStderr) {
         List<String> errorLines = new ArrayList<>();
         StringBuilder cleanStdoutBuilder = new StringBuilder();
         StringBuilder cleanStderrBuilder = new StringBuilder();
@@ -65,7 +65,7 @@ public class MavenOutputParser {
         String cleanStderr = cleanStderrBuilder.toString().stripTrailing();
 
         int effectiveExitCode = 0;
-        if (nonNull(explicitExitCode)) {
+        if (hasExplicitExitCode) {
             effectiveExitCode = explicitExitCode;
         } else if (!errorLines.isEmpty()) {
             effectiveExitCode = 1;

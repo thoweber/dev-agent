@@ -63,7 +63,7 @@ public class GitHubJobLogDownloader {
         long jobId,
         String token
     ) {
-        String authHeader = RemoteAuthHeaders.formatBearerAuth(token);
+        String authHeader = RemoteAuthHeaders.formatBearerAuth(token).orElse("");
         try (Response response = noRedirectClient.getJobLogs(authHeader, coord.owner(), coord.repo(), jobId)) {
             int status = response.getStatus();
             if (status >= 200 && status < 300) {
@@ -83,7 +83,11 @@ public class GitHubJobLogDownloader {
         } catch (RemoteException e) {
             throw e;
         } catch (RuntimeException e) {
-            throw new RemoteException("Failed to download GitHub job log " + jobId + ": " + redact(e.getMessage()), e);
+            throw new RemoteException(
+                "Failed to download GitHub job log " + jobId + ": "
+                    + redact(Objects.requireNonNullElse(e.getMessage(), e.getClass().getSimpleName())),
+                e
+            );
         }
     }
 
@@ -108,7 +112,11 @@ public class GitHubJobLogDownloader {
             Thread.currentThread().interrupt();
             throw new RemoteException("Interrupted while downloading signed job log", e);
         } catch (IOException e) {
-            throw new RemoteException("Failed to read signed job log: " + redact(e.getMessage()), e);
+            throw new RemoteException(
+                "Failed to read signed job log: "
+                    + redact(Objects.requireNonNullElse(e.getMessage(), e.getClass().getSimpleName())),
+                e
+            );
         }
     }
 

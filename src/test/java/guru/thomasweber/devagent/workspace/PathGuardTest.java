@@ -19,7 +19,8 @@ class PathGuardTest {
     @Test
     @DisplayName("Given valid, symlinked, or oversized files - when PathGuard invoked - then enforces bounds and atomic writes")
     void givenFiles_whenPathGuardInvoked_thenEnforcesBoundsAndAtomicWrites() throws IOException {
-        assertThat(PathGuard.toRealOrNormalized(null)).isNull();
+        assertThatThrownBy(() -> PathGuard.toRealOrNormalized(null))
+            .isInstanceOf(NullPointerException.class);
         Path missing = tempDir.resolve("missing/file.txt");
         assertThat(PathGuard.toRealOrNormalized(missing)).isEqualTo(missing.toAbsolutePath().normalize());
 
@@ -35,11 +36,13 @@ class PathGuardTest {
         assertThatThrownBy(() -> PathGuard.readRegularFileBounded(null, 10))
             .isInstanceOf(IllegalArgumentException.class);
 
-        Path defaultTemp = PathGuard.createOwnerOnlyTempFile(null, "pathguard-test-", ".tmp");
+        Path defaultTemp = PathGuard.createOwnerOnlyTempFile("pathguard-test-", ".tmp");
         try {
             assertThat(defaultTemp).exists();
         } finally {
             Files.deleteIfExists(defaultTemp);
         }
+        assertThatThrownBy(() -> PathGuard.createOwnerOnlyTempFile(null, "pathguard-test-", ".tmp"))
+            .isInstanceOf(NullPointerException.class);
     }
 }

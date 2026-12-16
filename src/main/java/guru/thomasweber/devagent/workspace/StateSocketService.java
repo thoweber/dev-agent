@@ -72,7 +72,7 @@ public class StateSocketService {
         TaskId safeTaskId = TaskId.of(state.taskId());
         WorktreeLayout layout = layoutFor(repoRoot);
         Path stateFile = layout.stateFile(safeTaskId);
-        Path worktreeDir = stateFile.getParent();
+        Path worktreeDir = Objects.requireNonNullElseGet(stateFile.getParent(), () -> Path.of("."));
 
         WorktreeState sanitizedState = sanitizeState(state);
         try {
@@ -133,7 +133,8 @@ public class StateSocketService {
         if (!Files.exists(stateFile, LinkOption.NOFOLLOW_LINKS)) {
             return Optional.empty();
         }
-        WorktreeLayout.validateNoSymlinks(stateFile.getParent(), stateFile);
+        Path parentDir = Objects.requireNonNullElseGet(stateFile.getParent(), () -> Path.of("."));
+        WorktreeLayout.validateNoSymlinks(parentDir, stateFile);
         if (!Files.isRegularFile(stateFile, LinkOption.NOFOLLOW_LINKS)) {
             return Optional.empty();
         }

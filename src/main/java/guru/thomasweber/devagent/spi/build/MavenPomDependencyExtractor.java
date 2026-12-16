@@ -14,12 +14,12 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Extracts added or updated Maven dependency coordinates from {@code pom.xml} unified diffs
@@ -49,7 +49,9 @@ final class MavenPomDependencyExtractor {
             return List.of();
         }
 
-        Map<String, String> rootProperties = loadPomProperties(resolveSafePom(projectRoot, MavenBuildSystem.POM_XML));
+        Map<String, String> rootProperties = resolveSafePom(projectRoot, MavenBuildSystem.POM_XML)
+            .map(MavenPomDependencyExtractor::loadPomProperties)
+            .orElseGet(Map::of);
         Set<DependencyCoordinate> results = new LinkedHashSet<>();
 
         for (Map.Entry<String, PomDiffChunk> entry : pomChunks.entrySet()) {
@@ -59,12 +61,12 @@ final class MavenPomDependencyExtractor {
                 continue;
             }
 
-            Path pomFile = resolveSafePom(projectRoot, pomRelPath);
-            String postDiffPomXml = readPomSafely(pomFile);
+            Optional<Path> pomFile = resolveSafePom(projectRoot, pomRelPath);
+            Optional<String> postDiffPomXml = pomFile.flatMap(MavenPomDependencyExtractor::readPomSafely);
             Map<String, String> effectiveProps = new HashMap<>(rootProperties);
-            if (nonNull(postDiffPomXml)) {
-                effectiveProps.putAll(extractPropertiesFromXml(postDiffPomXml));
-                extractFromPostDiffPom(postDiffPomXml, chunk.changedNewLines(), effectiveProps, results);
+            if (postDiffPomXml.isPresent()) {
+                effectiveProps.putAll(extractPropertiesFromXml(postDiffPomXml.get()));
+                extractFromPostDiffPom(postDiffPomXml.get(), chunk.changedNewLines(), effectiveProps, results);
             }
             extractFromAddedLines(chunk.addedLines().toString(), effectiveProps, results);
         }
@@ -102,8 +104,8 @@ final class MavenPomDependencyExtractor {
             String block = depMatcher.group(1);
 
             boolean lineOverlaps = overlapsChangedLine(startLine, endLine, changedNewLines);
-            String rawVersion = extractTag(VERSION_PATTERN, block);
-            boolean propertyChanged = isReferencingChangedProperty(rawVersion, changedProperties);
+            Optional<String> rawVersion = extractTag(VERSION_PATTERN, block);
+            boolean propertyChanged = rawVersion.isPresent() && isReferencingChangedProperty(rawVersion.get(), changedProperties);
             if (lineOverlaps || propertyChanged) {
                 addCoordinateIfValid(block, properties, results);
             }
@@ -137,7 +139,7 @@ final class MavenPomDependencyExtractor {
     }
 
     private static boolean isReferencingChangedProperty(String rawVersion, Set<String> changedProperties) {
-        if (isNull(rawVersion) || changedProperties.isEmpty()) {
+        if (changedProperties.isEmpty()) {
             return false;
         }
         Matcher refMatcher = PROPERTY_REF_PATTERN.matcher(rawVersion);
@@ -152,11 +154,12 @@ final class MavenPomDependencyExtractor {
         Map<String, String> properties,
         Set<DependencyCoordinate> results
     ) {
-        String groupId = extractTag(GROUP_ID_PATTERN, block);
-        String artifactId = extractTag(ARTIFACT_ID_PATTERN, block);
-        String version = resolveVersion(extractTag(VERSION_PATTERN, block), properties);
-        if (nonNull(groupId) && nonNull(artifactId) && nonNull(version) && !version.startsWith("${")) {
-            results.add(new DependencyCoordinate(MAVEN_ECOSYSTEM, groupId + ":" + artifactId, version));
+        Optional<String> groupId = extractTag(GROUP_ID_PATTERN, block);
+        Optional<String> artifactId = extractTag(ARTIFACT_ID_PATTERN, block);
+        Optional<String> version = extractTag(VERSION_PATTERN, block)
+            .map(raw -> resolveVersion(raw, properties));
+        if (groupId.isPresent() && artifactId.isPresent() && version.isPresent() && !version.get().startsWith("${")) {
+            results.add(new DependencyCoordinate(MAVEN_ECOSYSTEM, groupId.get() + ":" + artifactId.get(), version.get()));
         }
     }
 
@@ -174,12 +177,12 @@ final class MavenPomDependencyExtractor {
             state.resetChunk();
             return;
         }
-        String targetPath = extractDiffTargetPath(line);
-        if (nonNull(targetPath)) {
-            state.selectTargetPath(targetPath);
+        Optional<String> targetPath = extractDiffTargetPath(line);
+        if (targetPath.isPresent()) {
+            state.selectTargetPath(targetPath.get());
             return;
         }
-        if (isNull(state.current)) {
+        if (state.current.isEmpty()) {
             return;
         }
         Matcher hunkMatcher = HUNK_HEADER_PATTERN.matcher(line);
@@ -192,23 +195,23 @@ final class MavenPomDependencyExtractor {
         }
     }
 
-    private static String extractDiffTargetPath(String line) {
+    private static Optional<String> extractDiffTargetPath(String line) {
         if (!line.startsWith("+++") || line.length() < 5 || !Character.isWhitespace(line.charAt(3))) {
-            return null;
+            return Optional.empty();
         }
         String candidate = line.substring(4).trim();
         if (candidate.startsWith("b/")) {
             candidate = candidate.substring(2);
         }
         if (candidate.isEmpty()) {
-            return null;
+            return Optional.empty();
         }
-        return candidate;
+        return Optional.of(candidate);
     }
 
     private static final class DiffScanState {
         private final Map<String, PomDiffChunk> chunks;
-        private PomDiffChunk current;
+        private Optional<PomDiffChunk> current = Optional.empty();
         private int currentNewLine = -1;
 
         private DiffScanState(Map<String, PomDiffChunk> chunks) {
@@ -216,60 +219,56 @@ final class MavenPomDependencyExtractor {
         }
 
         private void resetChunk() {
-            this.current = null;
+            this.current = Optional.empty();
             this.currentNewLine = -1;
         }
 
         private void selectTargetPath(String path) {
             boolean safeRel = !path.startsWith("/") && !path.contains("..");
             if (safeRel && (path.equals(MavenBuildSystem.POM_XML) || path.endsWith("/" + MavenBuildSystem.POM_XML))) {
-                this.current = chunks.computeIfAbsent(path, _ -> new PomDiffChunk());
+                this.current = Optional.of(chunks.computeIfAbsent(path, _ -> new PomDiffChunk()));
             } else {
-                this.current = null;
+                this.current = Optional.empty();
             }
             this.currentNewLine = -1;
         }
 
         private void recordAddedLine(String content) {
-            current.addedLines().append(content).append('\n');
+            PomDiffChunk chunk = current.orElseThrow();
+            chunk.addedLines().append(content).append('\n');
             if (currentNewLine > 0) {
-                current.changedNewLines().add(currentNewLine);
+                chunk.changedNewLines().add(currentNewLine);
                 currentNewLine++;
             }
         }
     }
 
-    private static Path resolveSafePom(Path projectRoot, String relPath) {
+    private static Optional<Path> resolveSafePom(Path projectRoot, String relPath) {
         if (isNull(projectRoot) || isNull(relPath) || relPath.isBlank()) {
-            return null;
+            return Optional.empty();
         }
         Path candidate = projectRoot.resolve(relPath).normalize();
         if (!candidate.startsWith(projectRoot.normalize())) {
-            return null;
+            return Optional.empty();
         }
         if (!Files.isRegularFile(candidate, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(candidate)) {
-            return null;
+            return Optional.empty();
         }
-        return candidate;
+        return Optional.of(candidate);
     }
 
-    private static String readPomSafely(Path pom) {
-        if (isNull(pom)) {
-            return null;
-        }
+    private static Optional<String> readPomSafely(Path pom) {
         try {
-            return PathGuard.readRegularFileBounded(pom, PathGuard.DEFAULT_MAX_TEXT_FILE_BYTES);
+            return Optional.of(PathGuard.readRegularFileBounded(pom, PathGuard.DEFAULT_MAX_TEXT_FILE_BYTES));
         } catch (IOException | SecurityException _) {
-            return null;
+            return Optional.empty();
         }
     }
 
     private static Map<String, String> loadPomProperties(Path pom) {
-        String xml = readPomSafely(pom);
-        if (isNull(xml)) {
-            return Map.of();
-        }
-        return extractPropertiesFromXml(xml);
+        return readPomSafely(pom)
+            .map(MavenPomDependencyExtractor::extractPropertiesFromXml)
+            .orElseGet(Map::of);
     }
 
     private static Map<String, String> extractPropertiesFromXml(String xml) {
@@ -296,22 +295,19 @@ final class MavenPomDependencyExtractor {
         return line;
     }
 
-    private static String extractTag(Pattern pattern, String content) {
+    private static Optional<String> extractTag(Pattern pattern, String content) {
         Matcher matcher = pattern.matcher(content);
         if (!matcher.find()) {
-            return null;
+            return Optional.empty();
         }
         String value = matcher.group(1).trim();
         if (value.isEmpty()) {
-            return null;
+            return Optional.empty();
         }
-        return value;
+        return Optional.of(value);
     }
 
     private static String resolveVersion(String rawVersion, Map<String, String> properties) {
-        if (isNull(rawVersion)) {
-            return null;
-        }
         Matcher refMatcher = PROPERTY_REF_PATTERN.matcher(rawVersion);
         if (refMatcher.matches()) {
             String propName = refMatcher.group(1).trim();

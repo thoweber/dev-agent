@@ -109,7 +109,7 @@ public class CodeRabbitTriageService {
         this.adrRetriever = Objects.requireNonNullElseGet(adrRetriever, AdrContextRetriever::new);
         this.branchPublisher = Objects.requireNonNullElseGet(
             branchPublisher,
-            () -> new VerifiedBranchPublisher(null, new GitWorktreeService())
+            () -> new VerifiedBranchPublisher(new GitWorktreeService())
         );
         this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
         this.pollingBackoff = Objects.requireNonNullElseGet(pollingBackoff, PollingBackoff::systemDefault);

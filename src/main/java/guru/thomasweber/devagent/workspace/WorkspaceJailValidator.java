@@ -1,12 +1,12 @@
 package guru.thomasweber.devagent.workspace;
 
 import jakarta.enterprise.context.ApplicationScoped;
-import lombok.RequiredArgsConstructor;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.Objects;
 
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
@@ -17,13 +17,28 @@ import static java.util.Objects.nonNull;
  * and rejects writing through symbolic links.
  */
 @ApplicationScoped
-@RequiredArgsConstructor
 public class WorkspaceJailValidator {
 
     private final Path activeWorkingRoot;
 
+    public WorkspaceJailValidator(Path activeWorkingRoot) {
+        this.activeWorkingRoot = Objects.requireNonNull(activeWorkingRoot, "activeWorkingRoot must not be null");
+    }
+
     public WorkspaceJailValidator() {
         this(Path.of(System.getProperty("user.dir")));
+    }
+
+    /**
+     * Resolves the real path of {@code activeWorkingRoot}, falling back to its normalized absolute path
+     * if the directory does not exist on disk yet.
+     */
+    public Path resolveNormalizedRoot() {
+        try {
+            return activeWorkingRoot.toRealPath();
+        } catch (IOException _) {
+            return activeWorkingRoot.toAbsolutePath().normalize();
+        }
     }
 
     /**
@@ -38,12 +53,7 @@ public class WorkspaceJailValidator {
             throw new SecurityException("Jailbreak attempt: path cannot be null or blank");
         }
 
-        Path normalizedRoot;
-        try {
-            normalizedRoot = activeWorkingRoot.toRealPath();
-        } catch (IOException _) {
-            normalizedRoot = activeWorkingRoot.toAbsolutePath().normalize();
-        }
+        Path normalizedRoot = resolveNormalizedRoot();
 
         Path target = normalizedRoot.resolve(untrustedPath).normalize();
 

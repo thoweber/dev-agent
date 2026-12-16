@@ -13,9 +13,8 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
+import java.util.Objects;
 import guru.thomasweber.devagent.workspace.SanitizedOutput;
-
-import static java.util.Objects.isNull;
 
 /**
  * Audit record of individual tool executions and code patches.
@@ -52,18 +51,12 @@ public class StepAuditEntity extends PanacheEntityBase {
     public Instant createdAt;
 
     public void setSanitizedInput(SanitizedOutput input) {
-        if (isNull(input)) {
-            this.sanitizedInput = null;
-            return;
-        }
+        Objects.requireNonNull(input, "input must not be null");
         this.sanitizedInput = input.value();
     }
 
     public void setOutputSummary(SanitizedOutput summary) {
-        if (isNull(summary)) {
-            this.outputSummary = null;
-            return;
-        }
+        Objects.requireNonNull(summary, "summary must not be null");
         this.outputSummary = summary.value();
     }
 }

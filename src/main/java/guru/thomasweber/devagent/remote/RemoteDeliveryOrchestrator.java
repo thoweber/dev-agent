@@ -22,7 +22,6 @@ import java.util.Optional;
 import java.util.Set;
 
 import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Coordinates the automated remote delivery lifecycle inside an isolated worktree:
@@ -100,15 +99,20 @@ public class RemoteDeliveryOrchestrator {
     ) {
     }
 
-    private record PreparationOutcome(DeliveryContext context, RemoteDeliveryOutcome skipOutcome) {}
+    private sealed interface PreparationOutcome permits Prepared, Skipped {}
+
+    private record Prepared(DeliveryContext context) implements PreparationOutcome {}
+
+    private record Skipped(RemoteDeliveryOutcome skipOutcome) implements PreparationOutcome {}
 
     public RemoteDeliveryOutcome deliver(DeliveryRequest request) {
-        PreparationOutcome prep = prepareDelivery(request);
-        if (nonNull(prep.skipOutcome())) {
-            return prep.skipOutcome();
+        DeliveryContext ctx;
+        switch (prepareDelivery(request)) {
+            case Skipped(var skipOutcome) -> {
+                return skipOutcome;
+            }
+            case Prepared(var prepared) -> ctx = prepared;
         }
-
-        DeliveryContext ctx = prep.context();
         phaseTracker.emitPhase(ctx.repoRoot(), ctx.state(), "PR_OPENING", "Pushing branch and opening Pull Request");
         gitWorktreeService.commitChanges(ctx.worktreePath(), "feat(" + ctx.state().taskId() + "): implement task changes");
         gitWorktreeService.pushBranch(ctx.worktreePath(), ctx.branch());
@@ -132,7 +136,7 @@ public class RemoteDeliveryOrchestrator {
         int totalCiTurns = ciResult.turnsUsed();
 
         phaseTracker.emitPhase(ctx.repoRoot(), ctx.state(), "SONAR_REMEDIATION", "Auditing SonarCloud Quality Gate for PR #" + pr.number());
-        String sonarToken = credentialsResolver.resolveSonarToken().orElse(null);
+        String sonarToken = credentialsResolver.resolveSonarToken().orElse("");
         SonarCloudRemediationService.SonarRemediationResult sonarResult = runSonarCheck(ctx, pr, headSha, sonarToken);
         if (!sonarResult.passed()) {
             return failedOutcome(pr, FailureMetrics.builder()
@@ -163,20 +167,20 @@ public class RemoteDeliveryOrchestrator {
 
     private PreparationOutcome prepareDelivery(DeliveryRequest request) {
         if (isNull(request) || request.offline()) {
-            return new PreparationOutcome(null, skipped("Offline mode enabled (--offline); skipping remote delivery."));
+            return new Skipped(skipped("Offline mode enabled (--offline); skipping remote delivery."));
         }
         Path repoRoot = request.repoRoot();
         if (!gitWorktreeService.isGitRepository(repoRoot) || !gitWorktreeService.hasRemote(repoRoot, "origin")) {
-            return new PreparationOutcome(null, skipped("No Git origin remote configured; skipping remote delivery."));
+            return new Skipped(skipped("No Git origin remote configured; skipping remote delivery."));
         }
         DevAgentConfig config = Objects.requireNonNullElseGet(request.config(), () -> configLoader.loadForWorkspace(repoRoot));
         Optional<GitHubCoordinate> coordOpt = remoteResolver.resolve(repoRoot, config.delivery().github());
         if (coordOpt.isEmpty()) {
-            return new PreparationOutcome(null, skipped("Origin remote is not a configured GitHub repository."));
+            return new Skipped(skipped("Origin remote is not a configured GitHub repository."));
         }
         Optional<String> tokenOpt = credentialsResolver.resolveGitHubToken();
         if (tokenOpt.isEmpty()) {
-            return new PreparationOutcome(null, skipped("GITHUB_TOKEN/GH_TOKEN not set; skipping remote delivery."));
+            return new Skipped(skipped("GITHUB_TOKEN/GH_TOKEN not set; skipping remote delivery."));
         }
         WorktreeState state = request.state();
         DeliveryContext context = DeliveryContext.builder()
@@ -191,7 +195,7 @@ public class RemoteDeliveryOrchestrator {
             .targetDir(request.targetDir())
             .config(config)
             .build();
-        return new PreparationOutcome(context, null);
+        return new Prepared(context);
     }
 
     private RemoteDeliveryOutcome runCodeRabbitAndFinalize(
@@ -380,16 +384,12 @@ public class RemoteDeliveryOrchestrator {
             .initialPrSha(metrics.initialPrSha())
             .finalCommitSha(metrics.finalCommitSha())
             .remoteRemediationTurns(remoteTurns)
-            .triggerSources(buildTriggerSources(metrics.ciTurns(), metrics.sonarFixes(), null))
+            .triggerSources(buildTriggerSources(metrics.ciTurns(), metrics.sonarFixes()))
             .summaryMessage(summary)
             .build();
     }
 
-    private static List<String> buildTriggerSources(
-        int ciTurns,
-        int sonarFixes,
-        CodeRabbitTriageService.CodeRabbitTriageResult triageResult
-    ) {
+    private static List<String> buildTriggerSources(int ciTurns, int sonarFixes) {
         Set<String> sources = new LinkedHashSet<>();
         if (ciTurns > 0) {
             sources.add("REMOTE_CI");
@@ -397,13 +397,20 @@ public class RemoteDeliveryOrchestrator {
         if (sonarFixes > 0) {
             sources.add("SONAR");
         }
-        if (nonNull(triageResult)) {
-            if (triageResult.pushedCommit() || triageResult.resolvedThreads() > 0) {
-                sources.add("CODERABBIT");
-            }
-            if (triageResult.humanInterventionRequired()) {
-                sources.add("HUMAN_OVERRIDE");
-            }
+        return List.copyOf(sources);
+    }
+
+    private static List<String> buildTriggerSources(
+        int ciTurns,
+        int sonarFixes,
+        CodeRabbitTriageService.CodeRabbitTriageResult triageResult
+    ) {
+        Set<String> sources = new LinkedHashSet<>(buildTriggerSources(ciTurns, sonarFixes));
+        if (triageResult.pushedCommit() || triageResult.resolvedThreads() > 0) {
+            sources.add("CODERABBIT");
+        }
+        if (triageResult.humanInterventionRequired()) {
+            sources.add("HUMAN_OVERRIDE");
         }
         return List.copyOf(sources);
     }

@@ -41,7 +41,7 @@ import java.util.concurrent.Callable;
 public class WorkerCommand extends BaseAgentCommand implements Callable<Integer> {
 
     @Option(names = {"--task-id"}, required = true, description = "Task identifier")
-    private String taskId;
+    private String taskId = "";
 
     @Option(names = {"--instruction"}, defaultValue = "", description = "Feature instruction")
     private String instruction = "";
@@ -133,7 +133,7 @@ public class WorkerCommand extends BaseAgentCommand implements Callable<Integer>
         socketService.writeHeartbeat(repoRoot, runningState);
         out.println("[dev-agent] Worker started for task " + taskId + " (PID " + currentProcess.pid() + ")");
 
-        String baseCommit = lifecycleCoordinator.resolveBaseCommit(projectId, taskId, executionRoot);
+        String baseCommit = lifecycleCoordinator.resolveBaseCommit(projectId, taskId, executionRoot).orElse("");
         WorktreeState terminalState = lifecycleCoordinator.execute(
             WorktreeTaskExecutor.ExecutionRequest.builder()
                 .repoRoot(repoRoot)

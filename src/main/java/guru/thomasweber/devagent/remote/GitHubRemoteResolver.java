@@ -71,10 +71,11 @@ public class GitHubRemoteResolver {
         String remoteUrl,
         DevAgentConfig.DeliveryConfig.GithubConfig githubConfig
     ) {
-        HostAndPath parsed = extractHostAndPath(remoteUrl);
-        if (isNull(parsed)) {
+        Optional<HostAndPath> parsedOpt = extractHostAndPath(remoteUrl);
+        if (parsedOpt.isEmpty()) {
             return Optional.empty();
         }
+        HostAndPath parsed = parsedOpt.get();
         String cleanPath = stripGitSuffix(parsed.path());
         int slashIdx = cleanPath.indexOf('/');
         if (slashIdx <= 0 || slashIdx == cleanPath.length() - 1) {
@@ -117,19 +118,19 @@ public class GitHubRemoteResolver {
 
     private record HostAndPath(String host, String path) {}
 
-    private static HostAndPath extractHostAndPath(String remoteUrl) {
+    private static Optional<HostAndPath> extractHostAndPath(String remoteUrl) {
         int schemeIdx = remoteUrl.indexOf("://");
         if (schemeIdx < 0) {
             Matcher scp = SCP_PATTERN.matcher(remoteUrl);
             if (scp.matches()) {
-                return new HostAndPath(scp.group(1), scp.group(2));
+                return Optional.of(new HostAndPath(scp.group(1), scp.group(2)));
             }
-            return null;
+            return Optional.empty();
         }
         String remainder = remoteUrl.substring(schemeIdx + 3);
         int slashIdx = remainder.indexOf('/');
         if (slashIdx <= 0 || slashIdx == remainder.length() - 1) {
-            return null;
+            return Optional.empty();
         }
         String authority = remainder.substring(0, slashIdx);
         String path = remainder.substring(slashIdx + 1);
@@ -144,9 +145,9 @@ public class GitHubRemoteResolver {
             host = hostPort.substring(0, colonIdx);
         }
         if (host.isBlank()) {
-            return null;
+            return Optional.empty();
         }
-        return new HostAndPath(host, path);
+        return Optional.of(new HostAndPath(host, path));
     }
 
     private static String stripGitSuffix(String rawPath) {

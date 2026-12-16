@@ -80,7 +80,7 @@ public class UiEventDispatcher {
 
     private String scrub(String raw) {
         if (isNull(raw)) {
-            return null;
+            return "";
         }
         return secretFilter.sanitize(raw).value();
     }

@@ -139,7 +139,7 @@ public class CodeWorkspaceTools {
         }
         final int limit = computedLimit;
         WorkspaceJailValidator jail = contextResolver.getJailValidator();
-        Path root = PathGuard.toRealOrNormalized(jail.getActiveWorkingRoot());
+        Path root = jail.resolveNormalizedRoot();
         Path startDir = jail.validateAndResolve(effectiveDir);
         if (!Files.isDirectory(startDir, LinkOption.NOFOLLOW_LINKS)) {
             return List.of();

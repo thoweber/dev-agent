@@ -42,6 +42,9 @@ class RemoteLogSanitizerTest {
         assertThat(log.cleanStdout()).doesNotContain("\u001B[", "2026-12-03T18:00:01");
         assertThat(log.cleanStdout()).doesNotContain("ghp_1234567890");
         assertThat(log.errorLines()).anySatisfy(line -> assertThat(line).contains("cannot find symbol"));
+        assertThat(sanitizer.formatForPrompt(tempDir, raw))
+            .contains("cannot find symbol")
+            .doesNotContain("ghp_1234567890");
     }
 
     @Test
@@ -64,8 +67,13 @@ class RemoteLogSanitizerTest {
     void givenNullOrBlankLog_whenFormatted_thenReturnsEmpty() {
         assertThat(sanitizer.formatForPrompt(null)).isEmpty();
         assertThat(sanitizer.formatForPrompt("   ")).isEmpty();
+        assertThat(sanitizer.formatForPrompt(tempDir, null)).isEmpty();
+        assertThat(sanitizer.formatForPrompt(tempDir, "   ")).isEmpty();
+        assertThat(sanitizer.sanitizeFailureLog(null).errorLines()).isEmpty();
         assertThat(sanitizer.sanitizeFailureLog("   ").errorLines()).isEmpty();
-        assertThat(new RemoteLogSanitizer().formatForPrompt("Plain stdout line without error prefix"))
+        assertThat(sanitizer.sanitizeFailureLog(tempDir, null).errorLines()).isEmpty();
+        assertThat(sanitizer.sanitizeFailureLog(tempDir, "   ").errorLines()).isEmpty();
+        assertThat(new RemoteLogSanitizer(null, null).formatForPrompt("Plain stdout line without error prefix"))
             .isEqualTo("Plain stdout line without error prefix");
     }
 }

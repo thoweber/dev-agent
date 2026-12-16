@@ -11,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -25,11 +26,12 @@ class LlmTelemetryRecorderTest {
     @Test
     @DisplayName("Given null delegate or null ChatResponse - when wrap and record called - then handles safely")
     void givenNullInputs_whenWrapAndRecord_thenHandlesSafely() {
-        assertThat(LlmTelemetryRecorder.wrap(null)).isNull();
+        assertThatThrownBy(() -> LlmTelemetryRecorder.wrap(null))
+            .isInstanceOf(NullPointerException.class);
 
         LlmTelemetryRecorder.startCapture();
         LlmTelemetryRecorder.capture(null);
-        assertThat(LlmTelemetryRecorder.consumeCapture()).isNull();
+        assertThat(LlmTelemetryRecorder.consumeCapture()).isEmpty();
     }
 
     @Test
@@ -59,7 +61,7 @@ class LlmTelemetryRecorderTest {
         wrapped.doChat(request);
         wrapped.doChat(request);
         wrapped.doChat(request);
-        LlmTelemetryRecorder.TokenTelemetry captured = LlmTelemetryRecorder.consumeCapture();
+        LlmTelemetryRecorder.TokenTelemetry captured = LlmTelemetryRecorder.consumeCapture().orElseThrow();
 
         assertThat(captured.modelName()).isEqualTo("claude-opus-4");
         assertThat(captured.promptTokens()).isEqualTo(10);

@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.workspace;
 
 import guru.thomasweber.devagent.config.DevAgentConfig;
+import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.model.DependencyCoordinate;
 import guru.thomasweber.devagent.model.DiagnosticLevel;
 import guru.thomasweber.devagent.model.SecretScanFinding;
@@ -74,9 +75,10 @@ public class PreCommitGateService {
                 .summary("Pre-commit gate passed (empty diff)")
                 .build();
         }
-        DevAgentConfig.PreCommitConfig preCommitConfig = nonNull(config) ? config.preCommit() : null;
+        DevAgentConfig effectiveConfig = Objects.requireNonNullElseGet(config, () -> new DevAgentConfigLoader().loadFromYaml(""));
+        DevAgentConfig.PreCommitConfig preCommitConfig = effectiveConfig.preCommit();
 
-        if (isNull(preCommitConfig) || preCommitConfig.secretScan().enabled()) {
+        if (preCommitConfig.secretScan().enabled()) {
             List<SecretScanFinding> secrets = secretScanner.scanDiff(unifiedDiff);
             if (!secrets.isEmpty()) {
                 String msg = "Pre-commit gate blocked commit: " + secrets.size()

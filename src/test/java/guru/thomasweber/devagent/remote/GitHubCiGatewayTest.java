@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -75,7 +76,8 @@ class GitHubCiGatewayTest {
 
         assertThat(okEnriched.logExcerpt()).contains("compile error").doesNotContain("ghp_1234567890");
         assertThat(errEnriched.logExcerpt()).contains("Job log unavailable").doesNotContain("ghp_1234567890");
-        assertThat(gateway.fetchFailingCheckRunWithLog(GitHubCoordinateMother.githubCom(), "tok", null, tempDir)).isNull();
+        assertThatThrownBy(() -> gateway.fetchFailingCheckRunWithLog(GitHubCoordinateMother.githubCom(), "tok", null, tempDir))
+            .isInstanceOf(NullPointerException.class);
 
         when(logDownloader.downloadJobLog(any(), eq(30L), eq("tok"))).thenThrow(new RemoteException("  "));
         CiCheckRun blankErrEnriched = gateway.fetchFailingCheckRunWithLog(
