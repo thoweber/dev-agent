@@ -2,9 +2,10 @@ package guru.thomasweber.devagent.cognitive;
 
 import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.data.segment.TextSegment;
-import guru.thomasweber.devagent.cognitive.MarkdownParserService.DocumentSection;
-import guru.thomasweber.devagent.cognitive.MarkdownParserService.ParsedMarkdown;
 import guru.thomasweber.devagent.model.ArchitecturalRecord;
+import guru.thomasweber.devagent.workspace.MarkdownParserService;
+import guru.thomasweber.devagent.workspace.MarkdownParserService.DocumentSection;
+import guru.thomasweber.devagent.workspace.MarkdownParserService.ParsedMarkdown;
 import guru.thomasweber.devagent.workspace.PathGuard;
 import guru.thomasweber.devagent.workspace.RepoPath;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -19,11 +20,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 /**
@@ -86,7 +86,9 @@ public class AdrParser {
 
         String title = deriveTitle(parsed, nameWithoutExt);
         String id = deriveId(parsed, fileName, title, nameWithoutExt);
-        String status = deriveStatus(parsed, content);
+        String rel = repoPath.relativize().toString().replace('\\', '/');
+        boolean isLearnedRule = rel.startsWith(".agents/rules/learned/") || rel.contains("/.agents/rules/learned/");
+        String status = deriveStatus(parsed, content, isLearnedRule);
         String summary = deriveSummary(parsed, title);
         List<String> tags = deriveTags(repoPath, parsed);
 
@@ -101,29 +103,34 @@ public class AdrParser {
             .build();
     }
 
-    private String deriveStatus(ParsedMarkdown parsed, String content) {
-        String status = getFirstMetadata(parsed.metadata(), METADATA_STATUS);
-        if (isNull(status)) {
+    private String deriveStatus(ParsedMarkdown parsed, String content, boolean isLearnedRule) {
+        List<String> statuses = parsed.metadata().get(METADATA_STATUS);
+        if (nonNull(statuses) && statuses.size() > 1) {
+            return "CONFLICTING";
+        }
+        Optional<String> status = getFirstMetadata(parsed.metadata(), METADATA_STATUS);
+        if (status.isEmpty()) {
+            if (isLearnedRule) {
+                return "UNSPECIFIED";
+            }
             Matcher statusMatcher = STATUS_PATTERN.matcher(content);
             if (statusMatcher.find()) {
                 return statusMatcher.group(1).trim();
             }
             return "Active";
         }
-        return status;
+        return status.get().trim();
     }
 
     private String deriveSummary(ParsedMarkdown parsed, String title) {
-        String summary = getFirstMetadata(parsed.metadata(), METADATA_SUMMARY);
-        if (isNull(summary)) {
-            summary = parsed.sections().stream()
+        String summary = getFirstMetadata(parsed.metadata(), METADATA_SUMMARY)
+            .or(() -> parsed.sections().stream()
                 .filter(s -> "Summary".equalsIgnoreCase(s.heading()) || "Context".equalsIgnoreCase(s.heading()))
                 .map(DocumentSection::content)
-                .findFirst()
-                .orElse(null);
-        }
-        if (isNull(summary) || summary.isBlank()) {
-            summary = parsed.sections().stream()
+                .findFirst())
+            .orElse("");
+        if (summary.isBlank()) {
+            return parsed.sections().stream()
                 .map(DocumentSection::content)
                 .flatMap(String::lines)
                 .map(String::trim)
@@ -156,17 +163,24 @@ public class AdrParser {
      * @param rawContent raw markdown content
      * @return list of segmented text chunks with metadata
      */
+    public List<TextSegment> parseSegments(String rawContent) {
+        return parseSegmentsInternal(rawContent, "unknown.md", "");
+    }
+
     public List<TextSegment> parseSegments(Path filePath, String rawContent) {
-        if (isNull(rawContent) || rawContent.isBlank()) {
+        String fileName = "unknown.md";
+        if (nonNull(filePath.getFileName())) {
+            fileName = filePath.getFileName().toString();
+        }
+        return parseSegmentsInternal(rawContent, fileName, filePath.toString());
+    }
+
+    private List<TextSegment> parseSegmentsInternal(String rawContent, String fileName, String metadataPath) {
+        if (rawContent.isBlank()) {
             return Collections.emptyList();
         }
 
         ParsedMarkdown parsed = markdownParserService.parse(rawContent);
-
-        String fileName = "unknown.md";
-        if (nonNull(filePath) && nonNull(filePath.getFileName())) {
-            fileName = filePath.getFileName().toString();
-        }
         String nameWithoutExt = stripMarkdownExtension(fileName);
 
         String title = deriveTitle(parsed, nameWithoutExt);
@@ -175,7 +189,7 @@ public class AdrParser {
         List<TextSegment> segments = new ArrayList<>();
         for (DocumentSection section : parsed.sections()) {
             Map<String, Object> metadata = new HashMap<>();
-            metadata.put("path", Objects.toString(filePath, ""));
+            metadata.put("path", metadataPath);
             metadata.put(METADATA_ID, docId);
             metadata.put(METADATA_TITLE, title);
             metadata.put("section", section.heading());
@@ -194,43 +208,38 @@ public class AdrParser {
     }
 
     private String deriveTitle(ParsedMarkdown parsed, String fallback) {
-        String title = getFirstMetadata(parsed.metadata(), METADATA_TITLE);
-        if (isNull(title)) {
-            title = parsed.sections().stream()
+        return getFirstMetadata(parsed.metadata(), METADATA_TITLE)
+            .orElseGet(() -> parsed.sections().stream()
                 .map(DocumentSection::heading)
                 .filter(h -> !"Preamble".equalsIgnoreCase(h))
                 .findFirst()
-                .orElse(fallback);
-        }
-        return title;
+                .orElse(fallback));
     }
 
     private String deriveId(ParsedMarkdown parsed, String fileName, String title, String nameWithoutExt) {
-        String id = getFirstMetadata(parsed.metadata(), METADATA_ID);
-        if (isNull(id)) {
-            Matcher fileIdMatcher = ADR_ID_FILE_PATTERN.matcher(fileName);
-            if (fileIdMatcher.find()) {
-                id = fileIdMatcher.group(1);
-            } else {
-                Matcher headerIdMatcher = ADR_ID_HEADER_PATTERN.matcher(title);
-                if (headerIdMatcher.find()) {
-                    id = headerIdMatcher.group(1);
-                } else {
-                    id = nameWithoutExt;
-                }
-            }
+        Optional<String> id = getFirstMetadata(parsed.metadata(), METADATA_ID);
+        if (id.isPresent()) {
+            return id.get();
         }
-        return id;
+        Matcher fileIdMatcher = ADR_ID_FILE_PATTERN.matcher(fileName);
+        if (fileIdMatcher.find()) {
+            return fileIdMatcher.group(1);
+        }
+        Matcher headerIdMatcher = ADR_ID_HEADER_PATTERN.matcher(title);
+        if (headerIdMatcher.find()) {
+            return headerIdMatcher.group(1);
+        }
+        return nameWithoutExt;
     }
 
-    private static String getFirstMetadata(Map<String, List<String>> metadata, String key) {
+    private static Optional<String> getFirstMetadata(Map<String, List<String>> metadata, String key) {
         List<String> values = metadata.get(key);
         if (nonNull(values) && !values.isEmpty()) {
             String first = values.getFirst();
-            if (nonNull(first) && !first.isBlank()) {
-                return first.trim();
+            if (!first.isBlank()) {
+                return Optional.of(first.trim());
             }
         }
-        return null;
+        return Optional.empty();
     }
 }

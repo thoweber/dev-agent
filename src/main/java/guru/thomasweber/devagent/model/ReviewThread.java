@@ -4,7 +4,6 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import lombok.Builder;
 
 import java.util.List;
-import java.util.Objects;
 
 /**
  * GraphQL Pull Request review thread metadata and ordered comments.
@@ -21,6 +20,15 @@ public record ReviewThread(
     List<ReviewComment> comments
 ) {
     public ReviewThread {
-        comments = List.copyOf(Objects.requireNonNullElse(comments, List.of()));
+        comments = List.copyOf(comments);
+    }
+
+    public static ReviewThreadBuilder builder() {
+        return new ReviewThreadBuilder()
+            .threadId("")
+            .path("")
+            .line(0)
+            .originalLine(0)
+            .comments(List.of());
     }
 }

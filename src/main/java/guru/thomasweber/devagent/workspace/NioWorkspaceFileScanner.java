@@ -25,7 +25,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
 
-import static java.util.Objects.isNull;
 
 /**
  * Standard-library-backed file scanner implementing {@link WorkspaceFileScanner}.
@@ -42,12 +41,12 @@ public class NioWorkspaceFileScanner implements WorkspaceFileScanner {
 
     @Override
     public List<RepoPath> findFiles(RepoPath root, String pattern, Set<String> ignorePrefixes) {
-        return findFiles(root, Collections.singletonList(pattern), ignorePrefixes, null);
+        return findFiles(root, Collections.singletonList(pattern), ignorePrefixes, _ -> true);
     }
 
     @Override
     public List<RepoPath> findFiles(RepoPath root, Collection<String> patterns, Set<String> ignorePrefixes) {
-        return findFiles(root, patterns, ignorePrefixes, null);
+        return findFiles(root, patterns, ignorePrefixes, _ -> true);
     }
 
     @Override
@@ -58,24 +57,25 @@ public class NioWorkspaceFileScanner implements WorkspaceFileScanner {
         Predicate<Path> fileFilter
     ) {
         Objects.requireNonNull(root, "root must not be null");
-        if (isNull(patterns) || patterns.isEmpty()) {
+        if (patterns.isEmpty()) {
             return Collections.emptyList();
         }
 
         Set<String> effectiveIgnores = Objects.requireNonNullElse(ignorePrefixes, DEFAULT_IGNORED_PREFIXES);
+        Predicate<Path> effectiveFilter = Objects.requireNonNullElse(fileFilter, _ -> true);
         Path rootPath = root.toPath();
         Map<Path, RepoPath> uniqueFiles = new LinkedHashMap<>();
 
         for (String pattern : patterns) {
             validatePattern(pattern);
-            scanSinglePattern(rootPath, pattern, effectiveIgnores, fileFilter, uniqueFiles);
+            scanSinglePattern(rootPath, pattern, effectiveIgnores, effectiveFilter, uniqueFiles);
         }
 
         return new ArrayList<>(uniqueFiles.values());
     }
 
     private void validatePattern(String pattern) {
-        if (isNull(pattern) || pattern.isBlank()) {
+        if (Objects.toString(pattern, "").isBlank()) {
             throw new SecurityException("Jailbreak attempt: pattern cannot be null or blank");
         }
         String normalized = pattern.replace('\\', '/');
@@ -162,8 +162,8 @@ public class NioWorkspaceFileScanner implements WorkspaceFileScanner {
         validateNotSymbolicLink(path);
         RepoPath repoPath = RepoPath.of(path, rootPath);
         if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
-            walkAndCollect(rootPath, path, null, ignorePrefixes, fileFilter, uniqueFiles);
-        } else if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) && (isNull(fileFilter) || fileFilter.test(path))) {
+            walkAndCollect(rootPath, path, List.of(), ignorePrefixes, fileFilter, uniqueFiles);
+        } else if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) && fileFilter.test(path)) {
             uniqueFiles.putIfAbsent(repoPath.toPath(), repoPath);
         }
     }
@@ -244,7 +244,7 @@ public class NioWorkspaceFileScanner implements WorkspaceFileScanner {
         }
 
         private boolean matchesPattern(Path file) {
-            if (isNull(matchers) || matchers.isEmpty()) {
+            if (matchers.isEmpty()) {
                 return true;
             }
             Path rel = rootPath.relativize(file);
@@ -253,7 +253,7 @@ public class NioWorkspaceFileScanner implements WorkspaceFileScanner {
         }
 
         private boolean isIncluded(Path file) {
-            return isNull(fileFilter) || fileFilter.test(file);
+            return fileFilter.test(file);
         }
     }
 

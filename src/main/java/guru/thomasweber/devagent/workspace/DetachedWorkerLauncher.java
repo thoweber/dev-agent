@@ -29,11 +29,7 @@ public class DetachedWorkerLauncher {
 
     @Inject
     public DetachedWorkerLauncher(StateSocketService socketService) {
-        this.socketService = socketService;
-    }
-
-    public DetachedWorkerLauncher() {
-        this(new StateSocketService());
+        this.socketService = Objects.requireNonNull(socketService, "socketService must not be null");
     }
 
     public long launchWorker(Path repoRoot, String taskId, String instruction) {

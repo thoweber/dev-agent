@@ -84,6 +84,10 @@ public class TaskRunEntity extends PanacheEntityBase {
         return find("projectId = ?1 and taskId = ?2", projectId, taskId).firstResult();
     }
 
+    public static TaskRunEntity findByTaskRunId(Long id) {
+        return findById(id);
+    }
+
     public static List<TaskRunEntity> findActiveByProject(String projectId) {
         return list(
             "projectId = ?1 and status not in (?2, ?3, ?4) order by updatedAt desc",

@@ -2,10 +2,11 @@ package guru.thomasweber.devagent.cli;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import guru.thomasweber.devagent.cognitive.MarkdownParserService;
 import guru.thomasweber.devagent.model.StatusPayload;
 import guru.thomasweber.devagent.model.WorktreeState;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
+import guru.thomasweber.devagent.workspace.MarkdownParserService;
 import guru.thomasweber.devagent.workspace.StateSocketService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -15,6 +16,7 @@ import picocli.CommandLine;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -29,10 +31,18 @@ class StatusCommandTest {
     @TempDir
     Path tempDir;
 
+    private static StatusCommand newStatusCommand() {
+        return newStatusCommand(JacksonTestFixture.stateSocketService());
+    }
+
+    private static StatusCommand newStatusCommand(StateSocketService socketService) {
+        return new StatusCommand(socketService, new MarkdownParserService(), JacksonTestFixture.objectMapper());
+    }
+
     @Test
     @DisplayName("Given status command - when executed with default options - then outputs non-locking socket checking message and exit code 0")
     void testDefaultExecution() {
-        StatusCommand command = new StatusCommand();
+        StatusCommand command = newStatusCommand();
         CommandLine cmd = new CommandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
@@ -51,7 +61,7 @@ class StatusCommandTest {
     @Test
     @DisplayName("Given status command - when executed with --json - then outputs JSON formatted payload with empty active tasks")
     void testJsonExecution() {
-        StatusCommand command = new StatusCommand();
+        StatusCommand command = newStatusCommand();
         CommandLine cmd = new CommandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
@@ -66,7 +76,7 @@ class StatusCommandTest {
     @Test
     @DisplayName("Given status command - when executed with --all - then flags isAll as true")
     void testAllFlagParsing() {
-        StatusCommand command = new StatusCommand();
+        StatusCommand command = newStatusCommand();
         CommandLine cmd = new CommandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
@@ -81,7 +91,7 @@ class StatusCommandTest {
     @Test
     @DisplayName("Given status command - when executed with --help - then outputs status subcommand usage and exit code 0")
     void testHelpOption() {
-        StatusCommand command = new StatusCommand();
+        StatusCommand command = newStatusCommand();
         CommandLine cmd = new CommandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
@@ -100,7 +110,7 @@ class StatusCommandTest {
     @Test
     @DisplayName("Given status command - when executed with --dir - then resolves workspace root directory")
     void testDirectoryOption() {
-        StatusCommand command = new StatusCommand();
+        StatusCommand command = newStatusCommand();
         CommandLine cmd = new CommandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
@@ -116,13 +126,13 @@ class StatusCommandTest {
     @Test
     @DisplayName("Given active and stale state.json sockets - when status executed - then displays live telemetry and JSON payload without JDBC")
     void testStatusReadsStateSocketsAndJson() {
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         WorktreeState active = WorktreeStateMother.active("TASK-LIVE", ProcessHandle.current().pid());
         WorktreeState stale = WorktreeStateMother.crashed("TASK-STALE");
         socketService.writeHeartbeat(tempDir, active);
         socketService.writeHeartbeat(tempDir, stale);
 
-        StatusCommand command = new StatusCommand(socketService, new MarkdownParserService());
+        StatusCommand command = newStatusCommand(socketService);
         CommandLine cmd = new CommandLine(command);
         StringWriter out = new StringWriter();
         cmd.setOut(new PrintWriter(out));
@@ -157,7 +167,7 @@ class StatusCommandTest {
             # Task Execution Journal: TASK-HIST
             """);
 
-        StatusCommand command = new StatusCommand(new StateSocketService(), new MarkdownParserService());
+        StatusCommand command = newStatusCommand();
         CommandLine cmd = new CommandLine(command);
         StringWriter out = new StringWriter();
         cmd.setOut(new PrintWriter(out));
@@ -183,10 +193,10 @@ class StatusCommandTest {
     @Test
     @DisplayName("Given queued state socket and malformed journals - when status --all executed - then formats QUEUED and handles edge metadata")
     void testStatusAllEdgeCasesAndJsonFailure() throws IOException {
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         socketService.writeHeartbeat(tempDir, WorktreeStateMother.queued("TASK-Q1").toBuilder()
-            .cost(null)
-            .branch(null)
+            .cost(BigDecimal.ZERO)
+            .branch("")
             .build());
         Files.createDirectories(tempDir.resolve(".agents/runs"));
         Files.writeString(tempDir.resolve(".agents/runs/ignore-no-id.md"), """
@@ -205,7 +215,7 @@ class StatusCommandTest {
             Unknown values
             """);
 
-        StatusCommand command = new StatusCommand(socketService, new MarkdownParserService(), null);
+        StatusCommand command = newStatusCommand(socketService);
         CommandLine cmd = new CommandLine(command);
         StringWriter out = new StringWriter();
         cmd.setOut(new PrintWriter(out));
@@ -227,7 +237,7 @@ class StatusCommandTest {
 
         int jsonExit = failingCmd.execute("--dir=" + tempDir, "--json");
         assertThat(jsonExit).isZero();
-        StatusPayload fallback = new ObjectMapper().readValue(errJsonOut.toString(), StatusPayload.class);
+        StatusPayload fallback = JacksonTestFixture.objectMapper().readValue(errJsonOut.toString(), StatusPayload.class);
         assertThat(fallback.message()).contains("Serialization error: mock \"quoted\"");
     }
 
@@ -238,7 +248,7 @@ class StatusCommandTest {
         Path repoSym = Files.createDirectories(tempDir.resolve("repo-sym-agents"));
         Files.createSymbolicLink(repoSym.resolve(".agents"), externalDir);
 
-        StatusCommand command = new StatusCommand();
+        StatusCommand command = newStatusCommand();
         CommandLine cmd = new CommandLine(command);
         StringWriter out = new StringWriter();
         cmd.setOut(new PrintWriter(out));
@@ -275,7 +285,7 @@ class StatusCommandTest {
         // Empty workspace --json branch
         Path emptyRepo = Files.createDirectories(tempDir.resolve("empty-json-repo"));
         StringWriter emptyJsonOut = new StringWriter();
-        CommandLine emptyCmd = new CommandLine(new StatusCommand());
+        CommandLine emptyCmd = new CommandLine(newStatusCommand());
         emptyCmd.setOut(new PrintWriter(emptyJsonOut));
         assertThat(emptyCmd.execute("--dir=" + emptyRepo, "--json")).isZero();
         assertThat(emptyJsonOut.toString()).contains("No active background tasks detected.");

@@ -64,6 +64,12 @@ public final class GitHubDtos {
         String conclusion,
         @JsonProperty("details_url") String detailsUrl
     ) {
+        public CheckRunItem {
+            name = Objects.requireNonNullElse(name, "");
+            status = Objects.requireNonNullElse(status, "");
+            conclusion = Objects.requireNonNullElse(conclusion, "");
+            detailsUrl = Objects.requireNonNullElse(detailsUrl, "");
+        }
     }
 
     @RegisterForReflection
@@ -89,6 +95,10 @@ public final class GitHubDtos {
     @RegisterForReflection
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record UserDto(String login, String type) {
+        public UserDto {
+            login = Objects.requireNonNullElse(login, "");
+            type = Objects.requireNonNullElse(type, "");
+        }
     }
 
     @RegisterForReflection
@@ -100,6 +110,11 @@ public final class GitHubDtos {
         String body,
         @JsonProperty("updated_at") String updatedAt
     ) {
+        public IssueCommentResponse {
+            user = Objects.requireNonNullElseGet(user, () -> new UserDto("", ""));
+            body = Objects.requireNonNullElse(body, "");
+            updatedAt = Objects.requireNonNullElse(updatedAt, "");
+        }
     }
 
     @RegisterForReflection

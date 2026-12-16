@@ -16,4 +16,13 @@ public record SonarIssue(
     Integer line,
     String message
 ) {
+    public static SonarIssueBuilder builder() {
+        return new SonarIssueBuilder()
+            .key("")
+            .rule("")
+            .severity("")
+            .component("")
+            .line(0)
+            .message("");
+    }
 }

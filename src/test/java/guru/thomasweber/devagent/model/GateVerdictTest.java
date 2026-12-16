@@ -35,9 +35,9 @@ class GateVerdictTest {
     }
 
     @Test
-    @DisplayName("Given null violations or recommendations - when instantiated - then initializes to empty immutable lists")
-    void givenNullLists_whenInstantiated_thenInitializesToEmptyLists() {
-        GateVerdict verdict = new GateVerdict(true, "Check", null, null);
+    @DisplayName("Given default violations or recommendations - when built - then initializes to empty immutable lists")
+    void givenDefaultLists_whenBuilt_thenInitializesToEmptyLists() {
+        GateVerdict verdict = GateVerdict.builder().approved(true).summary("Check").build();
         assertThat(verdict.violations()).isEmpty();
         assertThat(verdict.recommendations()).isEmpty();
     }

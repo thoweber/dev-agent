@@ -2,11 +2,13 @@ package guru.thomasweber.devagent.cli;
 
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.ImplementationPlan;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorkerProcess;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
 import guru.thomasweber.devagent.model.WorktreeState;
+import guru.thomasweber.devagent.orchestration.FeatureLifecycleCoordinator;
 import guru.thomasweber.devagent.workspace.DetachedWorkerLauncher;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.LocalWorkerLimiter;
@@ -22,6 +24,7 @@ import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -43,7 +46,7 @@ import static java.util.Objects.isNull;
 public class FeatureCommand extends BaseAgentCommand implements Callable<Integer> {
 
     @Parameters(index = "0", description = "The feature story or task instruction", arity = "0..1")
-    private String instruction;
+    private String instruction = "";
 
     @Option(names = {"--gui"}, description = "Launch local Vert.x web review server on localhost:9999")
     private boolean gui;
@@ -63,7 +66,7 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
     private final DetachedWorkerLauncher workerLauncher;
     private final ProjectIdResolver projectResolver;
     private final DevAgentConfigLoader configLoader;
-    private final WorktreeTaskExecutor taskExecutor;
+    private final FeatureLifecycleCoordinator lifecycleCoordinator;
 
     @Inject
     public FeatureCommand(
@@ -73,7 +76,7 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
         DetachedWorkerLauncher workerLauncher,
         ProjectIdResolver projectResolver,
         DevAgentConfigLoader configLoader,
-        WorktreeTaskExecutor taskExecutor
+        FeatureLifecycleCoordinator lifecycleCoordinator
     ) {
         this.worktreeService = worktreeService;
         this.socketService = socketService;
@@ -81,18 +84,26 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
         this.workerLauncher = workerLauncher;
         this.projectResolver = projectResolver;
         this.configLoader = configLoader;
-        this.taskExecutor = taskExecutor;
+        this.lifecycleCoordinator = lifecycleCoordinator;
     }
 
-    public FeatureCommand() {
+    public FeatureCommand(
+        GitWorktreeService worktreeService,
+        StateSocketService socketService,
+        LocalWorkerLimiter workerLimiter,
+        DetachedWorkerLauncher workerLauncher,
+        ProjectIdResolver projectResolver,
+        DevAgentConfigLoader configLoader,
+        WorktreeTaskExecutor taskExecutor
+    ) {
         this(
-            new GitWorktreeService(),
-            new StateSocketService(),
-            new LocalWorkerLimiter(),
-            new DetachedWorkerLauncher(),
-            new ProjectIdResolver(),
-            new DevAgentConfigLoader(),
-            new WorktreeTaskExecutor()
+            worktreeService,
+            socketService,
+            workerLimiter,
+            workerLauncher,
+            projectResolver,
+            configLoader,
+            new FeatureLifecycleCoordinator(taskExecutor)
         );
     }
 
@@ -104,7 +115,7 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
     @Override
     public Integer call() {
         PrintWriter out = getOut();
-        if (isNull(instruction) || instruction.isBlank()) {
+        if (instruction.isBlank()) {
             out.println("[dev-agent] Please provide a feature specification to implement.");
             return 0;
         }
@@ -141,7 +152,7 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
             .status(TaskStatus.PLANNING)
             .phase(TaskStatus.PLANNING.name())
             .pid(currentProcess.pid())
-            .pidStartedAt(currentProcess.startedAt())
+            .pidStartedAt(currentProcess.startedAt().orElse(Instant.EPOCH))
             .branch(allocation.branch())
             .worktreePath(allocation.worktreePath().toString())
             .startedAt(now)
@@ -155,7 +166,7 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
             if (detach) {
                 return launchDetached(out, repoRoot, allocation, initialState);
             }
-            return executeForeground(out, repoRoot, allocation, initialState, targetDir, config.isolation().autoPruneOnComplete());
+            return executeForeground(out, repoRoot, allocation, initialState, targetDir, config);
         });
     }
 
@@ -165,7 +176,7 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
         WorktreeAllocation allocation,
         WorktreeState initialState
     ) {
-        taskExecutor.persistTaskRun(initialState, allocation, instruction);
+        lifecycleCoordinator.persistTaskRun(initialState, allocation, instruction);
         int verbosityCount = getVerbosityCount();
         long childPid = workerLauncher.launchWorker(repoRoot, allocation.taskId(), instruction, verbosityCount, offline);
         Optional<WorktreeState> currentSocket = socketService.readState(repoRoot, allocation.taskId());
@@ -176,12 +187,12 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
             WorkerProcess childProcess = WorkerProcess.of(childPid);
             WorktreeState detachedState = initialState.toBuilder()
                 .pid(childProcess.pid())
-                .pidStartedAt(childProcess.startedAt())
+                .pidStartedAt(childProcess.startedAt().orElse(Instant.EPOCH))
                 .updatedAt(Instant.now())
                 .lastMessage("Detached worker started (PID " + childPid + ")")
                 .build();
             socketService.writeHeartbeat(repoRoot, detachedState);
-            taskExecutor.persistTaskRun(detachedState, allocation, instruction);
+            lifecycleCoordinator.persistTaskRun(detachedState, allocation, instruction);
         }
 
         out.printf(
@@ -200,9 +211,9 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
         WorktreeAllocation allocation,
         WorktreeState initialState,
         String targetDir,
-        boolean autoPruneOnComplete
+        DevAgentConfig config
     ) {
-        WorktreeState terminalState = taskExecutor.executeInWorktree(
+        WorktreeState terminalState = lifecycleCoordinator.execute(
             WorktreeTaskExecutor.ExecutionRequest.builder()
                 .repoRoot(repoRoot)
                 .executionRoot(allocation.worktreePath())
@@ -210,8 +221,11 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
                 .allocation(allocation)
                 .instruction(instruction)
                 .targetDir(TargetDir.of(targetDir))
-                .autoPruneOnComplete(autoPruneOnComplete)
+                .autoPruneOnComplete(config.isolation().autoPruneOnComplete())
+                .autoApprove(yes)
                 .offline(offline)
+                .planApprovalHandler(plan -> confirmPlanInteractively(out, plan))
+                .config(config)
                 .out(out)
                 .build()
         );
@@ -220,6 +234,25 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
             return 0;
         }
         return 1;
+    }
+
+    private boolean confirmPlanInteractively(PrintWriter out, ImplementationPlan plan) {
+        if (!isInteractive()) {
+            out.println("[dev-agent] Non-interactive terminal without --yes; declining plan approval.");
+            return false;
+        }
+        out.printf("Approve generated plan (%s)? [y/N]: ", plan.summary());
+        out.flush();
+        try {
+            String answer = getIn().readLine();
+            if (isNull(answer)) {
+                return false;
+            }
+            String normalized = answer.trim().toLowerCase(Locale.ROOT);
+            return "y".equals(normalized) || "yes".equals(normalized);
+        } catch (IOException _) {
+            return false;
+        }
     }
 
     private static TaskId generateTaskId() {

@@ -6,9 +6,6 @@ import lombok.Builder;
 import java.math.BigDecimal;
 import java.time.Instant;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
-
 /**
  * Ephemeral heartbeat state serialized atomically into {@code .git/dev-agent-worktrees/<task-id>/state.json}.
  */
@@ -30,11 +27,22 @@ public record WorktreeState(
     String lastMessage
 ) {
     public WorktreeState {
-        if (nonNull(taskId)) {
-            TaskId.of(taskId);
-        }
-        if (isNull(cost)) {
-            cost = BigDecimal.ZERO;
-        }
+        TaskId.of(taskId);
+    }
+
+    public static WorktreeStateBuilder builder() {
+        return new WorktreeStateBuilder()
+            .taskId("")
+            .projectId("")
+            .status(TaskStatus.PLANNING)
+            .phase(TaskStatus.PLANNING.name())
+            .cost(BigDecimal.ZERO)
+            .pid(0L)
+            .pidStartedAt(Instant.EPOCH)
+            .branch("")
+            .worktreePath("")
+            .startedAt(Instant.EPOCH)
+            .updatedAt(Instant.EPOCH)
+            .lastMessage("");
     }
 }

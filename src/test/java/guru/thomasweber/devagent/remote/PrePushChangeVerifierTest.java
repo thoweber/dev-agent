@@ -32,12 +32,12 @@ class PrePushChangeVerifierTest {
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
 
         when(buildService.hasApplicableBuildSystem(tempDir)).thenReturn(true);
-        when(buildService.compile(tempDir, null, "target-agent"))
+        when(buildService.compile(tempDir, "", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(1).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
-        when(buildService.test(tempDir, null, "*Test", "target-agent"))
+        when(buildService.test(tempDir, "", "*Test", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(1).build());
@@ -65,25 +65,25 @@ class PrePushChangeVerifierTest {
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
 
         when(buildService.hasApplicableBuildSystem(tempDir)).thenReturn(true);
-        when(buildService.compile(tempDir, null, "target-agent"))
+        when(buildService.compile(tempDir, "", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(1).errorLines(List.of("warn-err")).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
-        when(buildService.test(tempDir, null, "*Test", "target-agent"))
+        when(buildService.test(tempDir, "", "*Test", "target-agent"))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(1).errorLines(List.of("test-err")).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
         when(worktreeService.computeDiffAgainstBase(tempDir, "sha-1")).thenReturn("+diff");
         when(worktreeService.computeDiffAgainstBase(tempDir, "sha-blank")).thenReturn("   ");
-        when(gatekeeper.evaluate("+diff", "")).thenReturn(null);
+        when(gatekeeper.evaluate("+diff", "")).thenReturn(GateVerdictMother.approved("ok"));
 
         PrePushChangeVerifier verifier = new PrePushChangeVerifier(
             buildService, gatekeeper, worktreeService, new SecretRedactionFilter()
         );
-        assertThat(verifier.verifyChanges(tempDir, "target-agent", "sha-1", null)).isFalse();
-        assertThat(verifier.verifyChanges(tempDir, "target-agent", "sha-1", null)).isFalse();
-        assertThat(verifier.verifyChanges(tempDir, "target-agent", "sha-1", null)).isTrue();
+        assertThat(verifier.verifyChanges(tempDir, "target-agent", "sha-1", "")).isFalse();
+        assertThat(verifier.verifyChanges(tempDir, "target-agent", "sha-1", "")).isFalse();
+        assertThat(verifier.verifyChanges(tempDir, "target-agent", "sha-1", "")).isTrue();
         assertThat(verifier.verifyChanges(tempDir, "target-agent", "sha-blank", "adrs")).isTrue();
-        assertThat(verifier.verifyChanges(tempDir, "target-agent", null, "adrs")).isTrue();
+        assertThat(verifier.verifyChanges(tempDir, "target-agent", "", "adrs")).isTrue();
 
         when(worktreeService.computeDiffAgainstBase(tempDir, "sha-protected"))
             .thenReturn("diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml\n--- a/.github/workflows/ci.yml\n+++ b/.github/workflows/ci.yml\n+evil")
@@ -101,7 +101,7 @@ class PrePushChangeVerifierTest {
         assertThat(PathGuard.isProtectedAutomationPath("  ")).isFalse();
         assertThat(PathGuard.isProtectedAutomationPath("./mvnw")).isTrue();
 
-        PrePushChangeVerifier minimal = new PrePushChangeVerifier(null, null, worktreeService, null);
+        PrePushChangeVerifier minimal = new PrePushChangeVerifier(worktreeService);
         assertThat(minimal.verifyChanges(tempDir, "target-agent", "sha-1", "adrs")).isTrue();
     }
 }

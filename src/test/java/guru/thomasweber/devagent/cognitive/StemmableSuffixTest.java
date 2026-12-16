@@ -96,11 +96,10 @@ class StemmableSuffixTest {
     }
 
     @Test
-    @DisplayName("Given null or blank input - when stemming - then handles safely without exceptions")
-    void givenNullOrBlankInput_whenStemming_thenReturnsEmpty() {
+    @DisplayName("Given empty input - when stemming - then handles safely without exceptions")
+    void givenEmptyInput_whenStemming_thenReturnsEmpty() {
         StemmableSuffix rule = StemmableSuffix.strip(4, "s");
 
-        assertThat(rule.stem(null)).isEmpty();
         assertThat(rule.stem("")).isEmpty();
     }
 
@@ -129,16 +128,12 @@ class StemmableSuffixTest {
     }
 
     @Test
-    @DisplayName("Given null variations list - when constructing SuffixRule - then throws NullPointerException")
-    void givenNullVariationsList_whenConstructing_thenThrowsNpe() {
-        assertThatThrownBy(() -> new StemmableSuffix.SuffixRule(null, -1, "", false))
-            .isInstanceOf(NullPointerException.class);
-    }
-
-    @Test
-    @DisplayName("Given null replacement - when constructing SuffixRule - then defaults to empty string")
-    void givenNullReplacement_whenConstructing_thenDefaultsToEmptyString() {
-        StemmableSuffix.SuffixRule rule = new StemmableSuffix.SuffixRule(List.of("ment"), 5, null, false);
+    @DisplayName("Given omitted replacement - when constructing SuffixRule via builder - then defaults to empty string")
+    void givenOmittedReplacement_whenConstructing_thenDefaultsToEmptyString() {
+        StemmableSuffix.SuffixRule rule = StemmableSuffix.SuffixRule.builder()
+            .variations(List.of("ment"))
+            .minWordSize(5)
+            .build();
 
         assertThat(rule.replacement()).isEmpty();
         assertThat(rule.stem("payment")).contains("pay");

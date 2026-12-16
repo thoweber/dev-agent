@@ -21,17 +21,33 @@ public interface SonarCloudRestClient {
 
     @GET
     @Path("/qualitygates/project_status")
-    SonarCloudDtos.SonarQualityGateResponse getQualityGateStatus(
+    SonarCloudDtos.SonarQualityGateResponse getPullRequestQualityGateStatus(
         @HeaderParam("Authorization") String authorization,
         @QueryParam("projectKey") String projectKey,
-        @QueryParam("pullRequest") Long pullRequest,
-        @QueryParam("branch") String branch
+        @QueryParam("pullRequest") Long pullRequest
+    );
+
+    @GET
+    @Path("/qualitygates/project_status")
+    SonarCloudDtos.SonarQualityGateResponse getPublicPullRequestQualityGateStatus(
+        @QueryParam("projectKey") String projectKey,
+        @QueryParam("pullRequest") Long pullRequest
     );
 
     @GET
     @Path("/issues/search")
-    SonarCloudDtos.SonarIssuesSearchResponse searchIssues(
+    SonarCloudDtos.SonarIssuesSearchResponse searchPullRequestIssues(
         @HeaderParam("Authorization") String authorization,
+        @QueryParam("componentKeys") String componentKeys,
+        @QueryParam("pullRequest") Long pullRequest,
+        @QueryParam("resolved") String resolved,
+        @QueryParam("ps") int pageSize,
+        @QueryParam("p") int page
+    );
+
+    @GET
+    @Path("/issues/search")
+    SonarCloudDtos.SonarIssuesSearchResponse searchPublicPullRequestIssues(
         @QueryParam("componentKeys") String componentKeys,
         @QueryParam("pullRequest") Long pullRequest,
         @QueryParam("resolved") String resolved,

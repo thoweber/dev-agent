@@ -11,9 +11,6 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
-
 /**
  * Detects orphaned or interrupted background tasks whose OS processes terminated unexpectedly.
  */
@@ -44,10 +41,10 @@ public class CrashRecoveryDetector {
     }
 
     public boolean isTaskResumable(TaskRun task) {
-        if (isNull(task) || isNull(task.status()) || task.status().isTerminal()) {
+        if (task.status().isTerminal()) {
             return false;
         }
-        if (nonNull(task.pid()) && ProcessHandle.of(task.pid()).filter(ProcessHandle::isAlive).isPresent()) {
+        if (task.pid() > 0L && ProcessHandle.of(task.pid()).filter(ProcessHandle::isAlive).isPresent()) {
             return false;
         }
         Path worktreeDir = resolveWorktreeDir(task.taskId());

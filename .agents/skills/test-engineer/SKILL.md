@@ -25,6 +25,7 @@ All tests in `AgentArchitectureTest` verify native GraalVM safety and architectu
 3. Panache entities annotated with `@Entity` must only be accessed by classes in `guru.thomasweber.devagent.entity..`, AND every `@Entity` must be verified by a `*IT` JPA integration test in `guru.thomasweber.devagent.entity..` (`jpaEntitiesMustHaveIntegrationTests`).
 4. Test methods (`@Test`, `@BeforeEach`, `@AfterEach`) must not be annotated with `@Transactional`.
 5. `StatusCommand`, `LogsCommand`, and `MetricsCommand` must not depend on `..entity..`, `..remote..`, `jakarta.persistence..`, or `javax.sql..` (`statusAndLogsCommandsMustNotAccessPersistenceOrJpa`).
+6. Production classes and `@QuarkusTest` `*IT` suites must inject `ObjectMapper` (`productionAndIntegrationClassesMustInjectObjectMapper`), and L1 unit tests must obtain mappers and socket/sync helpers from `JacksonTestFixture` (`unitTestsMustReuseJacksonTestFixture`).
 
 ---
 

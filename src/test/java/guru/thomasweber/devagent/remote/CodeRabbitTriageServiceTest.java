@@ -12,6 +12,7 @@ import guru.thomasweber.devagent.model.ReviewTriageAction;
 import guru.thomasweber.devagent.model.ReviewTriageDecision;
 import guru.thomasweber.devagent.testutil.ArchitecturalRecordMother;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.PullRequestRefMother;
 import guru.thomasweber.devagent.testutil.ReviewThreadMother;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
@@ -49,7 +50,7 @@ class CodeRabbitTriageServiceTest {
     Path tempDir;
 
     private final DevAgentConfigLoader configLoader = new DevAgentConfigLoader();
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = JacksonTestFixture.objectMapper();
 
     @Test
     @DisplayName("Given disabled CodeRabbit config - when triageReviews called - then skips cleanly")
@@ -362,7 +363,7 @@ class CodeRabbitTriageServiceTest {
         when(triageAi.classify(argThat(s -> nonNull(s) && s.contains("Rebut null")), anyString()))
             .thenReturn(ReviewTriageDecision.builder().action(ReviewTriageAction.REBUT_WITH_ADR).citedAdrId("ADR-014").replyBody(" ").build());
         when(triageAi.classify(argThat(s -> nonNull(s) && s.contains("Dismiss null")), anyString()))
-            .thenReturn(ReviewTriageDecision.builder().action(ReviewTriageAction.DISMISS).replyBody(null).build());
+            .thenReturn(ReviewTriageDecision.builder().action(ReviewTriageAction.DISMISS).replyBody("").build());
 
         AdrContextRetriever adrRetriever = mock(AdrContextRetriever.class);
         when(adrRetriever.formatAdrs(any())).thenReturn("ADRs");
@@ -439,7 +440,7 @@ class CodeRabbitTriageServiceTest {
 
         CodeRabbitTriageAiService triageAi = mock(CodeRabbitTriageAiService.class);
         when(triageAi.classify(argThat(s -> nonNull(s) && s.contains("Fix root script")), anyString()))
-            .thenReturn(ReviewTriageDecision.builder().action(ReviewTriageAction.ACCEPT_AND_FIX).replyBody(null).build());
+            .thenReturn(ReviewTriageDecision.builder().action(ReviewTriageAction.ACCEPT_AND_FIX).replyBody("").build());
         when(triageAi.classify(argThat(s -> nonNull(s) && s.contains("Use interface")), anyString()))
             .thenReturn(ReviewTriageDecision.builder()
                 .action(ReviewTriageAction.REBUT_WITH_ADR)
@@ -490,7 +491,8 @@ class CodeRabbitTriageServiceTest {
             argThat(body -> body.startsWith("Keep explicit invariant."))
         );
         assertThat(new CodeRabbitTriageService(
-            gateway, triageAi, mock(RemoteRemediationAiService.class), adrRetriever, null, new SecretRedactionFilter()
+            gateway, triageAi, mock(RemoteRemediationAiService.class), adrRetriever,
+            new VerifiedBranchPublisher(new GitWorktreeService()), new SecretRedactionFilter()
         )).isNotNull();
     }
 

@@ -1,9 +1,9 @@
-package guru.thomasweber.devagent.cognitive;
+package guru.thomasweber.devagent.workspace;
 
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import org.commonmark.ext.front.matter.YamlFrontMatterExtension;
-import org.commonmark.ext.front.matter.YamlFrontMatterVisitor;
+import org.commonmark.ext.front.matter.YamlFrontMatterNode;
 import org.commonmark.ext.gfm.tables.TableCell;
 import org.commonmark.ext.gfm.tables.TableRow;
 import org.commonmark.ext.gfm.tables.TablesExtension;
@@ -29,8 +29,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Thread-safe AST-based Markdown parser service utilizing commonmark-java.
@@ -58,19 +56,25 @@ public class MarkdownParserService {
      * @return structured parsed markdown containing metadata and atomic document sections
      */
     public ParsedMarkdown parse(String rawMarkdown) {
-        if (isNull(rawMarkdown) || rawMarkdown.isBlank()) {
+        if (rawMarkdown.isBlank()) {
             return new ParsedMarkdown(Map.of(), List.of());
         }
 
         Node document = parser.parse(rawMarkdown);
 
-        // 1. Extract YAML frontmatter preserving declaration order
-        YamlFrontMatterVisitor frontMatterVisitor = new YamlFrontMatterVisitor();
-        document.accept(frontMatterVisitor);
-        Map<String, List<String>> rawMetadata = frontMatterVisitor.getData();
+        // 1. Extract YAML frontmatter preserving declaration order and duplicate keys
         Map<String, List<String>> metadata = new LinkedHashMap<>();
-        for (Map.Entry<String, List<String>> entry : rawMetadata.entrySet()) {
-            metadata.put(entry.getKey(), List.copyOf(entry.getValue()));
+        document.accept(new AbstractVisitor() {
+            @Override
+            public void visit(CustomNode customNode) {
+                if (customNode instanceof YamlFrontMatterNode fmNode) {
+                    metadata.computeIfAbsent(fmNode.getKey(), _ -> new ArrayList<>()).addAll(fmNode.getValues());
+                }
+                super.visit(customNode);
+            }
+        });
+        for (Map.Entry<String, List<String>> entry : metadata.entrySet()) {
+            entry.setValue(List.copyOf(entry.getValue()));
         }
 
         // 2. Extract structural chunks based on AST Headings
@@ -208,16 +212,8 @@ public class MarkdownParserService {
     @RegisterForReflection
     public record ParsedMarkdown(Map<String, List<String>> metadata, List<DocumentSection> sections) {
         public ParsedMarkdown {
-            if (nonNull(metadata)) {
-                metadata = Collections.unmodifiableMap(new LinkedHashMap<>(metadata));
-            } else {
-                metadata = Map.of();
-            }
-            if (nonNull(sections)) {
-                sections = List.copyOf(sections);
-            } else {
-                sections = List.of();
-            }
+            metadata = Collections.unmodifiableMap(new LinkedHashMap<>(metadata));
+            sections = List.copyOf(sections);
         }
     }
 }

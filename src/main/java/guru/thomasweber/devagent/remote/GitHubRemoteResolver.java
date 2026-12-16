@@ -17,8 +17,6 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Resolves GitHub repository coordinates from the workspace Git {@code origin} remote URL
@@ -40,8 +38,8 @@ public class GitHubRemoteResolver {
         SubprocessExecutor subprocessExecutor,
         RemoteEndpointValidator endpointValidator
     ) {
-        this.subprocessExecutor = Objects.requireNonNullElseGet(subprocessExecutor, SubprocessExecutor::new);
-        this.endpointValidator = Objects.requireNonNullElseGet(endpointValidator, RemoteEndpointValidator::new);
+        this.subprocessExecutor = subprocessExecutor;
+        this.endpointValidator = endpointValidator;
     }
 
     public GitHubRemoteResolver(SubprocessExecutor subprocessExecutor) {
@@ -53,15 +51,14 @@ public class GitHubRemoteResolver {
     }
 
     public Optional<GitHubCoordinate> resolve(Path repoRoot, DevAgentConfig.DeliveryConfig.GithubConfig githubConfig) {
-        if (isNull(repoRoot)) {
-            return Optional.empty();
-        }
+        Objects.requireNonNull(repoRoot, "repoRoot must not be null");
+        Objects.requireNonNull(githubConfig, "githubConfig must not be null");
         ProcessResult result = subprocessExecutor.execute(
             List.of("git", "config", "--get", "remote.origin.url"),
             repoRoot,
             GIT_REMOTE_TIMEOUT
         );
-        if (!result.isSuccess() || isNull(result.stdOut()) || result.stdOut().isBlank()) {
+        if (!result.isSuccess() || result.stdOut().isBlank()) {
             return Optional.empty();
         }
         return parseRemoteUrl(result.stdOut().trim(), githubConfig);
@@ -71,10 +68,11 @@ public class GitHubRemoteResolver {
         String remoteUrl,
         DevAgentConfig.DeliveryConfig.GithubConfig githubConfig
     ) {
-        HostAndPath parsed = extractHostAndPath(remoteUrl);
-        if (isNull(parsed)) {
+        Optional<HostAndPath> parsedOpt = extractHostAndPath(remoteUrl);
+        if (parsedOpt.isEmpty()) {
             return Optional.empty();
         }
+        HostAndPath parsed = parsedOpt.get();
         String cleanPath = stripGitSuffix(parsed.path());
         int slashIdx = cleanPath.indexOf('/');
         if (slashIdx <= 0 || slashIdx == cleanPath.length() - 1) {
@@ -87,10 +85,7 @@ public class GitHubRemoteResolver {
         }
 
         String host = parsed.host().toLowerCase(Locale.ROOT);
-        String configuredApi = DEFAULT_GITHUB_API;
-        if (nonNull(githubConfig)) {
-            configuredApi = trimTrailingSlash(githubConfig.apiBaseUrl());
-        }
+        String configuredApi = trimTrailingSlash(githubConfig.apiBaseUrl());
         boolean hasOverride = !DEFAULT_GITHUB_API.equalsIgnoreCase(configuredApi);
 
         String apiBaseUrl;
@@ -117,19 +112,19 @@ public class GitHubRemoteResolver {
 
     private record HostAndPath(String host, String path) {}
 
-    private static HostAndPath extractHostAndPath(String remoteUrl) {
+    private static Optional<HostAndPath> extractHostAndPath(String remoteUrl) {
         int schemeIdx = remoteUrl.indexOf("://");
         if (schemeIdx < 0) {
             Matcher scp = SCP_PATTERN.matcher(remoteUrl);
             if (scp.matches()) {
-                return new HostAndPath(scp.group(1), scp.group(2));
+                return Optional.of(new HostAndPath(scp.group(1), scp.group(2)));
             }
-            return null;
+            return Optional.empty();
         }
         String remainder = remoteUrl.substring(schemeIdx + 3);
         int slashIdx = remainder.indexOf('/');
         if (slashIdx <= 0 || slashIdx == remainder.length() - 1) {
-            return null;
+            return Optional.empty();
         }
         String authority = remainder.substring(0, slashIdx);
         String path = remainder.substring(slashIdx + 1);
@@ -144,9 +139,9 @@ public class GitHubRemoteResolver {
             host = hostPort.substring(0, colonIdx);
         }
         if (host.isBlank()) {
-            return null;
+            return Optional.empty();
         }
-        return new HostAndPath(host, path);
+        return Optional.of(new HostAndPath(host, path));
     }
 
     private static String stripGitSuffix(String rawPath) {
@@ -164,7 +159,7 @@ public class GitHubRemoteResolver {
     }
 
     private static String trimTrailingSlash(String url) {
-        if (isNull(url) || url.isBlank()) {
+        if (url.isBlank()) {
             return DEFAULT_GITHUB_API;
         }
         String trimmed = url.trim();

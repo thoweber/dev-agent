@@ -1,5 +1,6 @@
 package guru.thomasweber.devagent.cli;
 
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import guru.thomasweber.devagent.workspace.StateSocketService;
 import org.junit.jupiter.api.DisplayName;
@@ -25,10 +26,14 @@ class LogsCommandTest {
     @TempDir
     Path tempDir;
 
+    private static LogsCommand newLogsCommand() {
+        return new LogsCommand(JacksonTestFixture.stateSocketService());
+    }
+
     @Test
     @DisplayName("Given logs command - when executed with valid taskId - then outputs streaming logs message and exit code 0")
     void testLogsWithTaskId() {
-        LogsCommand command = new LogsCommand();
+        LogsCommand command = newLogsCommand();
         CommandLine cmd = new CommandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
@@ -44,7 +49,7 @@ class LogsCommandTest {
     @Test
     @DisplayName("Given logs command - when executed with --follow flag - then parses follow flag as true")
     void testLogsWithFollowFlag() {
-        LogsCommand command = new LogsCommand();
+        LogsCommand command = newLogsCommand();
         CommandLine cmd = new CommandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
@@ -59,7 +64,7 @@ class LogsCommandTest {
     @Test
     @DisplayName("Given logs command - when executed without taskId - then outputs warning to specify taskId")
     void testLogsWithoutTaskId() {
-        LogsCommand command = new LogsCommand();
+        LogsCommand command = newLogsCommand();
         CommandLine cmd = new CommandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
@@ -73,7 +78,7 @@ class LogsCommandTest {
     @Test
     @DisplayName("Given logs command - when executed with blank taskId - then outputs warning to specify taskId")
     void testLogsWithBlankTaskId() {
-        LogsCommand command = new LogsCommand();
+        LogsCommand command = newLogsCommand();
         CommandLine cmd = new CommandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
@@ -87,7 +92,7 @@ class LogsCommandTest {
     @Test
     @DisplayName("Given logs command - when executed with --help - then outputs logs subcommand usage and exit code 0")
     void testHelpOption() {
-        LogsCommand command = new LogsCommand();
+        LogsCommand command = newLogsCommand();
         CommandLine cmd = new CommandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
@@ -106,7 +111,7 @@ class LogsCommandTest {
     @Test
     @DisplayName("Given logs command - when executed with --dir - then resolves workspace directory")
     void testDirectoryOption() {
-        LogsCommand command = new LogsCommand();
+        LogsCommand command = newLogsCommand();
         CommandLine cmd = new CommandLine(command);
 
         int exitCode = cmd.execute("--dir=" + tempDir.toString(), "-f", "TASK-303");
@@ -120,7 +125,7 @@ class LogsCommandTest {
     @Test
     @DisplayName("Given worker.log and terminal state.json - when logs --follow executed - then streams log lines and exits")
     void testLogsReadsWorkerLogAndFollowsUntilTerminal() throws IOException {
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         socketService.writeHeartbeat(tempDir, WorktreeStateMother.completed("TASK-LOG-1"));
         Path logFile = socketService.resolveWorkerLogFile(tempDir, "TASK-LOG-1");
         Files.writeString(logFile, "[worker] Compiling...\n[worker] Done\n");
@@ -142,7 +147,7 @@ class LogsCommandTest {
         Files.createDirectories(tempDir.resolve(".agents/runs"));
         Files.writeString(tempDir.resolve(".agents/runs/TASK-HIST-2.md"), "# Journal\n- [x] **compile** (100ms): OK\n");
 
-        LogsCommand command = new LogsCommand(new StateSocketService());
+        LogsCommand command = new LogsCommand(JacksonTestFixture.stateSocketService());
         CommandLine cmd = new CommandLine(command);
         StringWriter out = new StringWriter();
         cmd.setOut(new PrintWriter(out));
@@ -156,7 +161,7 @@ class LogsCommandTest {
     @Test
     @DisplayName("Given traversal taskId - when logs executed - then throws SecurityException and fails CLI execution")
     void testLogsRejectsTraversalTaskId() {
-        LogsCommand command = new LogsCommand(new StateSocketService());
+        LogsCommand command = new LogsCommand(JacksonTestFixture.stateSocketService());
         CommandLine cmd = new CommandLine(command);
         StringWriter err = new StringWriter();
         cmd.setErr(new PrintWriter(err));
@@ -173,7 +178,7 @@ class LogsCommandTest {
     @Test
     @DisplayName("Given worker.log without --follow or with live worker finishing asynchronously - when logs executed - then prints complete output")
     void testLogsWithoutFollowAndLiveFollowTransition() throws IOException {
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         socketService.writeHeartbeat(tempDir, WorktreeStateMother.active("TASK-LOG-ONCE", ProcessHandle.current().pid()));
         Path onceLog = socketService.resolveWorkerLogFile(tempDir, "TASK-LOG-ONCE");
         Files.writeString(onceLog, "[worker] Single pass\n");
@@ -215,13 +220,13 @@ class LogsCommandTest {
         Path runsDir = Files.createDirectories(tempDir.resolve(".agents/runs"));
         Files.createSymbolicLink(runsDir.resolve("TASK-SYM-J.md"), secretTarget);
 
-        LogsCommand symCommand = new LogsCommand(new StateSocketService());
+        LogsCommand symCommand = new LogsCommand(JacksonTestFixture.stateSocketService());
         CommandLine clSym = new CommandLine(symCommand);
         clSym.parseArgs("--dir=" + tempDir, "TASK-SYM-J");
         assertThatThrownBy(symCommand::run)
             .isInstanceOf(SecurityException.class);
 
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         socketService.writeHeartbeat(tempDir, WorktreeStateMother.completed("TASK-SECRET-LOG"));
         Path logFile = socketService.resolveWorkerLogFile(tempDir, "TASK-SECRET-LOG");
         Files.writeString(logFile, "Using token ghp_1234567890abcdef1234567890abcdef1234 for build\n");
@@ -262,7 +267,7 @@ class LogsCommandTest {
     @Test
     @DisplayName("Given secret and multibyte UTF-8 crossing 8KB buffer boundary - when logs executed - then redacts secret and decodes UTF-8 intact")
     void testLogsRedactsSecretAndDecodesUtf8AcrossBufferBoundary() throws IOException {
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         socketService.writeHeartbeat(tempDir, WorktreeStateMother.completed("TASK-BOUNDARY"));
         Path boundaryLog = socketService.resolveWorkerLogFile(tempDir, "TASK-BOUNDARY");
 
@@ -285,7 +290,7 @@ class LogsCommandTest {
     @Test
     @DisplayName("Given partial line without trailing newline while active - when logs --follow runs - then flushes cleanly on completion and handles interrupts")
     void testLogsFollowPartialLineAndInterruptHandling() throws IOException {
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         socketService.writeHeartbeat(tempDir, WorktreeStateMother.active("TASK-PARTIAL", ProcessHandle.current().pid()));
         Path partialLog = socketService.resolveWorkerLogFile(tempDir, "TASK-PARTIAL");
         Files.writeString(partialLog, "partial-without-newline");

@@ -1,10 +1,13 @@
 # ADR-007: Contract-Driven OpenAPI to TypeScript Client Sync
 
-* **Status:** Accepted
-* **Date:** 2026-10-25
+* **Status:** Deferred (Future Backlog)
+* **Date:** 2026-10-25 (Realigned: 2026-12-04)
 
 ## Context
 Full-stack development frequently suffers from contract drift: backend DTOs or endpoints change, but frontend TypeScript models and HTTP services fall out of sync, causing runtime errors.
+
+> [!NOTE]
+> **Roadmap Realignment:** Until the Quarkus/Java CLI engine reaches maturity across Cycles 5–9, `OpenAPI -> TypeScript` client codegen and the Frontend Subsystem (`NpmBuildSystem`, `AngularConvention`) are deferred to the **Future Backlog** ([ARCHITECTURE.md](../../ARCHITECTURE.md)).
 
 ## Decision
 Automate OpenAPI contract synchronization:

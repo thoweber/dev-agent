@@ -24,7 +24,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 
-import static java.util.Objects.isNull;
 
 /**
  * LangChain4j workspace file tools strictly sandboxed inside {@link WorkspaceJailValidator}
@@ -47,7 +46,7 @@ public class CodeWorkspaceTools {
 
     @Inject
     public CodeWorkspaceTools(WorkspaceContextResolver contextResolver) {
-        this.contextResolver = Objects.requireNonNullElseGet(contextResolver, WorkspaceContextResolver::new);
+        this.contextResolver = contextResolver;
     }
 
     public CodeWorkspaceTools() {
@@ -78,7 +77,7 @@ public class CodeWorkspaceTools {
         @P("Exact existing snippet to replace") String targetSnippet,
         @P("Replacement snippet") String replacementSnippet
     ) {
-        if (isNull(targetSnippet) || targetSnippet.isEmpty()) {
+        if (Objects.toString(targetSnippet, "").isEmpty()) {
             throw new WorkspaceException("Target snippet must not be null or empty");
         }
         WorkspaceJailValidator jail = contextResolver.getJailValidator();
@@ -139,7 +138,7 @@ public class CodeWorkspaceTools {
         }
         final int limit = computedLimit;
         WorkspaceJailValidator jail = contextResolver.getJailValidator();
-        Path root = PathGuard.toRealOrNormalized(jail.getActiveWorkingRoot());
+        Path root = jail.resolveNormalizedRoot();
         Path startDir = jail.validateAndResolve(effectiveDir);
         if (!Files.isDirectory(startDir, LinkOption.NOFOLLOW_LINKS)) {
             return List.of();

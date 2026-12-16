@@ -8,8 +8,6 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import static java.util.Objects.isNull;
-
 /**
  * Parses human-readable YAML duration expressions (e.g. {@code 20m}, {@code 45s}, {@code 500ms}, {@code PT30S}).
  */
@@ -21,7 +19,7 @@ public final class DeliveryDuration {
     private DeliveryDuration() {}
 
     public static Duration parse(String raw, Duration fallback) {
-        if (isNull(raw) || raw.isBlank()) {
+        if (raw.isBlank()) {
             return fallback;
         }
         String trimmed = raw.trim();

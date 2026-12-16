@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
-import static java.util.Objects.isNull;
 
 /**
  * Strips ANSI formatting and CI timestamps, delegates error parsing to the active
@@ -27,6 +26,7 @@ public class RemoteLogSanitizer {
 
     public static final int MAX_PROMPT_CHARS = 8000;
 
+    private static final String RAW_LOG_REQUIRED = "rawLog must not be null";
     private static final Pattern ANSI_PATTERN = Pattern.compile("\\u001B\\[[0-9;]*[A-Za-z]");
     private static final Pattern ACTIONS_TIMESTAMP = Pattern.compile("(?m)^\\d{4}-\\d{2}-\\d{2}T[\\d:.]+Z\\s?");
 
@@ -35,11 +35,8 @@ public class RemoteLogSanitizer {
 
     @Inject
     public RemoteLogSanitizer(BackendBuildService backendBuildService, SecretRedactionFilter secretFilter) {
-        this.backendBuildService = Objects.requireNonNullElseGet(
-            backendBuildService,
-            () -> new BackendBuildService(new WorkspaceContextResolver(), new SubprocessExecutor())
-        );
-        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
+        this.backendBuildService = backendBuildService;
+        this.secretFilter = secretFilter;
     }
 
     public RemoteLogSanitizer() {
@@ -50,28 +47,44 @@ public class RemoteLogSanitizer {
     }
 
     public SanitizedLog sanitizeFailureLog(String rawLog) {
-        return sanitizeFailureLog(null, rawLog);
+        Objects.requireNonNull(rawLog, RAW_LOG_REQUIRED);
+        if (rawLog.isBlank()) {
+            return SanitizedLog.builder().exitCode(1).errorCount(0).errorLines(List.of()).build();
+        }
+        return backendBuildService.sanitizeBuildLog(1, scrubRawLog(rawLog), "");
     }
 
     public SanitizedLog sanitizeFailureLog(Path projectRoot, String rawLog) {
-        if (isNull(rawLog) || rawLog.isBlank()) {
+        Objects.requireNonNull(rawLog, RAW_LOG_REQUIRED);
+        if (rawLog.isBlank()) {
             return SanitizedLog.builder().exitCode(1).errorCount(0).errorLines(List.of()).build();
         }
+        return backendBuildService.sanitizeBuildLog(projectRoot, 1, scrubRawLog(rawLog), "");
+    }
+
+    private String scrubRawLog(String rawLog) {
         String withoutAnsi = ANSI_PATTERN.matcher(rawLog).replaceAll("");
         String withoutTimestamps = ACTIONS_TIMESTAMP.matcher(withoutAnsi).replaceAll("");
-        String scrubbed = secretFilter.sanitize(withoutTimestamps).value();
-        return backendBuildService.sanitizeBuildLog(projectRoot, 1, scrubbed, "");
+        return secretFilter.sanitize(withoutTimestamps).value();
     }
 
     public String formatForPrompt(String rawLog) {
-        return formatForPrompt(null, rawLog);
+        Objects.requireNonNull(rawLog, RAW_LOG_REQUIRED);
+        if (rawLog.isBlank()) {
+            return "";
+        }
+        return formatParsedForPrompt(sanitizeFailureLog(rawLog));
     }
 
     public String formatForPrompt(Path projectRoot, String rawLog) {
-        if (isNull(rawLog) || rawLog.isBlank()) {
+        Objects.requireNonNull(rawLog, RAW_LOG_REQUIRED);
+        if (rawLog.isBlank()) {
             return "";
         }
-        SanitizedLog parsed = sanitizeFailureLog(projectRoot, rawLog);
+        return formatParsedForPrompt(sanitizeFailureLog(projectRoot, rawLog));
+    }
+
+    private String formatParsedForPrompt(SanitizedLog parsed) {
         String body;
         if (!parsed.errorLines().isEmpty()) {
             body = String.join("\n", parsed.errorLines());

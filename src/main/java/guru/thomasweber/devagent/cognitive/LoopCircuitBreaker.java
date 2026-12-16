@@ -16,8 +16,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.function.BooleanSupplier;
 
-import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 /**
@@ -52,8 +52,12 @@ public class LoopCircuitBreaker {
         this.subprocessExecutor = subprocessExecutor;
     }
 
+    public LoopCircuitBreaker() {
+        this(new ErrorSignatureExtractor(), new SubprocessExecutor());
+    }
+
     public LoopAction recordFailure(String rawOutput) {
-        return recordFailure(DEFAULT_TASK_ID, rawOutput, null);
+        return recordFailureInternal(DEFAULT_TASK_ID, rawOutput, () -> false);
     }
 
     public LoopAction recordFailure(String rawOutput, Path workingDir) {
@@ -61,7 +65,15 @@ public class LoopCircuitBreaker {
         return recordFailure(taskId, rawOutput, workingDir);
     }
 
+    public LoopAction recordFailureForTask(String taskId, String rawOutput) {
+        return recordFailureInternal(taskId, rawOutput, () -> false);
+    }
+
     public LoopAction recordFailure(String taskId, String rawOutput, Path workingDir) {
+        return recordFailureInternal(taskId, rawOutput, () -> rollback(workingDir));
+    }
+
+    private LoopAction recordFailureInternal(String taskId, String rawOutput, BooleanSupplier rollbackAction) {
         String effectiveTaskId = normalizeTaskId(taskId);
         TaskBreakerState taskState = taskStates.computeIfAbsent(effectiveTaskId, _ -> new TaskBreakerState());
         String sig = signatureExtractor.extractSignature(rawOutput);
@@ -85,7 +97,7 @@ public class LoopCircuitBreaker {
             }
         }
 
-        boolean rolledBack = rollback(workingDir);
+        boolean rolledBack = rollbackAction.getAsBoolean();
         synchronized (taskState) {
             if (rolledBack) {
                 taskState.state = CircuitBreakerState.PIVOT_ACTIVE;
@@ -205,16 +217,13 @@ public class LoopCircuitBreaker {
     }
 
     private static String normalizeTaskId(String taskId) {
-        if (nonNull(taskId) && !taskId.isBlank()) {
+        if (!taskId.isBlank()) {
             return taskId;
         }
         return DEFAULT_TASK_ID;
     }
 
     private boolean rollback(Path workingDir) {
-        if (isNull(workingDir)) {
-            return false;
-        }
         Path worktreeRoot = WorktreeLayout.detectWorktreeRoot(workingDir)
                 .orElseThrow(() -> new SecurityException("Refusing to rollback outside dedicated git worktree: " + workingDir));
         ProcessResult resetResult = subprocessExecutor.execute(List.of("git", "reset", "--hard"), worktreeRoot, ROLLBACK_TIMEOUT);

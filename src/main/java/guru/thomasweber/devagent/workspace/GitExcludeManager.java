@@ -9,10 +9,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
-import static java.util.Objects.isNull;
 
 /**
  * Idempotently manages {@code .git/info/exclude} entries so sliced agent build directories,
@@ -25,9 +25,7 @@ public class GitExcludeManager {
     private static final Object EXCLUDE_WRITE_LOCK = new Object();
 
     public void ensureExcluded(Path repoRoot, String targetDir) {
-        if (isNull(repoRoot)) {
-            return;
-        }
+        Objects.requireNonNull(repoRoot, "repoRoot must not be null");
         Optional<Path> excludeFileOpt = resolveExcludeFile(repoRoot);
         if (excludeFileOpt.isEmpty()) {
             return;
@@ -96,7 +94,8 @@ public class GitExcludeManager {
             }
             Path gitDir = Path.of(content.substring("gitdir:".length()).trim());
             if (!gitDir.isAbsolute()) {
-                gitDir = dotGitFile.getParent().resolve(gitDir).normalize();
+                Path parentDir = Objects.requireNonNullElseGet(dotGitFile.getParent(), () -> Path.of("."));
+                gitDir = parentDir.resolve(gitDir).normalize();
             }
             if (Files.isSymbolicLink(gitDir)) {
                 throw new SecurityException("Symbolic link detected in Git worktree metadata path: " + gitDir);

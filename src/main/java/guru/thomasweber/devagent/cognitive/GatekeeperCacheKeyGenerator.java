@@ -9,7 +9,6 @@ import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -33,9 +32,6 @@ public class GatekeeperCacheKeyGenerator implements CacheKeyGenerator {
     }
 
     private static String formatMethodSignature(Method method) {
-        if (isNull(method)) {
-            return "";
-        }
         String params = Arrays.stream(method.getParameterTypes())
             .map(Class::getName)
             .collect(Collectors.joining(","));
@@ -43,14 +39,14 @@ public class GatekeeperCacheKeyGenerator implements CacheKeyGenerator {
     }
 
     private static String extractDiff(Object[] methodParams) {
-        if (nonNull(methodParams) && methodParams.length > 0 && nonNull(methodParams[0])) {
+        if (methodParams.length > 0 && nonNull(methodParams[0])) {
             return methodParams[0].toString().strip();
         }
         return "";
     }
 
     private static String extractAdrs(Object[] methodParams) {
-        if (isNull(methodParams) || methodParams.length <= 1 || isNull(methodParams[1])) {
+        if (methodParams.length <= 1 || isNull(methodParams[1])) {
             return "";
         }
         Object second = methodParams[1];
@@ -68,13 +64,11 @@ public class GatekeeperCacheKeyGenerator implements CacheKeyGenerator {
 
     private static String formatRecordItem(Object item) {
         if (item instanceof ArchitecturalRecord rec) {
-            String summary = Objects.toString(rec.summary(), "").strip();
-            String content = Objects.toString(rec.content(), "").strip();
-            return frame(Objects.toString(rec.id(), ""))
-                + frame(Objects.toString(rec.title(), ""))
-                + frame(Objects.toString(rec.status(), ""))
-                + frame(summary)
-                + frame(content);
+            return frame(rec.id())
+                + frame(rec.title())
+                + frame(rec.status())
+                + frame(rec.summary().strip())
+                + frame(rec.content().strip());
         }
         return item.toString().strip();
     }

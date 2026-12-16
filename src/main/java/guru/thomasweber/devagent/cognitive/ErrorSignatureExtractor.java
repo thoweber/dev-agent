@@ -4,9 +4,8 @@ import guru.thomasweber.devagent.workspace.DigestUtils;
 import jakarta.enterprise.context.ApplicationScoped;
 
 import java.util.List;
+import java.util.Optional;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Normalizes compiler and linter error traces by masking volatile environment variables,
@@ -36,7 +35,7 @@ public class ErrorSignatureExtractor {
 
     @FunctionalInterface
     private interface NormalizationRule {
-        Match tryMatch(ScanCursor cursor);
+        Optional<Match> tryMatch(ScanCursor cursor);
     }
 
     private record Match(int endIndex, String replacement) {}
@@ -52,7 +51,7 @@ public class ErrorSignatureExtractor {
         );
 
         public String normalize(String rawTrace) {
-            if (isNull(rawTrace) || rawTrace.isBlank()) {
+            if (rawTrace.isBlank()) {
                 return "";
             }
 
@@ -79,14 +78,15 @@ public class ErrorSignatureExtractor {
                     continue;
                 }
 
-                Match match = matchFirstRule(cursor);
+                Optional<Match> matchOpt = matchFirstRule(cursor);
 
                 if (pendingSpace) {
                     sb.append(' ');
                     pendingSpace = false;
                 }
 
-                if (nonNull(match)) {
+                if (matchOpt.isPresent()) {
+                    Match match = matchOpt.get();
                     sb.append(match.replacement());
                     cursor.setOffset(match.endIndex());
                 } else {
@@ -98,42 +98,42 @@ public class ErrorSignatureExtractor {
             return sb.toString().trim();
         }
 
-        private Match matchFirstRule(ScanCursor cursor) {
+        private Optional<Match> matchFirstRule(ScanCursor cursor) {
             for (NormalizationRule rule : rules) {
-                Match match = rule.tryMatch(cursor);
-                if (nonNull(match)) {
+                Optional<Match> match = rule.tryMatch(cursor);
+                if (match.isPresent()) {
                     return match;
                 }
             }
-            return null;
+            return Optional.empty();
         }
     }
 
     private static final class MemoryAddressRule implements NormalizationRule {
         @Override
-        public Match tryMatch(ScanCursor cursor) {
+        public Optional<Match> tryMatch(ScanCursor cursor) {
             if (cursor.current() != '@') {
-                return null;
+                return Optional.empty();
             }
             var probe = cursor.fork();
             probe.skip(1);
             int hexCount = probe.skipHexDigits();
             if (hexCount < 6 || hexCount > 16) {
-                return null;
+                return Optional.empty();
             }
             if (!probe.isAtTokenBoundary() || probe.isEmailDomain()) {
-                return null;
+                return Optional.empty();
             }
-            return probe.match(ADDR_REPLACEMENT);
+            return Optional.of(probe.match(ADDR_REPLACEMENT));
         }
     }
 
     private static final class TimestampRule implements NormalizationRule {
         @Override
-        public Match tryMatch(ScanCursor cursor) {
+        public Optional<Match> tryMatch(ScanCursor cursor) {
             var probe = cursor.fork();
             if (!probe.consumePattern("####-##-## ##:##:##")) {
-                return null;
+                return Optional.empty();
             }
             if (probe.consumeIf('.')) {
                 probe.skipDigits();
@@ -148,93 +148,93 @@ public class ErrorSignatureExtractor {
                 }
             }
             if (!probe.isAtTokenBoundary()) {
-                return null;
+                return Optional.empty();
             }
-            return probe.match(TIME_REPLACEMENT);
+            return Optional.of(probe.match(TIME_REPLACEMENT));
         }
     }
 
     private static final class ClockTimeRule implements NormalizationRule {
         @Override
-        public Match tryMatch(ScanCursor cursor) {
+        public Optional<Match> tryMatch(ScanCursor cursor) {
             if (cursor.hasPrecedingWordChar()) {
-                return null;
+                return Optional.empty();
             }
             var probe = cursor.fork();
             if (!probe.consumePattern("##:##:##")) {
-                return null;
+                return Optional.empty();
             }
             if (probe.consumeIf('.')) {
                 probe.skipDigits();
             }
             if (!probe.isAtTokenBoundary()) {
-                return null;
+                return Optional.empty();
             }
-            return probe.match(TIME_REPLACEMENT);
+            return Optional.of(probe.match(TIME_REPLACEMENT));
         }
     }
 
     private static final class DurationRule implements NormalizationRule {
         @Override
-        public Match tryMatch(ScanCursor cursor) {
+        public Optional<Match> tryMatch(ScanCursor cursor) {
             if (cursor.hasPrecedingWordCharOrDot() || !cursor.isDigit()) {
-                return null;
+                return Optional.empty();
             }
             var probe = cursor.fork();
             probe.skipDecimalNumber();
             probe.skipInlineWhitespace();
             if (!probe.consumeAnyIgnoreCase("milliseconds", "seconds", "ms", "s")) {
-                return null;
+                return Optional.empty();
             }
             if (!probe.isAtTokenBoundary()) {
-                return null;
+                return Optional.empty();
             }
-            return probe.match(DURATION_REPLACEMENT);
+            return Optional.of(probe.match(DURATION_REPLACEMENT));
         }
     }
 
     private static final class LineColumnRule implements NormalizationRule {
         @Override
-        public Match tryMatch(ScanCursor cursor) {
-            Match bracket = tryMatchBracket(cursor);
-            if (nonNull(bracket)) {
+        public Optional<Match> tryMatch(ScanCursor cursor) {
+            Optional<Match> bracket = tryMatchBracket(cursor);
+            if (bracket.isPresent()) {
                 return bracket;
             }
-            Match word = tryMatchWord(cursor);
-            if (nonNull(word)) {
+            Optional<Match> word = tryMatchWord(cursor);
+            if (word.isPresent()) {
                 return word;
             }
             return tryMatchColon(cursor);
         }
 
-        private Match tryMatchBracket(ScanCursor cursor) {
+        private Optional<Match> tryMatchBracket(ScanCursor cursor) {
             if (!cursor.outputEndsWith(PATH_REPLACEMENT) && !cursor.hasPrecedingSourceExtension()) {
-                return null;
+                return Optional.empty();
             }
             var probe = cursor.fork();
             if (!probe.consumeIf(":[") && !probe.consumeIf('[')) {
-                return null;
+                return Optional.empty();
             }
             if (probe.skipDigits() == 0 || !probe.consumeIf(',')) {
-                return null;
+                return Optional.empty();
             }
             probe.skipWhitespace();
             if (probe.skipDigits() == 0 || !probe.consumeIf(']')) {
-                return null;
+                return Optional.empty();
             }
-            return probe.match(LINE_COL_REPLACEMENT);
+            return Optional.of(probe.match(LINE_COL_REPLACEMENT));
         }
 
-        private Match tryMatchWord(ScanCursor cursor) {
+        private Optional<Match> tryMatchWord(ScanCursor cursor) {
             if (cursor.hasPrecedingWordChar()) {
-                return null;
+                return Optional.empty();
             }
             var probe = cursor.fork();
             if (!probe.consumeIfIgnoreCase("line")) {
-                return null;
+                return Optional.empty();
             }
             if (probe.skipWhitespace() == 0 || probe.skipDigits() == 0) {
-                return null;
+                return Optional.empty();
             }
             var colProbe = probe.fork();
             colProbe.consumeIf(',');
@@ -246,65 +246,65 @@ public class ErrorSignatureExtractor {
                 }
             }
             if (!probe.isAtTokenBoundary()) {
-                return null;
+                return Optional.empty();
             }
-            return probe.match(LINE_COL_REPLACEMENT);
+            return Optional.of(probe.match(LINE_COL_REPLACEMENT));
         }
 
-        private Match tryMatchColon(ScanCursor cursor) {
+        private Optional<Match> tryMatchColon(ScanCursor cursor) {
             if (cursor.current() != ':') {
-                return null;
+                return Optional.empty();
             }
             if (!cursor.outputEndsWith(PATH_REPLACEMENT) && !cursor.hasPrecedingSourceExtension()) {
-                return null;
+                return Optional.empty();
             }
             var probe = cursor.fork();
             probe.skip(1);
             if (probe.skipDigits() == 0) {
-                return null;
+                return Optional.empty();
             }
             var colProbe = probe.fork();
             if (colProbe.consumeIf(':') && colProbe.skipDigits() > 0) {
                 probe = colProbe;
             }
             if (!probe.isAtTokenBoundary()) {
-                return null;
+                return Optional.empty();
             }
-            return probe.match(LINE_COL_REPLACEMENT);
+            return Optional.of(probe.match(LINE_COL_REPLACEMENT));
         }
     }
 
     private static final class PathRule implements NormalizationRule {
         @Override
-        public Match tryMatch(ScanCursor cursor) {
-            Match winPath = tryMatchWindowsPath(cursor);
-            if (nonNull(winPath)) {
+        public Optional<Match> tryMatch(ScanCursor cursor) {
+            Optional<Match> winPath = tryMatchWindowsPath(cursor);
+            if (winPath.isPresent()) {
                 return winPath;
             }
             return tryMatchLinuxPath(cursor);
         }
 
-        private Match tryMatchWindowsPath(ScanCursor cursor) {
+        private Optional<Match> tryMatchWindowsPath(ScanCursor cursor) {
             var probe = cursor.fork();
             char sep = probe.consumeWindowsDrive();
             if (sep == 0) {
-                return null;
+                return Optional.empty();
             }
             if (!probe.consumePathWithExtension(sep)) {
-                return null;
+                return Optional.empty();
             }
-            return probe.match(PATH_REPLACEMENT);
+            return Optional.of(probe.match(PATH_REPLACEMENT));
         }
 
-        private Match tryMatchLinuxPath(ScanCursor cursor) {
+        private Optional<Match> tryMatchLinuxPath(ScanCursor cursor) {
             if (cursor.current() != '/' || !cursor.hasPrecedingLinuxPathBoundary()) {
-                return null;
+                return Optional.empty();
             }
             var probe = cursor.fork();
             if (!probe.consumePathWithExtension('/')) {
-                return null;
+                return Optional.empty();
             }
-            return probe.match(PATH_REPLACEMENT);
+            return Optional.of(probe.match(PATH_REPLACEMENT));
         }
     }
 

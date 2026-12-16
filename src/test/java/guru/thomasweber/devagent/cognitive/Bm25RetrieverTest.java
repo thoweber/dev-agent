@@ -268,7 +268,7 @@ class Bm25RetrieverTest {
         assertThat(retriever.scoreDocument("D1", "anything")).isZero();
         assertThat(retriever.computeIdf("anything")).isZero();
 
-        retriever.index(null);
+        retriever.index(List.of());
         assertThat(retriever.search("anything", 5)).isEmpty();
     }
 
@@ -280,27 +280,24 @@ class Bm25RetrieverTest {
         ArchitecturalRecord doc2 = createDoc("D2", "Doc Two", "other distinct text");
         retriever.index(List.of(doc1, doc2));
 
-        assertThat(retriever.search(null, 5)).isEmpty();
         assertThat(retriever.search("", 5)).isEmpty();
         assertThat(retriever.search("   ", 5)).isEmpty();
         assertThat(retriever.search("the of in", 5)).isEmpty();
         assertThat(retriever.search("valid", 0)).isEmpty();
         assertThat(retriever.search("valid", -1)).isEmpty();
-        assertThat(retriever.scoreDocument("D1", null)).isZero();
         assertThat(retriever.scoreDocument("D1", "")).isZero();
         assertThat(retriever.scoreDocument("D1", "the")).isZero();
         assertThat(retriever.scoreDocument("D1", "valid distinct unseen")).isGreaterThan(0.0);
         assertThat(retriever.scoreDocument("NON_EXISTENT", "valid")).isZero();
         assertThat(retriever.computeIdf("the")).isZero();
-        assertThat(retriever.tokenize(null)).isEmpty();
         assertThat(retriever.tokenize("")).isEmpty();
         assertThat(retriever.tokenize("   ")).isEmpty();
         assertThat(retriever.tokenize("x y z")).isEmpty();
 
-        ArchitecturalRecord nullTagsAndSummary = createDoc("D_NULL", "Title", "content")
-            .toBuilder().tags(null).summary(null).build();
-        retriever.index(List.of(nullTagsAndSummary));
-        String prompt = retriever.formatForPrompt(List.of(nullTagsAndSummary));
+        ArchitecturalRecord emptyTagsAndSummary = createDoc("D_NULL", "Title", "content")
+            .toBuilder().tags(List.of()).summary("").build();
+        retriever.index(List.of(emptyTagsAndSummary));
+        String prompt = retriever.formatForPrompt(List.of(emptyTagsAndSummary));
         assertThat(prompt).contains("D_NULL");
     }
 
@@ -381,7 +378,6 @@ class Bm25RetrieverTest {
         List<ArchitecturalRecord> fullCorpus = List.of(adr001, adr003, adr005, adr009, rule01);
         retriever.index(fullCorpus);
 
-        assertThat(retriever.formatForPrompt(null)).isEmpty();
         assertThat(retriever.formatForPrompt(Collections.emptyList())).isEmpty();
 
         List<ArchitecturalRecord> top2 = retriever.search("bm25 lexical retrieval", 2);

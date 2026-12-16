@@ -9,6 +9,7 @@ import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.StepAudit;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStateChangeEvent;
+import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.workspace.SanitizedOutput;
 
 import java.time.Instant;
@@ -99,7 +100,7 @@ public class TaskPersistenceService {
 
         persistEntity(entity);
 
-        if (nonNull(sanitizedSummary) && !sanitizedSummary.isBlank()) {
+        if (!sanitizedSummary.isBlank()) {
             StepAuditEntity step = new StepAuditEntity();
             step.taskRun = entity;
             step.toolName = event.phaseName();
@@ -129,7 +130,7 @@ public class TaskPersistenceService {
             entity = new TaskRunEntity();
             entity.projectId = taskRun.projectId();
             entity.taskId = taskRun.taskId();
-            entity.createdAt = Objects.requireNonNullElseGet(taskRun.createdAt(), Instant::now);
+            entity.createdAt = taskRun.createdAt();
         }
         entity.status = taskRun.status();
         entity.currentPhase = taskRun.currentPhase();
@@ -138,7 +139,7 @@ public class TaskPersistenceService {
         entity.checkpointStash = taskRun.checkpointStash();
         entity.pid = taskRun.pid();
         entity.retryCount = taskRun.retryCount();
-        entity.updatedAt = Objects.requireNonNullElseGet(taskRun.updatedAt(), Instant::now);
+        entity.updatedAt = taskRun.updatedAt();
         entity.userStory = taskRun.userStory();
         entity.approvedPlanJson = taskRun.approvedPlanJson();
         persistEntity(entity);
@@ -160,20 +161,18 @@ public class TaskPersistenceService {
     }
 
     public TaskRun toDomain(TaskRunEntity entity) {
-        if (isNull(entity)) {
-            return null;
-        }
+        Objects.requireNonNull(entity, "entity must not be null");
         List<StepAudit> stepAudits = new ArrayList<>();
         if (nonNull(entity.steps)) {
             for (StepAuditEntity stepEntity : entity.steps) {
                 stepAudits.add(StepAudit.builder()
-                    .id(stepEntity.id)
-                    .toolName(stepEntity.toolName)
-                    .sanitizedInput(stepEntity.sanitizedInput)
-                    .outputSummary(stepEntity.outputSummary)
+                    .id(Objects.requireNonNullElse(stepEntity.id, 0L))
+                    .toolName(Objects.requireNonNullElse(stepEntity.toolName, ""))
+                    .sanitizedInput(Objects.requireNonNullElse(stepEntity.sanitizedInput, ""))
+                    .outputSummary(Objects.requireNonNullElse(stepEntity.outputSummary, ""))
                     .durationMs(stepEntity.durationMs)
                     .exitCode(stepEntity.exitCode)
-                    .createdAt(stepEntity.createdAt)
+                    .createdAt(Objects.requireNonNullElse(stepEntity.createdAt, Instant.EPOCH))
                     .build());
             }
         }
@@ -186,20 +185,20 @@ public class TaskPersistenceService {
 
     private TaskRun toDomain(TaskRunEntity entity, List<StepAudit> stepAudits) {
         return TaskRun.builder()
-            .id(entity.id)
-            .projectId(entity.projectId)
-            .taskId(entity.taskId)
-            .status(entity.status)
-            .currentPhase(entity.currentPhase)
-            .branch(entity.branchName)
-            .baseCommit(entity.baseCommit)
-            .checkpointStash(entity.checkpointStash)
-            .pid(entity.pid)
+            .id(Objects.requireNonNullElse(entity.id, 0L))
+            .projectId(Objects.requireNonNullElse(entity.projectId, ""))
+            .taskId(Objects.requireNonNullElse(entity.taskId, ""))
+            .status(Objects.requireNonNullElse(entity.status, TaskStatus.PLANNING))
+            .currentPhase(Objects.requireNonNullElse(entity.currentPhase, ""))
+            .branch(Objects.requireNonNullElse(entity.branchName, ""))
+            .baseCommit(Objects.requireNonNullElse(entity.baseCommit, ""))
+            .checkpointStash(Objects.requireNonNullElse(entity.checkpointStash, ""))
+            .pid(Objects.requireNonNullElse(entity.pid, 0L))
             .retryCount(entity.retryCount)
-            .createdAt(entity.createdAt)
-            .updatedAt(entity.updatedAt)
-            .userStory(entity.userStory)
-            .approvedPlanJson(entity.approvedPlanJson)
+            .createdAt(Objects.requireNonNullElse(entity.createdAt, Instant.EPOCH))
+            .updatedAt(Objects.requireNonNullElse(entity.updatedAt, Instant.EPOCH))
+            .userStory(Objects.requireNonNullElse(entity.userStory, ""))
+            .approvedPlanJson(Objects.requireNonNullElse(entity.approvedPlanJson, ""))
             .steps(stepAudits)
             .build();
     }

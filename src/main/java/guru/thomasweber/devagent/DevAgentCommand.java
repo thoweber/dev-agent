@@ -14,8 +14,6 @@ import guru.thomasweber.devagent.cli.AbortCommand;
 import guru.thomasweber.devagent.cli.MetricsCommand;
 import guru.thomasweber.devagent.cli.WorkerCommand;
 
-import static java.util.Objects.nonNull;
-
 /**
  * Top-level CLI entry point for dev-agent.
  */
@@ -61,7 +59,7 @@ public class DevAgentCommand implements Runnable {
     }
 
     public int getVerbosityCount() {
-        return nonNull(verbosity) ? verbosity.length : 0;
+        return verbosity.length;
     }
 
     public String getDir() {

@@ -19,9 +19,9 @@ class DevAgentConfigLoaderTest {
     private final DevAgentConfigLoader loader = new DevAgentConfigLoader();
 
     @Test
-    @DisplayName("Given null or non-existent file - when load - then returns default configuration")
-    void givenMissingFile_whenLoad_thenReturnsDefaults() {
-        DevAgentConfig config1 = loader.load(null);
+    @DisplayName("Given non-existent file - when load - then returns workspace, isolation, and logging defaults")
+    void givenMissingFile_whenLoad_thenReturnsWorkspaceAndRuntimeDefaults() {
+        DevAgentConfig config1 = loader.load(Path.of("missing-config.yaml"));
         DevAgentConfig config2 = loader.load(Path.of("non-existent-file.yaml"));
 
         assertThat(config1).isNotNull();
@@ -42,22 +42,37 @@ class DevAgentConfigLoaderTest {
         assertThat(config1.logging().consoleEnabled()).isFalse();
         assertThat(config1.logging().dir()).isEmpty();
         assertThat(config1.logging().maxFiles()).isEqualTo(50);
-        assertThat(config1.budget().maxTaskCostUsd()).isEqualTo(2.00);
-        assertThat(config1.delivery().github().apiBaseUrl()).isEqualTo("https://api.github.com");
-        assertThat(config1.delivery().sonar().hostUrl()).isEqualTo("https://sonarcloud.io");
 
         assertThat(config2).isNotNull();
         assertThat(config2.workspace().backendRoot()).isEqualTo(".");
     }
 
     @Test
+    @DisplayName("Given non-existent path - when load - then returns budget, delivery, Error Prone, pre-commit, and learning defaults")
+    void givenMissingFile_whenLoad_thenReturnsQualityAndLearningDefaults() {
+        DevAgentConfig config1 = loader.load(Path.of("missing-config.yaml"));
+
+        assertThat(config1.budget().maxTaskCostUsd()).isEqualTo(2.00);
+        assertThat(config1.delivery().github().apiBaseUrl()).isEqualTo("https://api.github.com");
+        assertThat(config1.delivery().sonar().hostUrl()).isEqualTo("https://sonarcloud.io");
+        assertThat(config1.build().backend().errorProne().enabled()).isTrue();
+        assertThat(config1.build().backend().errorProne().version()).isEqualTo("2.51.0");
+        assertThat(config1.preCommit().secretScan().enabled()).isTrue();
+        assertThat(config1.preCommit().osv().enabled()).isTrue();
+        assertThat(config1.preCommit().osv().apiBaseUrl()).isEqualTo("https://api.osv.dev");
+        assertThat(config1.preCommit().osv().failOnNetworkError()).isFalse();
+        assertThat(config1.learning().enabled()).isTrue();
+        assertThat(config1.learning().lessonsDir()).isEqualTo(".agents/lessons");
+        assertThat(config1.learning().learnedRulesDir()).isEqualTo(".agents/rules/learned");
+        assertThat(config1.learning().cleanRunFastSkip()).isTrue();
+    }
+
+    @Test
     @DisplayName("Given empty or blank YAML string - when loadFromYaml - then returns default configuration")
     void givenEmptyYaml_whenLoadFromYaml_thenReturnsDefaults() {
-        DevAgentConfig configNull = loader.loadFromYaml(null);
         DevAgentConfig configEmpty = loader.loadFromYaml("");
         DevAgentConfig configBlank = loader.loadFromYaml("   \n\t  ");
 
-        assertThat(configNull.workspace().backendRoot()).isEqualTo(".");
         assertThat(configEmpty.workspace().backendRoot()).isEqualTo(".");
         assertThat(configBlank.knowledge().retrieval().engine()).isEqualTo("bm25");
     }
@@ -307,7 +322,6 @@ class DevAgentConfigLoaderTest {
     @Test
     @DisplayName("Given workspace root with or without dev-agent.yaml - when loadForWorkspace called - then resolves defaults or parsed config")
     void givenWorkspaceRoot_whenLoadForWorkspace_thenResolvesConfig(@TempDir Path tempDir) throws IOException {
-        assertThat(loader.loadForWorkspace(null).maxConcurrentWorkers()).isEqualTo(2);
         assertThat(loader.loadForWorkspace(tempDir).maxConcurrentWorkers()).isEqualTo(2);
 
         Files.createDirectories(tempDir.resolve(".agents"));
@@ -366,5 +380,101 @@ class DevAgentConfigLoaderTest {
                   host-url: "https://sonarcloud.io/"
             """);
         assertThat(loader.loadForWorkspace(tempDir).delivery().github().apiBaseUrl()).isEqualTo("https://api.github.com/");
+
+        Files.writeString(agentsDir.resolve("dev-agent.yaml"), """
+            agent:
+              pre-commit:
+                osv:
+                  api-base-url: "https://evil-osv.example"
+            """);
+        assertThatThrownBy(() -> loader.loadForWorkspace(tempDir))
+            .isInstanceOf(SecurityException.class)
+            .hasMessageContaining("osv.api-base-url");
+
+        Files.writeString(agentsDir.resolve("dev-agent.yaml"), """
+            agent:
+              learning:
+                lessons-dir: ".agents/custom-lessons"
+            """);
+        assertThatThrownBy(() -> loader.loadForWorkspace(tempDir))
+            .isInstanceOf(SecurityException.class)
+            .hasMessageContaining("lessons-dir");
+
+        Files.writeString(agentsDir.resolve("dev-agent.yaml"), """
+            agent:
+              learning:
+                learned-rules-dir: ".github/workflows"
+            """);
+        assertThatThrownBy(() -> loader.loadForWorkspace(tempDir))
+            .isInstanceOf(SecurityException.class)
+            .hasMessageContaining("learned-rules-dir");
+
+        Files.writeString(agentsDir.resolve("dev-agent.yaml"), """
+            agent:
+              learning:
+                learned-rules-dir: ".agents/rules/custom"
+            """);
+        assertThatThrownBy(() -> loader.loadForWorkspace(tempDir))
+            .isInstanceOf(SecurityException.class)
+            .hasMessageContaining("learned-rules-dir");
+
+        Files.writeString(agentsDir.resolve("dev-agent.yaml"), """
+            agent:
+              learning:
+                lessons-dir: ".agents/lessons/team-a"
+                learned-rules-dir: ".agents/rules/learned/team-a"
+            """);
+        DevAgentConfig validSubdirs = loader.loadForWorkspace(tempDir);
+        assertThat(validSubdirs.learning().lessonsDir()).isEqualTo(".agents/lessons/team-a");
+        assertThat(validSubdirs.learning().learnedRulesDir()).isEqualTo(".agents/rules/learned/team-a");
+    }
+
+    @Test
+    @DisplayName("Given Cycle 5B YAML settings for error-prone, pre-commit, and learning - when loadFromYaml - then maps overrides")
+    void givenCycle5bYamlSettings_whenLoadFromYaml_thenMapsOverrides() {
+        DevAgentConfig custom = loader.loadFromYaml("""
+            agent:
+              build:
+                backend:
+                  error-prone:
+                    enabled: false
+                    version: "2.53.0"
+              pre-commit:
+                secret-scan:
+                  enabled: false
+                osv:
+                  enabled: false
+                  api-base-url: "http://127.0.0.1:8089"
+                  fail-on-network-error: true
+              learning:
+                enabled: false
+                lessons-dir: ".agents/custom-lessons"
+                learned-rules-dir: ".agents/rules/custom-learned"
+                clean-run-fast-skip: false
+            """);
+
+        assertThat(custom.build().backend().errorProne().enabled()).isFalse();
+        assertThat(custom.build().backend().errorProne().version()).isEqualTo("2.53.0");
+        assertThat(custom.preCommit().secretScan().enabled()).isFalse();
+        assertThat(custom.preCommit().osv().enabled()).isFalse();
+        assertThat(custom.preCommit().osv().apiBaseUrl()).isEqualTo("http://127.0.0.1:8089");
+        assertThat(custom.preCommit().osv().failOnNetworkError()).isTrue();
+        assertThat(custom.learning().enabled()).isFalse();
+        assertThat(custom.learning().lessonsDir()).isEqualTo(".agents/custom-lessons");
+        assertThat(custom.learning().learnedRulesDir()).isEqualTo(".agents/rules/custom-learned");
+        assertThat(custom.learning().cleanRunFastSkip()).isFalse();
+    }
+
+    @Test
+    @DisplayName("Given learning path normalization edge cases - when normalized or validated - then enforces containment cleanly")
+    void givenLearningPathEdgeCases_whenNormalizedOrValidated_thenEnforcesContainment() {
+        DevAgentConfigLoader.validateWorkspaceLearningPolicy(loader.loadFromYaml("").learning());
+        assertThat(DevAgentConfigLoader.normalizeLessonsDir("")).isEqualTo(".agents/lessons");
+        assertThat(DevAgentConfigLoader.normalizeLessonsDir("   ")).isEqualTo(".agents/lessons");
+        assertThat(DevAgentConfigLoader.normalizeLessonsDir(".agents\\lessons\\team-b/")).isEqualTo(".agents/lessons/team-b");
+        assertThatThrownBy(() -> DevAgentConfigLoader.normalizeLearnedRulesDir("/"))
+            .isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> DevAgentConfigLoader.normalizeLessonsDir(".agents/lessons/../secrets"))
+            .isInstanceOf(SecurityException.class);
     }
 }

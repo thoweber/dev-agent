@@ -2,8 +2,8 @@ package guru.thomasweber.devagent.cli;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import guru.thomasweber.devagent.cognitive.MarkdownParserService;
-import guru.thomasweber.devagent.cognitive.MarkdownParserService.ParsedMarkdown;
+import guru.thomasweber.devagent.workspace.MarkdownParserService;
+import guru.thomasweber.devagent.workspace.MarkdownParserService.ParsedMarkdown;
 import guru.thomasweber.devagent.model.StatusPayload;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeState;
@@ -34,7 +34,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
 
-import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 @Dependent
@@ -67,15 +66,7 @@ public class StatusCommand extends BaseAgentCommand {
     ) {
         this.socketService = socketService;
         this.markdownParserService = markdownParserService;
-        this.objectMapper = Objects.requireNonNullElseGet(objectMapper, StateSocketService::createDefaultObjectMapper);
-    }
-
-    public StatusCommand(StateSocketService socketService, MarkdownParserService markdownParserService) {
-        this(socketService, markdownParserService, StateSocketService.createDefaultObjectMapper());
-    }
-
-    public StatusCommand() {
-        this(new StateSocketService(), new MarkdownParserService(), StateSocketService.createDefaultObjectMapper());
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -98,10 +89,7 @@ public class StatusCommand extends BaseAgentCommand {
 
         for (WorktreeState state : tasks) {
             String liveness = resolveLivenessLabel(state);
-            String formattedCost = "0";
-            if (nonNull(state.cost())) {
-                formattedCost = state.cost().toPlainString();
-            }
+            String formattedCost = state.cost().toPlainString();
             out.printf(
                 "[dev-agent] %s | %s (%s) | phase=%s | tokens=%d | cost=$%s | branch=%s%n",
                 state.taskId(),
@@ -110,7 +98,7 @@ public class StatusCommand extends BaseAgentCommand {
                 state.phase(),
                 state.tokens(),
                 formattedCost,
-                Objects.requireNonNullElse(state.branch(), "unassigned")
+                state.branch().isBlank() ? "unassigned" : state.branch()
             );
         }
     }
@@ -118,9 +106,7 @@ public class StatusCommand extends BaseAgentCommand {
     private List<WorktreeState> collectTasks(Path repoRoot) {
         Map<String, WorktreeState> byId = new LinkedHashMap<>();
         for (WorktreeState socketState : socketService.readAllStates(repoRoot)) {
-            if (nonNull(socketState.taskId())) {
-                byId.put(socketState.taskId(), socketState);
-            }
+            byId.put(socketState.taskId(), socketState);
         }
         if (all) {
             readHistoricalMarkdownStates(repoRoot).forEach(hist -> byId.putIfAbsent(hist.taskId(), hist));
@@ -154,20 +140,23 @@ public class StatusCommand extends BaseAgentCommand {
             String content = PathGuard.readRegularFileBounded(journalFile, PathGuard.DEFAULT_MAX_TEXT_FILE_BYTES);
             ParsedMarkdown parsed = markdownParserService.parse(content);
             Map<String, List<String>> meta = parsed.metadata();
-            String taskId = firstMeta(meta, "task_id");
-            if (isNull(taskId) || taskId.isBlank()) {
+            Optional<String> taskIdOpt = firstMeta(meta, "task_id");
+            if (taskIdOpt.isEmpty() || taskIdOpt.get().isBlank()) {
                 return Optional.empty();
             }
-            TaskStatus status = parseStatus(firstMeta(meta, "status"));
-            String phase = sanitizeMeta(firstMeta(meta, "current_phase"));
-            String branch = sanitizeMeta(firstMeta(meta, "branch"));
-            String projectId = firstMeta(meta, "project_id");
-            Instant updatedAt = parseInstant(firstMeta(meta, "updated_at"));
+            TaskStatus status = parseStatus(firstMeta(meta, "status").orElse(""));
+            String phase = sanitizeMeta(firstMeta(meta, "current_phase").orElse(status.name()));
+            if (phase.isBlank()) {
+                phase = status.name();
+            }
+            String branch = sanitizeMeta(firstMeta(meta, "branch").orElse(""));
+            String projectId = firstMeta(meta, "project_id").orElse("");
+            Instant updatedAt = parseInstant(firstMeta(meta, "updated_at").orElse("")).orElse(Instant.EPOCH);
             return Optional.of(WorktreeState.builder()
-                .taskId(taskId)
+                .taskId(taskIdOpt.get())
                 .projectId(projectId)
                 .status(status)
-                .phase(Objects.requireNonNullElseGet(phase, status::name))
+                .phase(phase)
                 .cost(BigDecimal.ZERO)
                 .branch(branch)
                 .updatedAt(updatedAt)
@@ -178,22 +167,22 @@ public class StatusCommand extends BaseAgentCommand {
     }
 
     private String sanitizeMeta(String raw) {
-        if (isNull(raw)) {
-            return null;
+        if (raw.isBlank()) {
+            return "";
         }
         return secretFilter.sanitize(raw).value();
     }
 
-    private String firstMeta(Map<String, List<String>> meta, String key) {
+    private Optional<String> firstMeta(Map<String, List<String>> meta, String key) {
         List<String> values = meta.get(key);
         if (nonNull(values) && !values.isEmpty()) {
-            return values.getFirst();
+            return Optional.of(values.getFirst());
         }
-        return null;
+        return Optional.empty();
     }
 
     private TaskStatus parseStatus(String raw) {
-        if (isNull(raw) || raw.isBlank()) {
+        if (raw.isBlank()) {
             return TaskStatus.COMPLETED;
         }
         try {
@@ -203,14 +192,14 @@ public class StatusCommand extends BaseAgentCommand {
         }
     }
 
-    private Instant parseInstant(String raw) {
-        if (isNull(raw) || raw.isBlank() || "unknown".equals(raw)) {
-            return null;
+    private Optional<Instant> parseInstant(String raw) {
+        if (raw.isBlank() || "unknown".equals(raw)) {
+            return Optional.empty();
         }
         try {
-            return Instant.parse(raw.trim());
+            return Optional.of(Instant.parse(raw.trim()));
         } catch (DateTimeParseException _) {
-            return null;
+            return Optional.empty();
         }
     }
 
@@ -218,7 +207,7 @@ public class StatusCommand extends BaseAgentCommand {
         if (state.status() == TaskStatus.QUEUED) {
             return "QUEUED";
         }
-        if (nonNull(state.status()) && state.status().isTerminal()) {
+        if (state.status().isTerminal()) {
             return state.status().name();
         }
         if (socketService.isProcessAlive(state)) {
@@ -236,15 +225,13 @@ public class StatusCommand extends BaseAgentCommand {
         try {
             out.println(objectMapper.writeValueAsString(payload));
         } catch (JsonProcessingException e) {
-            StatusPayload errorPayload = new StatusPayload(
-                List.of(),
-                "Serialization error: " + Objects.toString(e.getMessage(), "Unknown error")
-            );
-            try {
-                out.println(StateSocketService.createDefaultObjectMapper().writeValueAsString(errorPayload));
-            } catch (JsonProcessingException _) {
-                out.println("{\"activeTasks\":[],\"message\":\"Serialization error\"}");
-            }
+            String message = ("Serialization error: " + Objects.toString(e.getMessage(), "Unknown error"))
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t");
+            out.println("{\"activeTasks\":[],\"message\":\"" + message + "\"}");
         }
     }
 

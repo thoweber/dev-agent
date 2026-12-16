@@ -17,4 +17,14 @@ public record TaskStateChangeEvent(
     String phaseName,
     String stepSummary,
     Instant timestamp
-) {}
+) {
+    public static TaskStateChangeEventBuilder builder() {
+        return new TaskStateChangeEventBuilder()
+            .projectId("")
+            .taskId("")
+            .newStatus(TaskStatus.PLANNING)
+            .phaseName("")
+            .stepSummary("")
+            .timestamp(Instant.EPOCH);
+    }
+}

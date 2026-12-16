@@ -1,0 +1,67 @@
+name: Maven & Sonar Cache Warmup
+
+on:
+  schedule:
+    - cron: '0 3 */4 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MAVEN_ARGS: --no-transfer-progress
+
+jobs:
+  warm-caches:
+    name: Warm Baseline Maven & Sonar Caches (main)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+
+      - name: Restore Maven Wrapper & Repository Cache
+        id: maven-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
+          key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: |
+            maven-${{ runner.os }}-
+
+      - name: Touch SonarCloud Scanner Cache Retention Window
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.sonar/cache
+          key: sonar-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            sonar-${{ runner.os }}-
+
+      - name: Populate Maven Cache on Miss
+        if: steps.maven-cache.outputs.cache-hit != 'true'
+        run: ./mvnw --batch-mode dependency:go-offline spotless:check sonar:help
+
+      - name: Prune Mutable & Failed Maven Marker Files Before Cache Save
+        if: ${{ !cancelled() && steps.maven-cache.outputs.cache-hit != 'true' }}
+        run: |
+          if [ -d ~/.m2/repository ]; then
+            rm -rf ~/.m2/repository/guru/thomasweber
+            find ~/.m2/repository -name "*.lastUpdated" -delete
+          fi
+
+      - name: Save Maven Wrapper & Repository Cache
+        if: ${{ !cancelled() && steps.maven-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
+          key: ${{ steps.maven-cache.outputs.cache-primary-key }}

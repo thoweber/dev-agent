@@ -47,7 +47,7 @@ public final class WorktreeStateMother {
         return builder(taskId)
             .status(TaskStatus.QUEUED)
             .phase("QUEUED")
-            .pid(null)
+            .pid(0L)
             .lastMessage("Waiting for available worker permit")
             .build();
     }

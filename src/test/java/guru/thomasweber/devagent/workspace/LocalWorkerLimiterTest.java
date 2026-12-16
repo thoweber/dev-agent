@@ -3,6 +3,7 @@ package guru.thomasweber.devagent.workspace;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeState;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.DisplayName;
@@ -35,7 +36,7 @@ class LocalWorkerLimiterTest {
               max-concurrent-workers: 2
             """);
 
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         LocalWorkerLimiter limiter = new LocalWorkerLimiter(socketService, new DevAgentConfigLoader());
         LocalWorkerLimiter.PermitGate gate = limiter.openGateForWorkspace(tempDir);
 
@@ -92,7 +93,7 @@ class LocalWorkerLimiterTest {
     @Test
     @DisplayName("Given batch of tasks - when executeBatch runs - then returns ordered results respecting concurrency limit")
     void givenBatchOfTasks_whenExecuteBatch_thenReturnsOrderedResults() {
-        LocalWorkerLimiter limiter = new LocalWorkerLimiter();
+        LocalWorkerLimiter limiter = JacksonTestFixture.localWorkerLimiter();
         LocalWorkerLimiter.PermitGate gate = limiter.openGateForWorkspace(tempDir);
         AtomicInteger active = new AtomicInteger(0);
         AtomicInteger maxObserved = new AtomicInteger(0);
@@ -130,7 +131,7 @@ class LocalWorkerLimiterTest {
     @Test
     @DisplayName("Given failing task inside executeWithPermit - when exception thrown - then releases permit cleanly")
     void givenFailingTask_whenExecuteWithPermit_thenReleasesPermit() {
-        LocalWorkerLimiter limiter = new LocalWorkerLimiter();
+        LocalWorkerLimiter limiter = JacksonTestFixture.localWorkerLimiter();
         LocalWorkerLimiter.PermitGate gate = limiter.openGate(0); // Clamped to minimum 1
         assertThat(gate.maxPermits()).isEqualTo(1);
 
@@ -140,8 +141,8 @@ class LocalWorkerLimiterTest {
         })).isInstanceOf(WorkspaceException.class);
 
         assertThat(gate.availablePermits()).isEqualTo(1);
-        assertThat(limiter.openGateForWorkspace(null).maxPermits()).isEqualTo(2);
-        assertThat(gate.executeBatch(tempDir, null)).isEmpty();
+        assertThat(limiter.openGateForWorkspace(tempDir.resolve("no-config")).maxPermits()).isEqualTo(2);
+        assertThat(gate.executeBatch(tempDir, List.of())).isEmpty();
 
         List<LocalWorkerLimiter.QueuedTask<String>> failingBatch = List.of(
             new LocalWorkerLimiter.QueuedTask<>(WorktreeStateMother.builder("B-FAIL").build(), () -> {
@@ -151,13 +152,13 @@ class LocalWorkerLimiterTest {
         assertThatThrownBy(() -> gate.executeBatch(tempDir, failingBatch))
             .isInstanceOf(WorkspaceException.class);
 
-        // Null state heartbeat skip branch + interrupted awaitQueuedPermit branch
-        assertThat(gate.executeWithPermit(null, null, () -> "ok-no-socket")).isEqualTo("ok-no-socket");
+        // No-socket permit acquisition + interrupted awaitQueuedPermit branch
+        assertThat(gate.executeWithPermit(() -> "ok-no-socket")).isEqualTo("ok-no-socket");
 
         LocalWorkerLimiter.PermitGate singleGate = limiter.openGate(1);
         CountDownLatch acquired = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        Thread holder = Thread.ofVirtual().start(() -> singleGate.executeWithPermit(null, null, () -> {
+        Thread holder = Thread.ofVirtual().start(() -> singleGate.executeWithPermit(() -> {
             acquired.countDown();
             release.await(3, TimeUnit.SECONDS);
             return "held";
@@ -165,7 +166,7 @@ class LocalWorkerLimiterTest {
         try {
             assertThat(acquired.await(3, TimeUnit.SECONDS)).isTrue();
             Thread.currentThread().interrupt();
-            assertThatThrownBy(() -> singleGate.executeWithPermit(null, null, () -> "never"))
+            assertThatThrownBy(() -> singleGate.executeWithPermit(() -> "never"))
                 .isInstanceOf(WorkspaceException.class)
                 .hasMessageContaining("Interrupted");
         } catch (InterruptedException _) {

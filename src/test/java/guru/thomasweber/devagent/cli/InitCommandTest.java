@@ -8,6 +8,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import guru.thomasweber.devagent.DevAgentCommand;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import picocli.CommandLine;
 
 import java.io.IOException;
@@ -170,7 +171,7 @@ class InitCommandTest {
         assertThat(ArchetypeType.FULLSTACK_ANGULAR.getId()).isEqualTo("fullstack-angular");
         assertThat(ArchetypeType.MODULITH.getId()).isEqualTo("modulith");
 
-        assertThat(ArchetypeType.fromString(null)).isEqualTo(ArchetypeType.REST_PANACHE);
+        assertThat(ArchetypeType.fromString("")).isEqualTo(ArchetypeType.REST_PANACHE);
         assertThat(ArchetypeType.fromString("   ")).isEqualTo(ArchetypeType.REST_PANACHE);
         assertThat(ArchetypeType.fromString("modulith")).isEqualTo(ArchetypeType.MODULITH);
         assertThat(ArchetypeType.fromString("MODULITH")).isEqualTo(ArchetypeType.MODULITH);
@@ -180,7 +181,7 @@ class InitCommandTest {
     @DisplayName("Given root dev-agent command with --dir - when init subcommand runs - then inherits workspace dir")
     void testInitInheritsDirFromRoot() {
         DevAgentCommand root = new DevAgentCommand();
-        CommandLine cmd = new CommandLine(root);
+        CommandLine cmd = new CommandLine(root, JacksonTestFixture.cliCommandFactory());
 
         int exitCode = cmd.execute("--dir=" + tempDir.toString(), "init");
 

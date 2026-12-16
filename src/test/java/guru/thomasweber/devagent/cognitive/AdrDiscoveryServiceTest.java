@@ -507,10 +507,14 @@ class AdrDiscoveryServiceTest {
     }
 
     @Test
-    @DisplayName("Given null filePath and null content - when parseAdrDocument - then handles safely without exceptions")
+    @DisplayName("Given blank content or null arguments - when parseAdrDocument - then enforces non-null and handles blank content")
     void givenNullFilePathAndContent_whenParseAdrDocument_thenHandlesSafely() {
-        List<TextSegment> segments = discoveryService.parseAdrDocument(null, null);
-        assertThat(segments).isEmpty();
+        Path emptyPath = tempDir.resolve("empty.md");
+        assertThat(discoveryService.parseAdrDocument(emptyPath, "   ")).isEmpty();
+        assertThatThrownBy(() -> discoveryService.parseAdrDocument(null, ""))
+            .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> discoveryService.parseAdrDocument(emptyPath, null))
+            .isInstanceOf(NullPointerException.class);
     }
 
     @Test
@@ -550,9 +554,9 @@ class AdrDiscoveryServiceTest {
     }
 
     @Test
-    @DisplayName("Given null root - when discovering - then returns empty list safely")
-    void givenNullRoot_whenDiscovering_thenReturnsEmptyList() {
-        List<ArchitecturalRecord> records = discoveryService.discoverRecords(null);
+    @DisplayName("Given missing root - when discovering - then returns empty list safely")
+    void givenMissingRoot_whenDiscovering_thenReturnsEmptyList() {
+        List<ArchitecturalRecord> records = discoveryService.discoverRecords(tempDir.resolve("missing"));
         assertThat(records).isEmpty();
     }
 
@@ -633,5 +637,59 @@ class AdrDiscoveryServiceTest {
             () -> discoveryService.discoverRecords()
         );
         assertThat(records).extracting(ArchitecturalRecord::id).contains("ADR-999");
+    }
+
+    @Test
+    @DisplayName("Given .agents/rules/learned files with proposed, rejected, and active status - when discoverRecords called - then includes only ACTIVE learned rules")
+    void givenLearnedRules_whenDiscoverRecords_thenExcludesUnapprovedRules() throws IOException {
+        Path learnedDir = Files.createDirectories(tempDir.resolve(".agents/rules/learned"));
+        Files.writeString(learnedDir.resolve("proposed-rule.md"), """
+            ---
+            id: LEARNED-proposed
+            status: proposed
+            ---
+            # Proposed Rule
+            Should not enter BM25 yet.
+            """);
+        Files.writeString(learnedDir.resolve("rejected-rule.md"), """
+            ---
+            id: LEARNED-rejected
+            status: REJECTED
+            ---
+            # Rejected Rule
+            Should remain excluded.
+            """);
+        Files.writeString(learnedDir.resolve("conflicting-status.md"), """
+            ---
+            id: LEARNED-conflicting
+            status: proposed
+            status: ACTIVE
+            ---
+            # Conflicting Status Rule
+            Should not bypass gate via duplicate status key.
+            """);
+        Files.writeString(learnedDir.resolve("missing-status.md"), """
+            ---
+            id: LEARNED-missing-status
+            title: Missing Status
+            ---
+            # Missing Status Rule
+            Should not default to Active.
+            """);
+        Files.writeString(learnedDir.resolve("active-rule.md"), """
+            ---
+            id: LEARNED-active
+            status: ACTIVE
+            ---
+            # Active Learned Rule
+            Promoted after human review.
+            """);
+
+        List<ArchitecturalRecord> records = discoveryService.discoverRecords();
+
+        assertThat(records)
+            .extracting(ArchitecturalRecord::id)
+            .contains("LEARNED-active")
+            .doesNotContain("LEARNED-proposed", "LEARNED-rejected", "LEARNED-conflicting", "LEARNED-missing-status");
     }
 }

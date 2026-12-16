@@ -75,7 +75,7 @@ public class AdrDiscoveryService {
     }
 
     public List<ArchitecturalRecord> discoverRecords(Path root) {
-        if (Objects.isNull(root) || !Files.exists(root, LinkOption.NOFOLLOW_LINKS)) {
+        if (!Files.exists(root, LinkOption.NOFOLLOW_LINKS)) {
             return Collections.emptyList();
         }
 
@@ -95,7 +95,16 @@ public class AdrDiscoveryService {
 
         return markdownFiles.stream()
             .map(adrParser::parseRecord)
+            .filter(AdrDiscoveryService::isApprovedForRetrieval)
             .toList();
+    }
+
+    private static boolean isApprovedForRetrieval(ArchitecturalRecord adr) {
+        String relative = adr.path().relativize().toString().replace('\\', '/');
+        if (relative.startsWith(".agents/rules/learned/") || relative.contains("/.agents/rules/learned/")) {
+            return "ACTIVE".equalsIgnoreCase(adr.status());
+        }
+        return true;
     }
 
     public List<TextSegment> parseAdrDocument(Path filePath, String rawContent) {
@@ -119,6 +128,7 @@ public class AdrDiscoveryService {
         }
         RepoPath repoConfig = RepoPath.of(configFile, root);
         DevAgentConfig config = configLoader.load(repoConfig.toPath());
+        DevAgentConfigLoader.validateWorkspaceLearningPolicy(config.learning());
         return config.knowledge().rulesPaths().orElse(Collections.emptyList());
     }
 }

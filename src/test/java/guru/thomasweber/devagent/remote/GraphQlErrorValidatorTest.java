@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.remote;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,16 +14,16 @@ class GraphQlErrorValidatorTest {
     @Test
     @DisplayName("Given GraphQL response payloads - when validating errors - then passes clean payloads and redacts error tokens")
     void givenGraphQlResponses_whenValidated_thenHandlesCleanAndErrorPayloads() {
-        ObjectMapper mapper = new ObjectMapper();
+        ObjectMapper mapper = JacksonTestFixture.objectMapper();
         ObjectNode okNode = mapper.createObjectNode();
         okNode.putObject("data");
 
-        GraphQlErrorValidator.validateNoGraphQlErrors(okNode, "ok", new SecretRedactionFilter());
-        GraphQlErrorValidator.validateNoGraphQlErrors(null, "null", null);
+        SecretRedactionFilter secretFilter = new SecretRedactionFilter();
+        GraphQlErrorValidator.validateNoGraphQlErrors(okNode, "ok", secretFilter);
 
         ObjectNode errNode = mapper.createObjectNode();
         errNode.putArray("errors").addObject().put("message", "token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234");
-        assertThatThrownBy(() -> GraphQlErrorValidator.validateNoGraphQlErrors(errNode, "query", null))
+        assertThatThrownBy(() -> GraphQlErrorValidator.validateNoGraphQlErrors(errNode, "query", secretFilter))
             .isInstanceOf(RemoteException.class)
             .hasMessageNotContaining("ghp_1234567890");
     }

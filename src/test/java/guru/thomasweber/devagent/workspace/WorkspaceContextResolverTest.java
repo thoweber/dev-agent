@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.workspace;
 
 import guru.thomasweber.devagent.spi.build.BackendBuildSystem;
 import guru.thomasweber.devagent.spi.build.MavenBuildSystem;
+import guru.thomasweber.devagent.spi.framework.BackendFrameworkConvention;
 import jakarta.enterprise.inject.Instance;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -167,7 +168,7 @@ class WorkspaceContextResolverTest {
         assertThat(WorkspaceContextResolver.resolveEffectiveRoot(".", parentDir.toString()))
             .isEqualTo(parentDir.toAbsolutePath().normalize());
 
-        assertThat(WorkspaceContextResolver.resolveEffectiveRoot(null, parentDir.toString()))
+        assertThat(WorkspaceContextResolver.resolveEffectiveRoot("", parentDir.toString()))
             .isEqualTo(parentDir.toAbsolutePath().normalize());
 
         assertThat(WorkspaceContextResolver.resolveEffectiveRoot(".", "."))
@@ -176,13 +177,13 @@ class WorkspaceContextResolverTest {
         assertThat(WorkspaceContextResolver.resolveEffectiveRoot("   ", "   "))
             .isEqualTo(Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize());
 
-        assertThat(WorkspaceContextResolver.resolveEffectiveRoot(null, null))
+        assertThat(WorkspaceContextResolver.resolveEffectiveRoot("", ""))
             .isEqualTo(Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize());
 
         assertThat(WorkspaceContextResolver.resolveEffectiveRoot("   ", parentDir.toString()))
             .isEqualTo(parentDir.toAbsolutePath().normalize());
 
-        assertThat(WorkspaceContextResolver.resolveEffectiveRoot(".", null))
+        assertThat(WorkspaceContextResolver.resolveEffectiveRoot(".", ""))
             .isEqualTo(Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize());
     }
 
@@ -216,18 +217,15 @@ class WorkspaceContextResolverTest {
     }
 
     @Test
-    @DisplayName("Given null, unresolvable instance, or null project root - when resolveBackendBuildSystem called - then returns empty")
+    @DisplayName("Given unresolvable instance - when resolveBackendBuildSystem called - then returns empty")
     @SuppressWarnings("unchecked")
     void testResolveBackendBuildSystemUnresolvable() {
-        WorkspaceContextResolver resolverNull = new WorkspaceContextResolver(tempDir, null);
-        assertThat(resolverNull.resolveBackendBuildSystem()).isEmpty();
-
         Instance<BackendBuildSystem> unsatisfied = mock(Instance.class);
         when(unsatisfied.isUnsatisfied()).thenReturn(true);
 
         WorkspaceContextResolver resolverUnsatisfied = new WorkspaceContextResolver(tempDir, unsatisfied);
         assertThat(resolverUnsatisfied.resolveBackendBuildSystem()).isEmpty();
-        assertThat(resolverUnsatisfied.resolveBackendBuildSystem(null)).isEmpty();
+        assertThat(resolverUnsatisfied.resolveBackendBuildSystem(tempDir)).isEmpty();
     }
 
     @Test
@@ -299,5 +297,27 @@ class WorkspaceContextResolverTest {
             assertThat(resolver.getJailValidator().getActiveWorkingRoot()).isEqualTo(worktreeDir);
             return null;
         });
+    }
+
+    @Test
+    @DisplayName("Given registered BackendFrameworkConvention instances - when resolveBackendFrameworkConvention called - then picks highest priority")
+    @SuppressWarnings("unchecked")
+    void testResolveBackendFrameworkConvention() {
+        Instance<BackendFrameworkConvention> conventions = mock(Instance.class);
+        BackendFrameworkConvention low = mock(BackendFrameworkConvention.class);
+        BackendFrameworkConvention high = mock(BackendFrameworkConvention.class);
+        when(low.isApplicable(tempDir)).thenReturn(true);
+        when(low.priority()).thenReturn(50);
+        when(high.isApplicable(tempDir)).thenReturn(true);
+        when(high.priority()).thenReturn(100);
+        when(conventions.isUnsatisfied()).thenReturn(false);
+        when(conventions.stream()).thenAnswer(_ -> Stream.of(low, high));
+
+        Instance<BackendBuildSystem> emptyBuilds = mock(Instance.class);
+        when(emptyBuilds.isUnsatisfied()).thenReturn(true);
+        WorkspaceContextResolver resolver = new WorkspaceContextResolver(tempDir, emptyBuilds, conventions);
+        assertThat(resolver.resolveBackendFrameworkConvention(tempDir)).contains(high);
+        assertThat(resolver.resolveBackendFrameworkConvention()).contains(high);
+        assertThat(new WorkspaceContextResolver(emptyBuilds, conventions).hasRegisteredBackendFrameworkConventions()).isTrue();
     }
 }

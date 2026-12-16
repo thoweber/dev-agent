@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.cognitive;
 
 import dev.langchain4j.data.segment.TextSegment;
 import guru.thomasweber.devagent.model.ArchitecturalRecord;
+import guru.thomasweber.devagent.workspace.MarkdownParserService;
 import guru.thomasweber.devagent.workspace.RepoPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -179,8 +180,8 @@ class AdrParserTest {
     @Test
     @DisplayName("Given null filePath or null content - when parseSegments - then handles gracefully")
     void givenNullFilePathOrContent_whenParseSegments_thenHandlesGracefully() {
-        List<TextSegment> segments1 = parser.parseSegments(null, null);
-        List<TextSegment> segments2 = parser.parseSegments(null, "## Heading\n\nContent");
+        List<TextSegment> segments1 = parser.parseSegments("");
+        List<TextSegment> segments2 = parser.parseSegments("## Heading\n\nContent");
 
         assertThat(segments1).isEmpty();
         assertThat(segments2).hasSize(1);

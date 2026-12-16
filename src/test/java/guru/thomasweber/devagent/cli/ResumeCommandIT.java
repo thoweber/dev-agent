@@ -13,7 +13,9 @@ import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.testutil.TaskRunMother;
 import guru.thomasweber.devagent.testutil.WorktreeTestFixture;
 import guru.thomasweber.devagent.workspace.CrashRecoveryDetector;
+import guru.thomasweber.devagent.workspace.DetachedWorkerLauncher;
 import guru.thomasweber.devagent.workspace.ProjectIdResolver;
+import guru.thomasweber.devagent.workspace.StateSocketService;
 import guru.thomasweber.devagent.workspace.WorkspaceContextResolver;
 import picocli.CommandLine;
 
@@ -42,6 +44,23 @@ class ResumeCommandIT {
     @Inject
     WorkspaceContextResolver workspaceResolver;
 
+    @Inject
+    DetachedWorkerLauncher workerLauncher;
+
+    @Inject
+    StateSocketService socketService;
+
+    private ResumeCommand newResumeCommand() {
+        return new ResumeCommand(
+            crashDetector,
+            projectResolver,
+            persistenceService,
+            workspaceResolver,
+            workerLauncher,
+            socketService
+        );
+    }
+
     private Path repoRoot() {
         return workspaceResolver.resolveRepoRoot();
     }
@@ -64,7 +83,7 @@ class ResumeCommandIT {
     @Test
     @DisplayName("Given no interrupted tasks - when resume executed without arguments - reports no tasks found")
     void testResumeNoTasksFound() {
-        ResumeCommand cmd = new ResumeCommand(crashDetector, projectResolver, persistenceService, workspaceResolver);
+        ResumeCommand cmd = newResumeCommand();
         CommandLine cli = new CommandLine(cmd);
         StringWriter sw = new StringWriter();
         cli.setOut(new PrintWriter(sw));
@@ -86,7 +105,7 @@ class ResumeCommandIT {
         TaskRun task = TaskRunMother.crashed(projectId.idString(), taskId, TaskStatus.GREEN_PATCH);
         persistenceService.saveTask(task);
 
-        ResumeCommand cmd = new ResumeCommand(crashDetector, projectResolver, persistenceService, workspaceResolver);
+        ResumeCommand cmd = newResumeCommand();
         CommandLine cli = new CommandLine(cmd);
         StringWriter sw = new StringWriter();
         cli.setOut(new PrintWriter(sw));
@@ -111,7 +130,7 @@ class ResumeCommandIT {
         TaskRun task = TaskRunMother.crashed(projectId.idString(), taskId, TaskStatus.GREEN_PATCH);
         persistenceService.saveTask(task);
 
-        ResumeCommand cmd = new ResumeCommand(crashDetector, projectResolver, persistenceService, workspaceResolver);
+        ResumeCommand cmd = newResumeCommand();
         cmd.setIn(new BufferedReader(new StringReader("y\n")));
 
         CommandLine cli = new CommandLine(cmd);
@@ -138,7 +157,7 @@ class ResumeCommandIT {
         TaskRun task = TaskRunMother.crashed(projectId.idString(), taskId, TaskStatus.RED_TEST);
         persistenceService.saveTask(task);
 
-        ResumeCommand cmd = new ResumeCommand(crashDetector, projectResolver, persistenceService, workspaceResolver);
+        ResumeCommand cmd = newResumeCommand();
         cmd.setIn(new BufferedReader(new StringReader("n\n")));
 
         CommandLine cli = new CommandLine(cmd);
@@ -168,7 +187,7 @@ class ResumeCommandIT {
             .build();
         persistenceService.saveTask(task);
 
-        ResumeCommand cmd = new ResumeCommand(crashDetector, projectResolver, persistenceService, workspaceResolver);
+        ResumeCommand cmd = newResumeCommand();
         CommandLine cli = new CommandLine(cmd);
         StringWriter err = new StringWriter();
         cli.setErr(new PrintWriter(err));
@@ -190,7 +209,7 @@ class ResumeCommandIT {
         TaskRun task = TaskRunMother.crashed(projectId.idString(), taskId, TaskStatus.GREEN_PATCH);
         persistenceService.saveTask(task);
 
-        ResumeCommand cmd = new ResumeCommand(crashDetector, projectResolver, persistenceService, workspaceResolver);
+        ResumeCommand cmd = newResumeCommand();
         CommandLine cli = new CommandLine(cmd);
         StringWriter err = new StringWriter();
         cli.setErr(new PrintWriter(err));
@@ -213,7 +232,7 @@ class ResumeCommandIT {
         TaskRun task = TaskRunMother.crashed(projectId.idString(), taskId, TaskStatus.VERIFYING);
         persistenceService.saveTask(task);
 
-        ResumeCommand cmd = new ResumeCommand(crashDetector, projectResolver, persistenceService, workspaceResolver);
+        ResumeCommand cmd = newResumeCommand();
         CommandLine cli = new CommandLine(cmd);
         StringWriter sw = new StringWriter();
         cli.setOut(new PrintWriter(sw));
@@ -250,7 +269,7 @@ class ResumeCommandIT {
             .updatedAt(Instant.now().minusSeconds(10))
             .build());
 
-        ResumeCommand cmd = new ResumeCommand(crashDetector, projectResolver, persistenceService, workspaceResolver);
+        ResumeCommand cmd = newResumeCommand();
         cmd.setIn(new BufferedReader(new StringReader("1\n")));
         CommandLine cli = new CommandLine(cmd);
         StringWriter sw = new StringWriter();
@@ -288,7 +307,7 @@ class ResumeCommandIT {
             .updatedAt(Instant.now().minusSeconds(10))
             .build());
 
-        ResumeCommand cmd = new ResumeCommand(crashDetector, projectResolver, persistenceService, workspaceResolver);
+        ResumeCommand cmd = newResumeCommand();
         cmd.setIn(new BufferedReader(new StringReader("99\n")));
         CommandLine cli = new CommandLine(cmd);
         StringWriter sw = new StringWriter();

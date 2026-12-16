@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-import static java.util.Objects.isNull;
 
 /**
  * Boundary gateway mapping GitHub Actions REST check-run DTOs and job logs into
@@ -34,12 +33,9 @@ public class GitHubCiGateway {
         GitHubJobLogDownloader logDownloader,
         RemoteLogSanitizer logSanitizer
     ) {
-        this.clientFactory = Objects.requireNonNullElseGet(clientFactory, RemoteClientFactory::new);
-        this.logDownloader = Objects.requireNonNullElseGet(
-            logDownloader,
-            () -> new GitHubJobLogDownloader(this.clientFactory, new RemoteEndpointValidator(), null)
-        );
-        this.logSanitizer = Objects.requireNonNullElseGet(logSanitizer, RemoteLogSanitizer::new);
+        this.clientFactory = clientFactory;
+        this.logDownloader = logDownloader;
+        this.logSanitizer = logSanitizer;
     }
 
     public GitHubCiGateway() {
@@ -48,19 +44,20 @@ public class GitHubCiGateway {
 
     public List<CiCheckRun> fetchCheckRuns(GitHubCoordinate coord, String token, String headSha) {
         GitHubRestClient restClient = clientFactory.createGitHubRestClient(coord.apiBaseUrl());
-        String authHeader = RemoteAuthHeaders.formatBearerAuth(token);
+        String authHeader = RemoteAuthHeaders.formatBearerAuth(token).orElse("");
         List<CiCheckRun> runs = new ArrayList<>();
         int page = 1;
         boolean hasMorePages = true;
         while (page <= MAX_PAGES && hasMorePages) {
-            GitHubDtos.CheckRunsResponse response = restClient.listCheckRuns(
-                authHeader, coord.owner(), coord.repo(), headSha, PAGE_SIZE, page
+            GitHubDtos.CheckRunsResponse response = Objects.requireNonNullElseGet(
+                restClient.listCheckRuns(authHeader, coord.owner(), coord.repo(), headSha, PAGE_SIZE, page),
+                () -> new GitHubDtos.CheckRunsResponse(0, List.of())
             );
-            if (isNull(response) || response.checkRuns().isEmpty()) {
+            if (response.checkRuns().isEmpty()) {
                 hasMorePages = false;
             } else {
                 for (GitHubDtos.CheckRunItem item : response.checkRuns()) {
-                    runs.add(toDomain(item, null));
+                    runs.add(toDomain(item, ""));
                 }
                 hasMorePages = runs.size() < response.totalCount() && response.checkRuns().size() >= PAGE_SIZE;
                 page++;
@@ -75,24 +72,22 @@ public class GitHubCiGateway {
         CiCheckRun run,
         Path projectRoot
     ) {
-        if (isNull(run)) {
-            return null;
-        }
+        Objects.requireNonNull(run, "run must not be null");
         String excerpt;
         try {
-            String raw = logDownloader.downloadJobLog(coord, run.id(), token);
+            String raw = Objects.requireNonNullElse(logDownloader.downloadJobLog(coord, run.id(), token), "");
             excerpt = logSanitizer.formatForPrompt(projectRoot, raw);
         } catch (RemoteException e) {
-            excerpt = "Job log unavailable: " + redactMessage(e.getMessage());
+            excerpt = "Job log unavailable: " + redactMessage(Objects.requireNonNullElse(e.getMessage(), ""));
         }
         return run.toBuilder().logExcerpt(excerpt).build();
     }
 
     private String redactMessage(String message) {
-        if (isNull(message) || message.isBlank()) {
+        if (message.isBlank()) {
             return "";
         }
-        return logSanitizer.formatForPrompt(null, message);
+        return logSanitizer.formatForPrompt(message);
     }
 
     private static CiCheckRun toDomain(GitHubDtos.CheckRunItem item, String excerpt) {

@@ -12,8 +12,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class SonarQualityGateResultTest {
 
     @Test
-    @DisplayName("Given mutable or null issue list - when constructed - then defensively copies issues")
-    void givenMutableOrNullIssues_whenConstructed_thenDefensivelyCopies() {
+    @DisplayName("Given mutable or empty issue list - when constructed - then defensively copies issues")
+    void givenMutableIssues_whenConstructed_thenDefensivelyCopies() {
         SonarIssue issue = SonarIssueMother.unusedPrivateMethod("AY-2");
         List<SonarIssue> mutable = new ArrayList<>(List.of(issue));
 
@@ -22,6 +22,6 @@ class SonarQualityGateResultTest {
 
         assertThat(result.status()).isEqualTo("ERROR");
         assertThat(result.issues()).containsExactly(issue);
-        assertThat(new SonarQualityGateResult("OK", null).issues()).isEmpty();
+        assertThat(new SonarQualityGateResult("OK", List.of()).issues()).isEmpty();
     }
 }

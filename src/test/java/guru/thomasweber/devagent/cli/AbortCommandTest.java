@@ -4,10 +4,13 @@ import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeState;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.TaskRunMother;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
+import guru.thomasweber.devagent.workspace.MarkdownParserService;
 import guru.thomasweber.devagent.workspace.ProjectIdResolver;
+import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import guru.thomasweber.devagent.workspace.StateSocketService;
 import guru.thomasweber.devagent.workspace.StateSyncService;
 import guru.thomasweber.devagent.workspace.WorkspaceContextResolver;
@@ -36,10 +39,20 @@ class AbortCommandTest {
     @TempDir
     Path tempDir;
 
+    private static AbortCommand newAbortCommand() {
+        return new AbortCommand(
+            JacksonTestFixture.stateSocketService(),
+            new GitWorktreeService(),
+            new TaskPersistenceService(),
+            new ProjectIdResolver(),
+            JacksonTestFixture.stateSyncService()
+        );
+    }
+
     @Test
     @DisplayName("Given abort command - when executed with valid taskId - then outputs aborting message and exit code 0")
     void testAbortWithTaskId() {
-        AbortCommand command = new AbortCommand();
+        AbortCommand command = newAbortCommand();
         CommandLine cmd = new CommandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
@@ -54,7 +67,7 @@ class AbortCommandTest {
     @Test
     @DisplayName("Given abort command - when executed without taskId - then outputs warning to specify taskId")
     void testAbortWithoutTaskId() {
-        AbortCommand command = new AbortCommand();
+        AbortCommand command = newAbortCommand();
         CommandLine cmd = new CommandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
@@ -68,7 +81,7 @@ class AbortCommandTest {
     @Test
     @DisplayName("Given abort command - when executed with blank taskId - then outputs warning to specify taskId")
     void testAbortWithBlankTaskId() {
-        AbortCommand command = new AbortCommand();
+        AbortCommand command = newAbortCommand();
         CommandLine cmd = new CommandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
@@ -82,7 +95,7 @@ class AbortCommandTest {
     @Test
     @DisplayName("Given abort command - when executed with --help - then outputs abort subcommand usage and exit code 0")
     void testHelpOption() {
-        AbortCommand command = new AbortCommand();
+        AbortCommand command = newAbortCommand();
         CommandLine cmd = new CommandLine(command);
         StringWriter sw = new StringWriter();
         cmd.setOut(new PrintWriter(sw));
@@ -100,7 +113,7 @@ class AbortCommandTest {
     @Test
     @DisplayName("Given abort command - when executed with --dir - then resolves workspace directory")
     void testDirectoryOption() {
-        AbortCommand command = new AbortCommand();
+        AbortCommand command = newAbortCommand();
         CommandLine cmd = new CommandLine(command);
 
         int exitCode = cmd.execute("--dir=" + tempDir.toString(), "TASK-202");
@@ -113,7 +126,7 @@ class AbortCommandTest {
     @Test
     @DisplayName("Given active background process and state socket - when abort executed - then terminates process, removes worktree, and preserves branch by default")
     void testAbortTerminatesLiveProcessAndPreservesBranchByDefault() throws IOException {
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         Process sleeper = new ProcessBuilder("sleep", "30").start();
         StringWriter out = new StringWriter();
         AutoCloseable destroySleeper = sleeper::destroyForcibly;
@@ -134,7 +147,7 @@ class AbortCommandTest {
                 worktreeService,
                 persistenceService,
                 new ProjectIdResolver(new WorkspaceContextResolver(tempDir)),
-                new StateSyncService()
+                JacksonTestFixture.stateSyncService()
             );
             CommandLine cmd = new CommandLine(command);
             cmd.setOut(outWriter);
@@ -160,7 +173,7 @@ class AbortCommandTest {
     @Test
     @DisplayName("Given --delete-branch flag - when abort executed - then requests branch deletion from GitWorktreeService")
     void testAbortWithDeleteBranchFlag() throws IOException {
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         socketService.writeHeartbeat(tempDir, WorktreeStateMother.crashed("TASK-DEL-1").toBuilder()
             .branch("feature/TASK-DEL-1-old")
             .build());
@@ -173,7 +186,7 @@ class AbortCommandTest {
             worktreeService,
             persistenceService,
             new ProjectIdResolver(new WorkspaceContextResolver(tempDir)),
-            new StateSyncService()
+            JacksonTestFixture.stateSyncService()
         );
         CommandLine cmd = new CommandLine(command);
         int exitCode = cmd.execute("--dir=" + tempDir, "--delete-branch", "TASK-DEL-1");
@@ -186,7 +199,7 @@ class AbortCommandTest {
     @Test
     @DisplayName("Given recycled PID whose start instant disagrees with pidStartedAt - when abort executed - then does not kill unrelated process")
     void testAbortSkipsRecycledPidMismatch() throws IOException {
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         Process sleeper = new ProcessBuilder("sleep", "30").start();
         try {
             WorktreeState recycled = WorktreeStateMother.active("TASK-RECYCLED", sleeper.pid())
@@ -205,7 +218,7 @@ class AbortCommandTest {
                 worktreeService,
                 persistenceService,
                 new ProjectIdResolver(new WorkspaceContextResolver(tempDir)),
-                new StateSyncService()
+                JacksonTestFixture.stateSyncService()
             );
             CommandLine cmd = new CommandLine(command);
             int exitCode = cmd.execute("--dir=" + tempDir, "TASK-RECYCLED");
@@ -223,7 +236,7 @@ class AbortCommandTest {
         TaskRun persisted = TaskRunMother.builder("TASK-PERSIST-ONLY")
             .status(TaskStatus.GREEN_PATCH)
             .branch("feature/TASK-PERSIST-ONLY-demo")
-            .pid(null)
+            .pid(0L)
             .build();
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         TaskPersistenceService persistenceService = mock(TaskPersistenceService.class);
@@ -232,11 +245,11 @@ class AbortCommandTest {
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
 
         AbortCommand command = new AbortCommand(
-            new StateSocketService(),
+            JacksonTestFixture.stateSocketService(),
             worktreeService,
             persistenceService,
             new ProjectIdResolver(new WorkspaceContextResolver(tempDir)),
-            new StateSyncService()
+            JacksonTestFixture.stateSyncService()
         );
         int exitCode = new CommandLine(command).execute("--dir=" + tempDir, "TASK-PERSIST-ONLY");
 
@@ -248,11 +261,18 @@ class AbortCommandTest {
         when(persistenceService.findByProjectAndTask(any(String.class), eq("TASK-ERR-FALLBACK")))
             .thenThrow(new IllegalStateException("db down"));
         AbortCommand throwingSyncAbort = new AbortCommand(
-            new StateSocketService(),
+            JacksonTestFixture.stateSocketService(),
             worktreeService,
             persistenceService,
             new ProjectIdResolver(new WorkspaceContextResolver(tempDir)),
-            new StateSyncService() {
+            new StateSyncService(
+                new WorkspaceContextResolver(),
+                new SecretRedactionFilter(),
+                new TaskPersistenceService(),
+                new MarkdownParserService(),
+                null,
+                JacksonTestFixture.stateSocketService()
+            ) {
                 @Override
                 public void projectToMarkdown(Path repoRoot, TaskRun taskRun) {
                     throw new IllegalStateException("sync down");
@@ -267,11 +287,11 @@ class AbortCommandTest {
         when(throwingSavePersistence.saveTask(any(TaskRun.class)))
             .thenThrow(new IllegalStateException("save failed"));
         AbortCommand saveFailAbort = new AbortCommand(
-            new StateSocketService(),
+            JacksonTestFixture.stateSocketService(),
             worktreeService,
             throwingSavePersistence,
             new ProjectIdResolver(new WorkspaceContextResolver(tempDir)),
-            new StateSyncService()
+            JacksonTestFixture.stateSyncService()
         );
         assertThat(new CommandLine(saveFailAbort).execute("--dir=" + tempDir, "TASK-SAVE-ERR")).isZero();
     }

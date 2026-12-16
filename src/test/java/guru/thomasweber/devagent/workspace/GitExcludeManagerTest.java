@@ -61,7 +61,8 @@ class GitExcludeManagerTest {
     @DisplayName("Given null repoRoot or blank targetDir - when ensureExcluded called - then handles gracefully")
     void givenNullRepoRootOrBlankTargetDir_whenEnsureExcluded_thenHandlesGracefully() throws IOException {
         GitExcludeManager manager = new GitExcludeManager();
-        manager.ensureExcluded(null, "target-agent");
+        assertThatThrownBy(() -> manager.ensureExcluded(null, "target-agent"))
+            .isInstanceOf(NullPointerException.class);
 
         Files.createDirectories(tempDir.resolve(".git"));
         manager.ensureExcluded(tempDir, "   ");

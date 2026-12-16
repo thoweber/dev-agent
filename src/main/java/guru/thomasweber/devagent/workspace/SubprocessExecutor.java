@@ -11,9 +11,9 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
-import static java.util.Objects.nonNull;
 
 /**
  * Robust subprocess execution engine enforcing mandatory timeouts, forced process cleanup,
@@ -62,7 +62,7 @@ public class SubprocessExecutor {
             closeProcessStdin(process);
         } catch (IOException e) {
             LOG.warnf(e, "Subprocess execution failed: %s", e.getMessage());
-            return failureResult(e.getMessage());
+            return failureResult(Objects.requireNonNullElse(e.getMessage(), "Subprocess execution failed"));
         }
 
         try (
@@ -98,10 +98,8 @@ public class SubprocessExecutor {
 
     private ProcessBuilder createProcessBuilder(List<String> command, Path workingDir, Map<String, String> extraEnv) {
         ProcessBuilder pb = new ProcessBuilder(command);
-        if (nonNull(workingDir)) {
-            pb.directory(workingDir.toFile());
-        }
-        if (nonNull(extraEnv) && !extraEnv.isEmpty()) {
+        pb.directory(workingDir.toFile());
+        if (!extraEnv.isEmpty()) {
             pb.environment().putAll(extraEnv);
         }
         return pb;

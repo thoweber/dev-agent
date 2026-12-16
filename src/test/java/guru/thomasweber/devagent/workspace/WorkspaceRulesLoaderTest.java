@@ -1,5 +1,6 @@
 package guru.thomasweber.devagent.workspace;
 
+import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -28,7 +29,6 @@ class WorkspaceRulesLoaderTest {
         WorkspaceRulesLoader loader = new WorkspaceRulesLoader();
 
         assertThat(loader.loadRulesContext(tempDir)).contains("Always use AssertJ.");
-        assertThat(loader.loadRulesContext(null)).isEmpty();
         assertThat(loader.loadRulesContext(tempDir.resolve("missing"))).isEmpty();
         assertThat(loader.loadRulesContext(rulesDir.resolve("01-rules.md"))).isEmpty();
     }
@@ -109,8 +109,46 @@ class WorkspaceRulesLoaderTest {
         when(scanner.findFiles(any(), any(), any(), any()))
             .thenReturn(List.of(RepoPath.of(missingRule, edgeDir)));
         WorkspaceRulesLoader mockScannerLoader = new WorkspaceRulesLoader(
-            null, scanner, new SecretRedactionFilter()
+            new DevAgentConfigLoader(), scanner, new SecretRedactionFilter()
         );
         assertThat(mockScannerLoader.loadRulesContext(edgeDir)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Given .agents/rules/learned files with proposed, rejected, and ACTIVE status - when loadRulesContext called - then excludes unapproved learned rules")
+    void givenLearnedRules_whenLoadRulesContext_thenExcludesProposedAndRejected(@TempDir Path learnedRoot) throws IOException {
+        Path learnedDir = Files.createDirectories(learnedRoot.resolve(".agents/rules/learned"));
+        Files.writeString(learnedDir.resolve("proposed.md"), """
+            ---
+            status: proposed
+            ---
+            # Unapproved Proposed Rule
+            """);
+        Files.writeString(learnedDir.resolve("rejected.md"), """
+            ---
+            status: REJECTED
+            ---
+            # Rejected Rule
+            """);
+        Files.writeString(learnedDir.resolve("conflicting.md"), """
+            ---
+            status: proposed
+            status: ACTIVE
+            ---
+            # Conflicting Dual Status Rule
+            """);
+        Files.writeString(learnedDir.resolve("active.md"), """
+            ---
+            status: ACTIVE
+            ---
+            # Approved Active Learned Rule
+            """);
+
+        WorkspaceRulesLoader loader = new WorkspaceRulesLoader();
+        String loaded = loader.loadRulesContext(learnedRoot);
+
+        assertThat(loaded)
+            .contains("Approved Active Learned Rule")
+            .doesNotContain("Unapproved Proposed Rule", "Rejected Rule", "Conflicting Dual Status Rule");
     }
 }

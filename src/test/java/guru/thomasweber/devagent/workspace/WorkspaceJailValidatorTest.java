@@ -134,5 +134,22 @@ class WorkspaceJailValidatorTest {
 
         Path resolved = validator.validateAndResolve("file.txt");
         assertThat(resolved).isEqualTo(nonExistentRoot.toAbsolutePath().normalize().resolve("file.txt"));
+        assertThat(validator.resolveNormalizedRoot()).isEqualTo(nonExistentRoot.toAbsolutePath().normalize());
+    }
+
+    @Test
+    @DisplayName("Given null activeWorkingRoot - when constructing WorkspaceJailValidator - then throws NullPointerException")
+    void testNullActiveWorkingRootThrowsNullPointerException() {
+        assertThatThrownBy(() -> new WorkspaceJailValidator(null))
+            .isInstanceOf(NullPointerException.class)
+            .hasMessageContaining("activeWorkingRoot");
+    }
+
+    @Test
+    @DisplayName("Given existing activeWorkingRoot - when resolveNormalizedRoot called - then returns real path")
+    void testResolveNormalizedRootReturnsRealPath() throws IOException {
+        WorkspaceJailValidator validator = new WorkspaceJailValidator(tempDir);
+
+        assertThat(validator.resolveNormalizedRoot()).isEqualTo(tempDir.toRealPath());
     }
 }

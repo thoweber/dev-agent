@@ -59,9 +59,11 @@ void testMethodName() { ... }
 * **Encapsulation Preservation:** Never downgrade access modifiers from `private` to package-private purely so a test class can invoke private helper methods directly. Tests must verify the component's observable output and side effects through public entry points.
 * **Dead / Defensive Branch Elimination:** If internal defensive code (e.g. null-checks on exceptions that never have null messages, or catch blocks for checked exceptions never thrown) cannot be driven through public methods, eliminate or simplify the dead defensive code in production rather than compromising production architecture with artificial test hooks.
 
-### 4. Canonical Test Data Builders & Object Mother Pattern
+### 4. Canonical Test Data Builders, Object Mothers & `JacksonTestFixture`
 * Domain records with 4 or more fields (such as [`TaskRun`](../../src/main/java/guru/thomasweber/devagent/model/TaskRun.java) or [`StepAudit`](../../src/main/java/guru/thomasweber/devagent/model/StepAudit.java)) must not be constructed repeatedly with ad-hoc builders inside test methods.
 * Shared test factories (e.g., `TaskRunMother`, `StepAuditMother`, `WorktreeStateMother`, `WorktreeTestFixture`, `PullRequestRefMother`, `ReviewThreadMother`, `SonarIssueMother`) in `src/test/java/guru/thomasweber/devagent/testutil/` must be used to supply valid fixtures with sensible defaults:
+* **`@NullMarked` Fixture & Mock Hygiene:** Tests and `*Mother` factories targeting `@NullMarked` production APIs MUST pass valid empty/default values (`""`, `List.of()`, `Instant.EPOCH`) rather than `null`, and MUST NOT stub internal `@NullMarked` collaborators with `.thenReturn(null)`. Reserve `null` inputs/returns strictly for explicit external-boundary contracts (AI service proxies, JPA `@Entity` columns/finders, wire DTOs, JDK `@Nullable` APIs, `@Tool` inputs, and security fail-fast boundaries).
+* **Jackson & Service Wiring Fixtures:** Level 1 unit tests MUST reuse [`JacksonTestFixture`](../../src/test/java/guru/thomasweber/devagent/testutil/JacksonTestFixture.java) (`objectMapper()`, `stateSocketService()`, `stateSyncService()`) rather than calling `new ObjectMapper()` or `JsonMapper.builder()` inline; `@QuarkusTest` integration tests (`*IT`) MUST use `@Inject ObjectMapper` (enforced via `productionAndIntegrationClassesMustInjectObjectMapper` and `unitTestsMustReuseJacksonTestFixture` in `AgentArchitectureTest`).
 ```java
 // Preferred: Clean, descriptive, self-documenting
 TaskRun crashed = TaskRunMother.crashed("TASK-001", TaskStatus.RED_TEST);

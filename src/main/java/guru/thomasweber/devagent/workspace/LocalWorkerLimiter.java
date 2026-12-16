@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -18,8 +19,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Stateless factory creating per-CLI-invocation concurrency gates ({@link PermitGate})
@@ -37,10 +36,6 @@ public class LocalWorkerLimiter {
     public LocalWorkerLimiter(StateSocketService socketService, DevAgentConfigLoader configLoader) {
         this.socketService = socketService;
         this.configLoader = configLoader;
-    }
-
-    public LocalWorkerLimiter() {
-        this(new StateSocketService(), new DevAgentConfigLoader());
     }
 
     public PermitGate openGate(int maxConcurrentWorkers) {
@@ -79,11 +74,23 @@ public class LocalWorkerLimiter {
             this.socketService = socketService;
         }
 
+        public <T> T executeWithPermit(Callable<T> work) {
+            boolean acquired = semaphore.tryAcquire();
+            if (!acquired) {
+                awaitQueuedPermit();
+            }
+            return runUnderPermit(work);
+        }
+
         public <T> T executeWithPermit(Path repoRoot, WorktreeState candidateState, Callable<T> work) {
             boolean acquired = semaphore.tryAcquire();
             if (!acquired) {
                 awaitQueuedPermit(repoRoot, candidateState);
             }
+            return runUnderPermit(work);
+        }
+
+        private <T> T runUnderPermit(Callable<T> work) {
             try {
                 return work.call();
             } catch (WorkspaceException e) {
@@ -96,7 +103,7 @@ public class LocalWorkerLimiter {
         }
 
         public <T> List<T> executeBatch(Path repoRoot, List<QueuedTask<T>> tasks) {
-            if (isNull(tasks) || tasks.isEmpty()) {
+            if (tasks.isEmpty()) {
                 return List.of();
             }
             List<Future<T>> futures = new ArrayList<>(tasks.size());
@@ -117,7 +124,7 @@ public class LocalWorkerLimiter {
                 if (cause instanceof WorkspaceException we) {
                     throw we;
                 }
-                throw new WorkspaceException("Worker batch execution failed", cause);
+                throw new WorkspaceException("Worker batch execution failed", Objects.requireNonNullElse(cause, e));
             }
         }
 
@@ -133,16 +140,7 @@ public class LocalWorkerLimiter {
             return queuedCount.get();
         }
 
-        private void awaitQueuedPermit(Path repoRoot, WorktreeState candidateState) {
-            if (nonNull(repoRoot) && nonNull(candidateState)) {
-                WorktreeState queuedState = candidateState.toBuilder()
-                    .status(TaskStatus.QUEUED)
-                    .phase(TaskStatus.QUEUED.name())
-                    .updatedAt(Instant.now())
-                    .lastMessage("Waiting for available worker permit in current invocation")
-                    .build();
-                socketService.writeHeartbeat(repoRoot, queuedState);
-            }
+        private void awaitQueuedPermit() {
             queuedCount.incrementAndGet();
             try {
                 semaphore.acquire();
@@ -152,6 +150,17 @@ public class LocalWorkerLimiter {
             } finally {
                 queuedCount.decrementAndGet();
             }
+        }
+
+        private void awaitQueuedPermit(Path repoRoot, WorktreeState candidateState) {
+            WorktreeState queuedState = candidateState.toBuilder()
+                .status(TaskStatus.QUEUED)
+                .phase(TaskStatus.QUEUED.name())
+                .updatedAt(Instant.now())
+                .lastMessage("Waiting for available worker permit in current invocation")
+                .build();
+            socketService.writeHeartbeat(repoRoot, queuedState);
+            awaitQueuedPermit();
         }
     }
 }

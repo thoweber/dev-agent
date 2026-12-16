@@ -6,6 +6,7 @@ import picocli.CommandLine.ParentCommand;
 import picocli.CommandLine.Spec;
 import guru.thomasweber.devagent.DevAgentCommand;
 import guru.thomasweber.devagent.workspace.WorkspaceContextResolver;
+import org.jspecify.annotations.Nullable;
 
 import java.io.BufferedReader;
 import java.io.Console;
@@ -21,15 +22,15 @@ import static java.util.Objects.nonNull;
 public abstract class BaseAgentCommand implements Runnable {
 
     @Spec
-    protected CommandSpec spec;
+    protected @Nullable CommandSpec spec;
 
     @ParentCommand
-    protected DevAgentCommand parentCommand;
+    protected @Nullable DevAgentCommand parentCommand;
 
     @Option(names = {"-d", "--dir", "--workspace"}, description = "Target workspace root directory", defaultValue = ".")
     protected String dir = ".";
 
-    private BufferedReader in;
+    private @Nullable BufferedReader in;
 
     public void setIn(BufferedReader in) {
         this.in = in;
@@ -65,7 +66,7 @@ public abstract class BaseAgentCommand implements Runnable {
     }
 
     public Path getWorkspaceRoot() {
-        String parentDir = null;
+        String parentDir = "";
         if (nonNull(parentCommand)) {
             parentDir = parentCommand.getDir();
         }
@@ -81,6 +82,9 @@ public abstract class BaseAgentCommand implements Runnable {
     }
 
     public int getVerbosityCount() {
-        return nonNull(parentCommand) ? parentCommand.getVerbosityCount() : 0;
+        if (nonNull(parentCommand)) {
+            return parentCommand.getVerbosityCount();
+        }
+        return 0;
     }
 }

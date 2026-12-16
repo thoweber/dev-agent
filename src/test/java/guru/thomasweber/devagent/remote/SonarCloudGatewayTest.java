@@ -23,7 +23,7 @@ class SonarCloudGatewayTest {
         RemoteClientFactory factory = mock(RemoteClientFactory.class);
         SonarCloudRestClient sonarClient = mock(SonarCloudRestClient.class);
         when(factory.createSonarCloudRestClient("https://sonarcloud.io")).thenReturn(sonarClient);
-        when(sonarClient.getQualityGateStatus(any(), eq("proj"), eq(7L), eq(null)))
+        when(sonarClient.getPullRequestQualityGateStatus(any(), eq("proj"), eq(7L)))
             .thenReturn(new SonarCloudDtos.SonarQualityGateResponse(new SonarCloudDtos.ProjectStatusDto("OK")))
             .thenReturn(new SonarCloudDtos.SonarQualityGateResponse(new SonarCloudDtos.ProjectStatusDto("NONE")))
             .thenReturn(new SonarCloudDtos.SonarQualityGateResponse(new SonarCloudDtos.ProjectStatusDto("  ")));
@@ -39,7 +39,8 @@ class SonarCloudGatewayTest {
         assertThat(none.status()).isEqualTo("NONE");
         assertThat(none.issues()).isEmpty();
         assertThat(blankStatus).isEqualTo("ERROR");
-        verify(sonarClient, never()).searchIssues(any(), any(), any(Long.class), any(), any(Integer.class), any(Integer.class));
+        verify(sonarClient, never()).searchPullRequestIssues(any(), any(), any(Long.class), any(), any(Integer.class), any(Integer.class));
+        verify(sonarClient, never()).searchPublicPullRequestIssues(any(), any(Long.class), any(), any(Integer.class), any(Integer.class));
     }
 
     @Test
@@ -48,9 +49,9 @@ class SonarCloudGatewayTest {
         RemoteClientFactory factory = mock(RemoteClientFactory.class);
         SonarCloudRestClient sonarClient = mock(SonarCloudRestClient.class);
         when(factory.createSonarCloudRestClient("https://sonarcloud.io")).thenReturn(sonarClient);
-        when(sonarClient.getQualityGateStatus(any(), eq("proj"), eq(8L), eq(null)))
+        when(sonarClient.getPullRequestQualityGateStatus(any(), eq("proj"), eq(8L)))
             .thenReturn(new SonarCloudDtos.SonarQualityGateResponse(new SonarCloudDtos.ProjectStatusDto("ERROR")));
-        when(sonarClient.searchIssues(any(), eq("proj"), eq(8L), eq("false"), eq(100), eq(1)))
+        when(sonarClient.searchPullRequestIssues(any(), eq("proj"), eq(8L), eq("false"), eq(100), eq(1)))
             .thenReturn(SonarCloudDtos.SonarIssuesSearchResponse.builder()
                 .total(1)
                 .p(1)
@@ -77,7 +78,7 @@ class SonarCloudGatewayTest {
         RemoteClientFactory factory = mock(RemoteClientFactory.class);
         SonarCloudRestClient sonarClient = mock(SonarCloudRestClient.class);
         when(factory.createSonarCloudRestClient("https://sonarcloud.io")).thenReturn(sonarClient);
-        when(sonarClient.getQualityGateStatus(any(), eq("proj"), eq(9L), eq(null)))
+        when(sonarClient.getPullRequestQualityGateStatus(any(), eq("proj"), eq(9L)))
             .thenReturn(null)
             .thenReturn(new SonarCloudDtos.SonarQualityGateResponse(new SonarCloudDtos.ProjectStatusDto("ERROR")));
 
@@ -85,10 +86,10 @@ class SonarCloudGatewayTest {
             .mapToObj(i -> SonarCloudDtos.SonarIssueItem.builder()
                 .key("I-" + i).rule("java:S1144").severity("MAJOR").component("App.java").line(i).message("msg").build())
             .toList();
-        when(sonarClient.searchIssues(any(), eq("proj"), eq(9L), eq("false"), eq(100), eq(1)))
+        when(sonarClient.searchPullRequestIssues(any(), eq("proj"), eq(9L), eq("false"), eq(100), eq(1)))
             .thenReturn(null)
             .thenReturn(SonarCloudDtos.SonarIssuesSearchResponse.builder().total(101).p(1).ps(100).issues(page1).build());
-        when(sonarClient.searchIssues(any(), eq("proj"), eq(9L), eq("false"), eq(100), eq(2)))
+        when(sonarClient.searchPullRequestIssues(any(), eq("proj"), eq(9L), eq("false"), eq(100), eq(2)))
             .thenReturn(SonarCloudDtos.SonarIssuesSearchResponse.builder().total(101).p(2).ps(100).issues(List.of()).build());
 
         SonarCloudGateway gateway = new SonarCloudGateway(factory);
@@ -101,16 +102,33 @@ class SonarCloudGatewayTest {
         assertThat(fullThenEmpty.issues()).hasSize(100);
 
         // Two full pages matching total(101) cleanly terminates via total count
-        when(sonarClient.getQualityGateStatus(any(), eq("proj"), eq(10L), eq(null)))
+        when(sonarClient.getPullRequestQualityGateStatus(any(), eq("proj"), eq(10L)))
             .thenReturn(new SonarCloudDtos.SonarQualityGateResponse(new SonarCloudDtos.ProjectStatusDto(null)));
-        when(sonarClient.searchIssues(any(), eq("proj"), eq(10L), eq("false"), eq(100), eq(1)))
+        when(sonarClient.searchPullRequestIssues(any(), eq("proj"), eq(10L), eq("false"), eq(100), eq(1)))
             .thenReturn(SonarCloudDtos.SonarIssuesSearchResponse.builder().total(101).p(1).ps(100).issues(page1).build());
-        when(sonarClient.searchIssues(any(), eq("proj"), eq(10L), eq("false"), eq(100), eq(2)))
+        when(sonarClient.searchPullRequestIssues(any(), eq("proj"), eq(10L), eq("false"), eq(100), eq(2)))
             .thenReturn(SonarCloudDtos.SonarIssuesSearchResponse.builder().total(101).p(2).ps(100).issues(List.of(page1.getFirst())).build());
 
         SonarQualityGateResult nullStatusTwoPages = gateway.fetchQualityGateAndIssues("https://sonarcloud.io", "squ_tok", "proj", 10L);
         assertThat(nullStatusTwoPages.status()).isEqualTo("ERROR");
         assertThat(nullStatusTwoPages.issues()).hasSize(101);
+
+        // Public SonarCloud path (blank token omits Authorization header cleanly via dedicated REST endpoints)
+        when(sonarClient.getPublicPullRequestQualityGateStatus("proj", 11L))
+            .thenReturn(new SonarCloudDtos.SonarQualityGateResponse(new SonarCloudDtos.ProjectStatusDto("ERROR")));
+        when(sonarClient.searchPublicPullRequestIssues("proj", 11L, "false", 100, 1))
+            .thenReturn(SonarCloudDtos.SonarIssuesSearchResponse.builder()
+                .total(1)
+                .p(1)
+                .ps(100)
+                .issues(List.of(
+                    SonarCloudDtos.SonarIssueItem.builder()
+                        .key("PUB-1").rule("java:S1192").severity("CRITICAL").component("B.java").line(5).message("dup").build()
+                ))
+                .build());
+        SonarQualityGateResult publicResult = gateway.fetchQualityGateAndIssues("https://sonarcloud.io", "", "proj", 11L);
+        assertThat(publicResult.status()).isEqualTo("ERROR");
+        assertThat(publicResult.issues()).singleElement().satisfies(issue -> assertThat(issue.key()).isEqualTo("PUB-1"));
         assertThat(new SonarCloudGateway()).isNotNull();
     }
 }

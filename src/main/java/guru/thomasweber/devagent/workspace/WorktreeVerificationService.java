@@ -1,0 +1,103 @@
+package guru.thomasweber.devagent.workspace;
+
+import guru.thomasweber.devagent.config.DevAgentConfig;
+import guru.thomasweber.devagent.model.CognitivePhase;
+import guru.thomasweber.devagent.model.TaskId;
+import guru.thomasweber.devagent.model.UiEvent;
+import guru.thomasweber.devagent.spi.build.SanitizedLog;
+import io.quarkus.runtime.annotations.RegisterForReflection;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Event;
+import jakarta.inject.Inject;
+
+import java.nio.file.Path;
+import java.util.Optional;
+
+/**
+ * Outbound workspace verification adapter encapsulating build/test execution,
+ * pre-commit security/vulnerability gating, base-commit diffing, and candidate snapshots (ADR-015).
+ */
+@ApplicationScoped
+@RegisterForReflection
+public class WorktreeVerificationService {
+
+    private final BackendBuildService buildService;
+    private final PreCommitGateService preCommitGateService;
+    private final GitWorktreeService gitWorktreeService;
+    private final Event<UiEvent> uiEvents;
+
+    @Inject
+    public WorktreeVerificationService(
+        BackendBuildService buildService,
+        PreCommitGateService preCommitGateService,
+        GitWorktreeService gitWorktreeService,
+        Event<UiEvent> uiEvents
+    ) {
+        this.buildService = buildService;
+        this.preCommitGateService = preCommitGateService;
+        this.gitWorktreeService = gitWorktreeService;
+        this.uiEvents = uiEvents;
+    }
+
+    public Optional<String> verifyCompileAndTest(TaskId taskId, Path worktreePath, String targetDir) {
+        if (!buildService.hasApplicableBuildSystem(worktreePath)) {
+            return Optional.empty();
+        }
+        emitInfo(taskId, "Compiling and running local tests");
+        SanitizedLog compileLog = buildService.compile(worktreePath, "", targetDir);
+        if (compileLog.exitCode() != 0 || compileLog.hasErrors()) {
+            return Optional.of(formatBuildErrors("Compilation failed", compileLog));
+        }
+        SanitizedLog testLog = buildService.test(worktreePath, "", "*Test", targetDir);
+        if (testLog.exitCode() != 0 || testLog.hasErrors()) {
+            return Optional.of(formatBuildErrors("Tests failed", testLog));
+        }
+        return Optional.empty();
+    }
+
+    public Optional<String> evaluatePreCommitGate(
+        TaskId taskId,
+        Path worktreePath,
+        String baseCommit,
+        DevAgentConfig config,
+        boolean offline
+    ) {
+        String diff = computeDiff(worktreePath, baseCommit);
+        PreCommitGateService.PreCommitGateResult gateResult = preCommitGateService.evaluate(
+            taskId.value(), worktreePath, diff, config, offline
+        );
+        if (!gateResult.passed()) {
+            return Optional.of(gateResult.summary());
+        }
+        return Optional.empty();
+    }
+
+    public String computeDiff(Path worktreePath, String baseCommit) {
+        if (baseCommit.isBlank()) {
+            throw new IllegalStateException("Cannot compute diff in Git worktree without a resolved baseCommit: " + worktreePath);
+        }
+        return gitWorktreeService.computeDiffAgainstBase(worktreePath, baseCommit);
+    }
+
+    public String captureCandidateSnapshot(Path worktreePath, String baseCommit) {
+        try {
+            return gitWorktreeService.createCandidateSnapshot(worktreePath);
+        } catch (RuntimeException _) {
+            if (baseCommit.isBlank()) {
+                return "HEAD";
+            }
+            return baseCommit;
+        }
+    }
+
+    private void emitInfo(TaskId taskId, String message) {
+        uiEvents.fire(UiEvent.info(taskId.value(), CognitivePhase.CODER.name(), message));
+    }
+
+    private static String formatBuildErrors(String prefix, SanitizedLog log) {
+        if (log.errorLines().isEmpty()) {
+            return prefix + " (exit code " + log.exitCode() + ")";
+        }
+        return prefix + ": " + String.join(" | ", log.errorLines().stream().limit(5).toList());
+    }
+}

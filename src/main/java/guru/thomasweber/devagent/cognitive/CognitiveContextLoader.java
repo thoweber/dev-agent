@@ -1,0 +1,72 @@
+package guru.thomasweber.devagent.cognitive;
+
+import guru.thomasweber.devagent.config.DevAgentConfig;
+import guru.thomasweber.devagent.model.ArchitecturalRecord;
+import guru.thomasweber.devagent.model.CognitiveContext;
+import guru.thomasweber.devagent.spi.framework.BackendFrameworkConvention;
+import guru.thomasweber.devagent.workspace.WorkspaceContextResolver;
+import guru.thomasweber.devagent.workspace.WorkspaceRulesLoader;
+import io.quarkus.runtime.annotations.RegisterForReflection;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Loads workspace rules, top BM25 ADRs, and active Axis 2 framework conventions
+ * into a cohesive cognitive context payload (ADR-001, ADR-002, ADR-005).
+ */
+@ApplicationScoped
+@RegisterForReflection
+public class CognitiveContextLoader {
+
+    private final WorkspaceRulesLoader rulesLoader;
+    private final AdrContextRetriever adrRetriever;
+    private final WorkspaceContextResolver contextResolver;
+
+    @Inject
+    public CognitiveContextLoader(
+        WorkspaceRulesLoader rulesLoader,
+        AdrContextRetriever adrRetriever,
+        WorkspaceContextResolver contextResolver
+    ) {
+        this.rulesLoader = rulesLoader;
+        this.adrRetriever = adrRetriever;
+        this.contextResolver = contextResolver;
+    }
+
+    public CognitiveContextLoader() {
+        this(new WorkspaceRulesLoader(), new AdrContextRetriever(), new WorkspaceContextResolver());
+    }
+
+    public CognitiveContext load(Path repoRoot, Path executionRoot, String queryText, DevAgentConfig config) {
+        String rules = rulesLoader.loadRulesContext(repoRoot);
+        int maxAdrs = Math.max(1, config.knowledge().retrieval().maxAdrsPerPrompt());
+        List<ArchitecturalRecord> adrs = adrRetriever.retrieveTopAdrs(executionRoot, queryText, maxAdrs);
+        String formattedAdrs = adrRetriever.formatAdrs(adrs);
+        String frameworkGuidance = resolveFrameworkGuidance(executionRoot);
+        return CognitiveContext.builder()
+            .rulesContext(rules)
+            .adrs(adrs)
+            .formattedAdrs(formattedAdrs)
+            .frameworkGuidance(frameworkGuidance)
+            .build();
+    }
+
+    private String resolveFrameworkGuidance(Path root) {
+        Optional<BackendFrameworkConvention> conventionOpt = contextResolver.resolveBackendFrameworkConvention(root);
+        if (conventionOpt.isEmpty()) {
+            return "";
+        }
+        BackendFrameworkConvention convention = conventionOpt.get();
+        StringBuilder sb = new StringBuilder();
+        sb.append("Framework: ").append(convention.getFrameworkName()).append('\n');
+        sb.append(convention.getPersonaInstructions()).append('\n');
+        for (String invariant : convention.getBaselineInvariants()) {
+            sb.append("- ").append(invariant).append('\n');
+        }
+        return sb.toString().stripTrailing();
+    }
+}

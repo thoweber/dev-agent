@@ -4,10 +4,7 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import lombok.Builder;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
-
-import static java.util.Objects.isNull;
 
 /**
  * Declarative rule for matching and stemming suffix variations on words.
@@ -45,7 +42,7 @@ public interface StemmableSuffix {
      * If matched, returns the stemmed word; otherwise returns {@link Optional#empty()}.
      */
     default Optional<String> stem(String word) {
-        if (isNull(word) || word.isEmpty() || (minWordSize() > 0 && word.length() < minWordSize())) {
+        if (word.isEmpty() || (minWordSize() > 0 && word.length() < minWordSize())) {
             return Optional.empty();
         }
         for (String variation : variations()) {
@@ -108,8 +105,13 @@ public interface StemmableSuffix {
             boolean preservesWord
     ) implements StemmableSuffix {
         public SuffixRule {
-            variations = List.copyOf(Objects.requireNonNull(variations, "variations must not be null"));
-            replacement = Objects.requireNonNullElse(replacement, "");
+            variations = List.copyOf(variations);
+        }
+
+        public static SuffixRuleBuilder builder() {
+            return new SuffixRuleBuilder()
+                .variations(List.of())
+                .replacement("");
         }
     }
 }

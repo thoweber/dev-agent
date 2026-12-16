@@ -43,9 +43,10 @@ class SecretRedactingFormatterTest {
         String output = formatter.format(logRecord);
 
         assertThat(output).contains("INFO", "Starting session sess-001");
-        assertThat(formatter.format(null)).isEmpty();
-        assertThat(new SecretRedactingFormatter(null, "  ").format(logRecord)).contains("Starting session sess-001");
-        assertThat(new SecretRedactingFormatter(null, null).format(logRecord)).contains("Starting session sess-001");
-        assertThat(new SecretRedactingFormatter(null, "%-5p %s%n").format(logRecord)).isEqualTo("INFO  Starting session sess-001\n");
+        SecretRedactionFilter filter = new SecretRedactionFilter();
+        assertThat(formatter.format(logRecord)).isNotEmpty();
+        assertThat(new SecretRedactingFormatter(filter, "  ").format(logRecord)).contains("Starting session sess-001");
+        assertThat(new SecretRedactingFormatter(filter, "").format(logRecord)).contains("Starting session sess-001");
+        assertThat(new SecretRedactingFormatter(filter, "%-5p %s%n").format(logRecord)).isEqualTo("INFO  Starting session sess-001\n");
     }
 }

@@ -22,10 +22,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
-import java.util.concurrent.Callable;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 @Dependent
 @Unremovable
@@ -34,7 +31,7 @@ import static java.util.Objects.nonNull;
     description = "Aborts an active background worker task and cleanly unlinks its worktree",
     mixinStandardHelpOptions = true
 )
-public class AbortCommand extends BaseTaskCommand implements Callable<Integer> {
+public class AbortCommand extends BaseTaskCommand {
 
     @Option(names = {"--delete-branch"}, description = "Delete the task feature branch after unlinking the worktree")
     private boolean deleteBranch;
@@ -60,27 +57,12 @@ public class AbortCommand extends BaseTaskCommand implements Callable<Integer> {
         this.stateSyncService = stateSyncService;
     }
 
-    public AbortCommand() {
-        this(
-            new StateSocketService(),
-            new GitWorktreeService(),
-            new TaskPersistenceService(),
-            new ProjectIdResolver(),
-            new StateSyncService()
-        );
-    }
-
     @Override
     public void run() {
-        call();
-    }
-
-    @Override
-    public Integer call() {
         PrintWriter out = getOut();
-        if (isNull(taskId) || taskId.isBlank()) {
+        if (taskId.isBlank()) {
             out.println("[dev-agent] Please specify a Task ID to abort.");
-            return 0;
+            return;
         }
 
         String trimmedId = taskId.trim();
@@ -94,14 +76,10 @@ public class AbortCommand extends BaseTaskCommand implements Callable<Integer> {
         ProjectId projectId = projectResolver.resolveForPath(repoRoot);
         Optional<TaskRun> persistedOpt = findPersistedSafely(projectId.idString(), trimmedId);
 
-        Long pid = socketOpt.map(WorktreeState::pid)
-            .orElseGet(() -> persistedOpt.map(TaskRun::pid).orElse(null));
-        Instant expectedPidStart = socketOpt.map(WorktreeState::pidStartedAt).orElse(null);
-        String branch = socketOpt.map(WorktreeState::branch)
-            .orElseGet(() -> persistedOpt.map(TaskRun::branch).orElse(null));
-
-        WorkerProcess.from(pid, expectedPidStart)
-            .ifPresent(process -> process.terminateGracefully(Duration.ofMillis(100)));
+        Optional<WorkerProcess> processOpt = socketOpt
+            .flatMap(WorkerProcess::fromState)
+            .or(() -> persistedOpt.flatMap(run -> WorkerProcess.fromPid(run.pid())));
+        processOpt.ifPresent(process -> process.terminateGracefully(Duration.ofMillis(100)));
 
         if (socketOpt.isPresent()) {
             WorktreeState aborted = socketOpt.get().toBuilder()
@@ -113,45 +91,40 @@ public class AbortCommand extends BaseTaskCommand implements Callable<Integer> {
             socketService.writeHeartbeat(repoRoot, aborted);
         }
 
-        TaskRun abortedRun = buildAbortedRun(projectId, trimmedId, persistedOpt, socketOpt, pid, branch);
-        persistedOpt.ifPresent(_ -> saveAbortedTaskSafely(abortedRun));
-        if (nonNull(abortedRun)) {
-            syncAbortJournalSafely(repoRoot, abortedRun);
+        Optional<TaskRun> abortedRunOpt = Optional.empty();
+        if (persistedOpt.isPresent()) {
+            TaskRun abortedRun = abortedRunFromPersisted(persistedOpt.get());
+            saveAbortedTaskSafely(abortedRun);
+            abortedRunOpt = Optional.of(abortedRun);
+        } else if (socketOpt.isPresent()) {
+            abortedRunOpt = Optional.of(abortedRunFromSocket(projectId, trimmedId, socketOpt.get()));
         }
-        worktreeService.removeWorktree(repoRoot, trimmedId, deleteBranch, branch);
+        abortedRunOpt.ifPresent(abortedRun -> syncAbortJournalSafely(repoRoot, abortedRun));
 
-        return 0;
+        String branch = socketOpt.map(WorktreeState::branch)
+            .orElseGet(() -> persistedOpt.map(TaskRun::branch).orElse(""));
+        worktreeService.removeWorktree(repoRoot, trimmedId, deleteBranch, branch);
     }
 
-    private TaskRun buildAbortedRun(
-        ProjectId projectId,
-        String trimmedId,
-        Optional<TaskRun> persistedOpt,
-        Optional<WorktreeState> socketOpt,
-        Long pid,
-        String branch
-    ) {
-        Instant now = Instant.now();
-        if (persistedOpt.isPresent()) {
-            return persistedOpt.get().toBuilder()
-                .status(TaskStatus.ABORTED)
-                .currentPhase(TaskStatus.ABORTED.name())
-                .updatedAt(now)
-                .build();
-        }
-        if (socketOpt.isPresent()) {
-            return TaskRun.builder()
-                .projectId(projectId.idString())
-                .taskId(trimmedId)
-                .status(TaskStatus.ABORTED)
-                .currentPhase(TaskStatus.ABORTED.name())
-                .branch(branch)
-                .pid(pid)
-                .createdAt(socketOpt.get().startedAt())
-                .updatedAt(now)
-                .build();
-        }
-        return null;
+    private TaskRun abortedRunFromPersisted(TaskRun persisted) {
+        return persisted.toBuilder()
+            .status(TaskStatus.ABORTED)
+            .currentPhase(TaskStatus.ABORTED.name())
+            .updatedAt(Instant.now())
+            .build();
+    }
+
+    private TaskRun abortedRunFromSocket(ProjectId projectId, String trimmedId, WorktreeState socketState) {
+        return TaskRun.builder()
+            .projectId(projectId.idString())
+            .taskId(trimmedId)
+            .status(TaskStatus.ABORTED)
+            .currentPhase(TaskStatus.ABORTED.name())
+            .branch(socketState.branch())
+            .pid(socketState.pid())
+            .createdAt(socketState.startedAt())
+            .updatedAt(Instant.now())
+            .build();
     }
 
     private Optional<TaskRun> findPersistedSafely(String projectId, String targetTaskId) {

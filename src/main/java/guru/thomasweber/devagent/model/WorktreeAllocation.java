@@ -5,8 +5,6 @@ import lombok.Builder;
 
 import java.nio.file.Path;
 
-import static java.util.Objects.nonNull;
-
 /**
  * Metadata describing an allocated isolated Git worktree for a task execution run.
  */
@@ -21,11 +19,18 @@ public record WorktreeAllocation(
     boolean hydrated
 ) {
     public WorktreeAllocation {
-        if (nonNull(taskId)) {
-            TaskId.of(taskId);
-        }
-        if (nonNull(branch) && !branch.isBlank()) {
+        TaskId.of(taskId);
+        if (!branch.isBlank()) {
             BranchName.of(branch);
         }
+    }
+
+    public static WorktreeAllocationBuilder builder() {
+        return new WorktreeAllocationBuilder()
+            .taskId("")
+            .branch("")
+            .worktreePath(Path.of("."))
+            .baseCommit("")
+            .checkpointStash("");
     }
 }

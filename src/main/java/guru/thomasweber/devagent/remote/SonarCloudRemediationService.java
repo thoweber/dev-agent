@@ -13,23 +13,25 @@ import guru.thomasweber.devagent.model.SonarIssue;
 import guru.thomasweber.devagent.model.SonarQualityGateResult;
 import guru.thomasweber.devagent.tool.CodeWorkspaceTools;
 import guru.thomasweber.devagent.workspace.BackendBuildService;
-import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import lombok.Builder;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
+
 
 /**
  * Queries SonarCloud Quality Gate status and open PR issues via {@link SonarCloudGateway},
@@ -45,12 +47,12 @@ public class SonarCloudRemediationService {
     private static final int MAX_PENDING_POLLS = 5;
 
     private final SonarCloudGateway sonarGateway;
-    private final BackendBuildService backendBuildService;
+    private final @Nullable BackendBuildService backendBuildService;
     private final RemoteRemediationAiService remediationAiService;
     private final AdrContextRetriever adrRetriever;
     private final VerifiedBranchPublisher branchPublisher;
-    private final RemoteCiHealingService ciHealingService;
-    private final LoopCircuitBreaker circuitBreaker;
+    private final @Nullable RemoteCiHealingService ciHealingService;
+    private final @Nullable LoopCircuitBreaker circuitBreaker;
     private final SecretRedactionFilter secretFilter;
     private final Consumer<Duration> sleeper;
 
@@ -121,14 +123,11 @@ public class SonarCloudRemediationService {
         RemediationGuards guards
     ) {
         RemediationGuards effective = Objects.requireNonNullElseGet(guards, () -> RemediationGuards.builder().build());
-        this.sonarGateway = Objects.requireNonNullElseGet(sonarGateway, SonarCloudGateway::new);
+        this.sonarGateway = sonarGateway;
         this.backendBuildService = backendBuildService;
         this.remediationAiService = remediationAiService;
-        this.adrRetriever = Objects.requireNonNullElseGet(adrRetriever, AdrContextRetriever::new);
-        this.branchPublisher = Objects.requireNonNullElseGet(
-            branchPublisher,
-            () -> new VerifiedBranchPublisher(null, new GitWorktreeService())
-        );
+        this.adrRetriever = adrRetriever;
+        this.branchPublisher = branchPublisher;
         this.ciHealingService = effective.ciHealingService();
         this.circuitBreaker = effective.circuitBreaker();
         this.secretFilter = Objects.requireNonNullElseGet(effective.secretFilter(), SecretRedactionFilter::new);
@@ -165,6 +164,12 @@ public class SonarCloudRemediationService {
         String status,
         String summary
     ) {
+        public static SonarRemediationResultBuilder builder() {
+            return new SonarRemediationResultBuilder()
+                .headSha("")
+                .status("")
+                .summary("");
+        }
     }
 
     public SonarRemediationResult remediateIfNeeded(SonarRemediationRequest request) {
@@ -172,10 +177,11 @@ public class SonarCloudRemediationService {
         if (!sonarConfig.enabled()) {
             return skippedResult(request.headSha(), "SonarCloud remediation disabled.");
         }
-        String projectKey = resolveProjectKey(sonarConfig, request.worktreePath());
-        if (isNull(projectKey) || projectKey.isBlank()) {
+        Optional<String> projectKeyOpt = resolveProjectKey(sonarConfig, request.worktreePath());
+        if (projectKeyOpt.isEmpty()) {
             return skippedResult(request.headSha(), "SonarCloud project key not configured; skipping.");
         }
+        String projectKey = projectKeyOpt.get();
 
         int maxTurns = Math.max(0, request.budgetConfig().maxSelfHealingRetries());
         String currentSha = request.headSha();
@@ -199,16 +205,23 @@ public class SonarCloudRemediationService {
                 );
             }
 
-            SonarTurnOutcome turn = executeSonarFixTurn(request, gate, currentSha, fixesApplied, maxTurns);
-            fixesApplied = turn.fixesApplied();
-            if (nonNull(turn.terminalResult())) {
-                return turn.terminalResult();
+            switch (executeSonarFixTurn(request, gate, currentSha, fixesApplied, maxTurns)) {
+                case TerminalSonar(var result) -> {
+                    return result;
+                }
+                case ContinueSonar(var updatedFixes, var nextSha) -> {
+                    fixesApplied = updatedFixes;
+                    currentSha = nextSha;
+                }
             }
-            currentSha = turn.nextSha();
         }
     }
 
-    private record SonarTurnOutcome(int fixesApplied, String nextSha, SonarRemediationResult terminalResult) {}
+    private sealed interface SonarTurnOutcome permits ContinueSonar, TerminalSonar {}
+
+    private record ContinueSonar(int fixesApplied, String nextSha) implements SonarTurnOutcome {}
+
+    private record TerminalSonar(SonarRemediationResult result) implements SonarTurnOutcome {}
 
     private SonarTurnOutcome executeSonarFixTurn(
         SonarRemediationRequest request,
@@ -219,14 +232,13 @@ public class SonarCloudRemediationService {
     ) {
         String gateStatus = gate.status();
         String issueSummary = formatIssues(gate.issues());
-        String enrichedSummary = applyCircuitBreaker(request, issueSummary);
-        if (isNull(enrichedSummary)) {
-            return new SonarTurnOutcome(
-                fixesAppliedBefore,
-                currentSha,
+        Optional<String> enrichedSummaryOpt = applyCircuitBreaker(request, issueSummary);
+        if (enrichedSummaryOpt.isEmpty()) {
+            return new TerminalSonar(
                 failedResult(fixesAppliedBefore, currentSha, gateStatus, "LoopCircuitBreaker tripped during SonarCloud remediation.")
             );
         }
+        String enrichedSummary = enrichedSummaryOpt.get();
 
         List<ArchitecturalRecord> adrs = adrRetriever.retrieveTopAdrs(request.repoRoot(), enrichedSummary, 4);
         String formattedAdrs = adrRetriever.formatAdrs(adrs);
@@ -244,15 +256,15 @@ public class SonarCloudRemediationService {
             request.branch()
         );
         if (commitOutcome == VerifiedBranchPublisher.VerificationOutcome.REJECTED_ROLLED_BACK) {
-            SonarRemediationResult exhausted = fixesApplied >= maxTurns
-                ? failedResult(fixesApplied, currentSha, gateStatus, "Local verification or ArchitectGatekeeper rejected SonarCloud fix.")
-                : null;
-            return new SonarTurnOutcome(fixesApplied, currentSha, exhausted);
+            if (fixesApplied >= maxTurns) {
+                return new TerminalSonar(
+                    failedResult(fixesApplied, currentSha, gateStatus, "Local verification or ArchitectGatekeeper rejected SonarCloud fix.")
+                );
+            }
+            return new ContinueSonar(fixesApplied, currentSha);
         }
         if (commitOutcome == VerifiedBranchPublisher.VerificationOutcome.NO_CHANGES) {
-            return new SonarTurnOutcome(
-                fixesApplied,
-                currentSha,
+            return new TerminalSonar(
                 failedResult(fixesApplied, currentSha, gateStatus, "SonarCloud remediation produced no workspace changes.")
             );
         }
@@ -262,18 +274,18 @@ public class SonarCloudRemediationService {
         return handlePostPushVerification(request, updatedSha, fixesApplied);
     }
 
-    private String applyCircuitBreaker(SonarRemediationRequest request, String issueSummary) {
+    private Optional<String> applyCircuitBreaker(SonarRemediationRequest request, String issueSummary) {
         if (isNull(circuitBreaker)) {
-            return issueSummary;
+            return Optional.of(issueSummary);
         }
         LoopAction action = circuitBreaker.recordFailure(resolveTaskId(request), issueSummary, request.worktreePath());
         if (action == LoopAction.TRIP_AND_HALT) {
-            return null;
+            return Optional.empty();
         }
         if (action == LoopAction.ROLLBACK_AND_PIVOT) {
-            return "CIRCUIT BREAKER PIVOT WARNING: Previous Sonar fix oscillated. Try a different approach.\n" + issueSummary;
+            return Optional.of("CIRCUIT BREAKER PIVOT WARNING: Previous Sonar fix oscillated. Try a different approach.\n" + issueSummary);
         }
-        return issueSummary;
+        return Optional.of(issueSummary);
     }
 
     private void recordCircuitSuccess(SonarRemediationRequest request) {
@@ -283,9 +295,9 @@ public class SonarCloudRemediationService {
     }
 
     private SonarTurnOutcome handlePostPushVerification(SonarRemediationRequest request, String updatedSha, int fixesApplied) {
-        if (isNull(ciHealingService) || isNull(request.coordinate()) || !request.deliveryConfig().ci().enabled()) {
+        if (isNull(ciHealingService) || !request.deliveryConfig().ci().enabled()) {
             sleeper.accept(POLL_SLEEP);
-            return new SonarTurnOutcome(fixesApplied, updatedSha, null);
+            return new ContinueSonar(fixesApplied, updatedSha);
         }
         RemoteCiHealingService.CiHealingResult postPushCi = ciHealingService.pollAndHeal(
             RemoteCiHealingService.CiHealingRequest.builder()
@@ -304,13 +316,11 @@ public class SonarCloudRemediationService {
                 .build()
         );
         if (postPushCi.status() != CiCheckStatus.PASSED) {
-            return new SonarTurnOutcome(
-                fixesApplied,
-                postPushCi.headSha(),
+            return new TerminalSonar(
                 failedResult(fixesApplied, postPushCi.headSha(), "ERROR", postPushCi.summary())
             );
         }
-        return new SonarTurnOutcome(fixesApplied, postPushCi.headSha(), null);
+        return new ContinueSonar(fixesApplied, postPushCi.headSha());
     }
 
     private static SonarRemediationResult skippedResult(String headSha, String summary) {
@@ -377,7 +387,7 @@ public class SonarCloudRemediationService {
     private static String buildSonarCommitMessage(List<SonarIssue> issues) {
         Set<String> rules = new LinkedHashSet<>();
         for (SonarIssue item : issues) {
-            if (nonNull(item.rule()) && !item.rule().isBlank()) {
+            if (!item.rule().isBlank()) {
                 rules.add(item.rule().trim());
                 if (rules.size() >= 3) {
                     break;
@@ -390,19 +400,19 @@ public class SonarCloudRemediationService {
         return "fix(sonar): resolve " + String.join(", ", rules);
     }
 
-    private String resolveProjectKey(DevAgentConfig.DeliveryConfig.SonarConfig sonarConfig, Path worktreePath) {
+    private Optional<String> resolveProjectKey(DevAgentConfig.DeliveryConfig.SonarConfig sonarConfig, Path worktreePath) {
         String configuredKey = sonarConfig.projectKey().map(String::trim).orElse("");
         if (!configuredKey.isBlank()) {
-            return configuredKey;
+            return Optional.of(configuredKey);
         }
-        if (isNull(backendBuildService) || isNull(worktreePath)) {
-            return null;
+        if (isNull(backendBuildService)) {
+            return Optional.empty();
         }
-        return backendBuildService.resolveSonarProjectKey(worktreePath).orElse(null);
+        return backendBuildService.resolveSonarProjectKey(worktreePath).filter(key -> !key.isBlank());
     }
 
     private static String resolveTaskId(SonarRemediationRequest request) {
-        if (nonNull(request.taskId()) && !request.taskId().isBlank()) {
+        if (!request.taskId().isBlank()) {
             return request.taskId();
         }
         return "sonar-" + request.pullRequest().number();

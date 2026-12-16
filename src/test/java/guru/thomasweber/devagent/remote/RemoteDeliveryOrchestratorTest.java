@@ -8,11 +8,11 @@ import guru.thomasweber.devagent.model.PullRequestRef;
 import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.PullRequestRefMother;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
-import guru.thomasweber.devagent.workspace.StateSocketService;
 import guru.thomasweber.devagent.workspace.WorkspaceRulesLoader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,15 +40,14 @@ class RemoteDeliveryOrchestratorTest {
     private final DevAgentConfigLoader configLoader = new DevAgentConfigLoader();
 
     @Test
-    @DisplayName("Given null or offline request - when deliver called - then skips cleanly")
-    void givenNullOrOffline_whenDeliver_thenSkips() {
+    @DisplayName("Given offline request - when deliver called - then skips cleanly")
+    void givenOffline_whenDeliver_thenSkips() {
         RemoteDeliveryOrchestrator orchestrator = createOrchestrator(
             mock(GitWorktreeService.class), mock(GitHubRemoteResolver.class),
             mock(DraftPullRequestService.class), mock(RemoteCiHealingService.class),
             mock(SonarCloudRemediationService.class), mock(CodeRabbitTriageService.class)
         );
 
-        assertThat(orchestrator.deliver(null).skipped()).isTrue();
         RemoteDeliveryOutcome offline = orchestrator.deliver(createRequest(true, ""));
         assertThat(offline.skipped()).isTrue();
         assertThat(offline.deliverySucceeded()).isTrue();
@@ -127,6 +126,10 @@ class RemoteDeliveryOrchestratorTest {
         assertThat(outcome.ciRemediationTurns()).isEqualTo(1);
         assertThat(outcome.sonarFixesApplied()).isEqualTo(1);
         assertThat(outcome.resolvedThreads()).isEqualTo(2);
+        assertThat(outcome.initialPrSha()).isEqualTo("sha-1");
+        assertThat(outcome.finalCommitSha()).isEqualTo("sha-2");
+        assertThat(outcome.remoteRemediationTurns()).isEqualTo(2);
+        assertThat(outcome.triggerSources()).containsExactlyInAnyOrder("REMOTE_CI", "SONAR", "CODERABBIT");
         assertThat(outcome.summaryMessage()).contains("awaiting human review and merge");
 
         InOrder order = inOrder(prService, ciService, sonarService, crService);
@@ -153,7 +156,7 @@ class RemoteDeliveryOrchestratorTest {
         );
         SonarCloudRemediationService sonarService = mock(SonarCloudRemediationService.class);
         when(sonarService.remediateIfNeeded(any())).thenReturn(
-            SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).headSha(null).build()
+            SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).headSha("").build()
         );
         CodeRabbitTriageService crService = mock(CodeRabbitTriageService.class);
         when(crService.triageReviews(any())).thenReturn(
@@ -171,6 +174,9 @@ class RemoteDeliveryOrchestratorTest {
         assertThat(outcome.deliverySucceeded()).isTrue();
         assertThat(outcome.promotedReady()).isFalse();
         assertThat(outcome.humanInterventionRequired()).isTrue();
+        assertThat(outcome.initialPrSha()).isEqualTo("sha-1");
+        assertThat(outcome.finalCommitSha()).isEqualTo("sha-1");
+        assertThat(outcome.triggerSources()).containsExactlyInAnyOrder("CODERABBIT", "HUMAN_OVERRIDE");
         assertThat(outcome.summaryMessage()).contains("held in Draft awaiting human intervention");
         verify(prService, never()).promoteToReadyForReview(any(), any(), any());
     }
@@ -230,6 +236,10 @@ class RemoteDeliveryOrchestratorTest {
 
         assertThat(outcome.deliverySucceeded()).isFalse();
         assertThat(outcome.promotedReady()).isFalse();
+        assertThat(outcome.initialPrSha()).isEqualTo("sha-1");
+        assertThat(outcome.finalCommitSha()).isEqualTo("sha-1");
+        assertThat(outcome.remoteRemediationTurns()).isEqualTo(3);
+        assertThat(outcome.triggerSources()).containsExactly("REMOTE_CI");
         assertThat(outcome.summaryMessage()).contains("CI failed");
         verifyNoInteractions(sonarService, crService);
     }
@@ -316,6 +326,47 @@ class RemoteDeliveryOrchestratorTest {
         RemoteDeliveryOutcome fullPass = orchestrator.deliver(createRequest(false, sonarEnabledYaml));
         assertThat(fullPass.deliverySucceeded()).isTrue();
         assertThat(fullPass.promotedReady()).isTrue();
+        assertThat(fullPass.initialPrSha()).isEqualTo("sha-1");
+        assertThat(fullPass.finalCommitSha()).isEqualTo("sha-3");
+        assertThat(fullPass.remoteRemediationTurns()).isEqualTo(2);
+        assertThat(fullPass.triggerSources()).containsExactlyInAnyOrder("SONAR", "CODERABBIT");
+    }
+
+    @Test
+    @DisplayName("Given null request config - when deliver runs - then loads workspace config via DevAgentConfigLoader")
+    void givenNullRequestConfig_whenDeliverRuns_thenLoadsWorkspaceConfig() {
+        GitWorktreeService worktreeService = mockGitPreconditions();
+        GitHubRemoteResolver remoteResolver = mockResolverPreconditions();
+        DraftPullRequestService prService = mock(DraftPullRequestService.class);
+        PullRequestRef draftPr = PullRequestRefMother.draft(95L);
+        when(prService.ensureDraftPullRequest(any(), any(), any(), any(), any(), any())).thenReturn(draftPr);
+        when(prService.promoteToReadyForReview(any(), any(), eq(draftPr))).thenReturn(true);
+        RemoteCiHealingService ciService = mock(RemoteCiHealingService.class);
+        when(ciService.pollAndHeal(any())).thenReturn(
+            RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha("sha-1").build()
+        );
+        SonarCloudRemediationService sonarService = mock(SonarCloudRemediationService.class);
+        when(sonarService.remediateIfNeeded(any())).thenReturn(
+            SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).headSha("sha-1").build()
+        );
+        CodeRabbitTriageService crService = mock(CodeRabbitTriageService.class);
+        when(crService.triageReviews(any())).thenReturn(
+            CodeRabbitTriageService.CodeRabbitTriageResult.builder().headSha("sha-1").build()
+        );
+
+        RemoteDeliveryOrchestrator orchestrator = createOrchestrator(
+            worktreeService, remoteResolver, prService, ciService, sonarService, crService
+        );
+        RemoteDeliveryOrchestrator.DeliveryRequest requestWithNullConfig = createRequest(false, "")
+            .toBuilder()
+            .config(null)
+            .build();
+
+        RemoteDeliveryOutcome outcome = orchestrator.deliver(requestWithNullConfig);
+
+        assertThat(outcome.deliverySucceeded()).isTrue();
+        assertThat(outcome.initialPrSha()).isEqualTo("sha-1");
+        assertThat(outcome.finalCommitSha()).isEqualTo("sha-1");
     }
 
     @Test
@@ -346,7 +397,7 @@ class RemoteDeliveryOrchestratorTest {
 
         RemoteDeliveryOrchestrator orchestrator = new RemoteDeliveryOrchestrator(
             worktreeService, remoteResolver, mockCredentialsPreconditions(), prService, ciService, sonarService, crService,
-            rulesLoader, new RemotePhaseTracker(new StateSocketService(), failingPersistence, new SecretRedactionFilter()), configLoader
+            rulesLoader, new RemotePhaseTracker(JacksonTestFixture.stateSocketService(), failingPersistence, new SecretRedactionFilter()), configLoader
         );
 
         RemoteDeliveryOutcome outcome = orchestrator.deliver(createRequest(false, ""));
@@ -416,7 +467,7 @@ class RemoteDeliveryOrchestratorTest {
             sonarService,
             crService,
             rulesLoader,
-            new RemotePhaseTracker(new StateSocketService(), mock(TaskPersistenceService.class), new SecretRedactionFilter()),
+            new RemotePhaseTracker(JacksonTestFixture.stateSocketService(), mock(TaskPersistenceService.class), new SecretRedactionFilter()),
             configLoader
         );
     }

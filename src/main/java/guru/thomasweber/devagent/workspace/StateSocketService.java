@@ -1,8 +1,6 @@
 package guru.thomasweber.devagent.workspace;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.WorkerProcess;
 import guru.thomasweber.devagent.model.WorktreeState;
@@ -14,15 +12,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
-
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Non-locking ephemeral state socket manager reading and atomically writing
@@ -36,29 +30,14 @@ public class StateSocketService {
 
     private final ObjectMapper objectMapper;
     private final SecretRedactionFilter secretFilter;
-    private final WorkspaceContextResolver workspaceResolver;
 
     @Inject
-    public StateSocketService(
-        ObjectMapper objectMapper,
-        SecretRedactionFilter secretFilter,
-        WorkspaceContextResolver workspaceResolver
-    ) {
-        this.objectMapper = Objects.requireNonNullElseGet(objectMapper, StateSocketService::createDefaultObjectMapper);
-        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
-        this.workspaceResolver = Objects.requireNonNullElseGet(workspaceResolver, WorkspaceContextResolver::new);
-    }
-
-    public StateSocketService(SecretRedactionFilter secretFilter, WorkspaceContextResolver workspaceResolver) {
-        this(createDefaultObjectMapper(), secretFilter, workspaceResolver);
-    }
-
-    public StateSocketService() {
-        this(createDefaultObjectMapper(), new SecretRedactionFilter(), new WorkspaceContextResolver());
+    public StateSocketService(ObjectMapper objectMapper, SecretRedactionFilter secretFilter) {
+        this.objectMapper = objectMapper;
+        this.secretFilter = secretFilter;
     }
 
     public Path resolveStateFile(Path repoRoot, TaskId taskId) {
-        Objects.requireNonNull(taskId, "taskId must not be null");
         return layoutFor(repoRoot).stateFile(taskId);
     }
 
@@ -67,7 +46,6 @@ public class StateSocketService {
     }
 
     public Path resolveWorkerLogFile(Path repoRoot, TaskId taskId) {
-        Objects.requireNonNull(taskId, "taskId must not be null");
         return layoutFor(repoRoot).workerLogFile(taskId);
     }
 
@@ -76,13 +54,10 @@ public class StateSocketService {
     }
 
     public void writeHeartbeat(Path repoRoot, WorktreeState state) {
-        if (isNull(state)) {
-            throw new IllegalArgumentException("WorktreeState must not be null");
-        }
         TaskId safeTaskId = TaskId.of(state.taskId());
         WorktreeLayout layout = layoutFor(repoRoot);
         Path stateFile = layout.stateFile(safeTaskId);
-        Path worktreeDir = stateFile.getParent();
+        Path worktreeDir = Objects.requireNonNullElseGet(stateFile.getParent(), () -> Path.of("."));
 
         WorktreeState sanitizedState = sanitizeState(state);
         try {
@@ -124,7 +99,7 @@ public class StateSocketService {
                 .flatMap(Optional::stream)
                 .sorted(Comparator.comparing(
                     WorktreeState::updatedAt,
-                    Comparator.nullsLast(Comparator.reverseOrder())
+                    Comparator.reverseOrder()
                 ))
                 .toList();
         } catch (IOException e) {
@@ -143,7 +118,8 @@ public class StateSocketService {
         if (!Files.exists(stateFile, LinkOption.NOFOLLOW_LINKS)) {
             return Optional.empty();
         }
-        WorktreeLayout.validateNoSymlinks(stateFile.getParent(), stateFile);
+        Path parentDir = Objects.requireNonNullElseGet(stateFile.getParent(), () -> Path.of("."));
+        WorktreeLayout.validateNoSymlinks(parentDir, stateFile);
         if (!Files.isRegularFile(stateFile, LinkOption.NOFOLLOW_LINKS)) {
             return Optional.empty();
         }
@@ -156,30 +132,22 @@ public class StateSocketService {
     }
 
     private WorktreeLayout layoutFor(Path repoRoot) {
-        Path base = Objects.requireNonNullElseGet(repoRoot, workspaceResolver::resolveRepoRoot);
-        return WorktreeLayout.forRoot(base);
+        return WorktreeLayout.forRoot(repoRoot);
     }
 
     private WorktreeState sanitizeState(WorktreeState state) {
         String cleanMessage = state.lastMessage();
-        if (nonNull(cleanMessage) && !cleanMessage.isBlank()) {
+        if (!cleanMessage.isBlank()) {
             cleanMessage = secretFilter.sanitize(cleanMessage).value();
         }
         String cleanBranch = state.branch();
-        if (nonNull(cleanBranch) && !cleanBranch.isBlank()) {
+        if (!cleanBranch.isBlank()) {
             cleanBranch = secretFilter.sanitize(cleanBranch).value();
         }
-        Instant now = Objects.requireNonNullElseGet(state.updatedAt(), Instant::now);
         return state.toBuilder()
             .branch(cleanBranch)
             .lastMessage(cleanMessage)
-            .updatedAt(now)
+            .updatedAt(state.updatedAt())
             .build();
-    }
-
-    public static ObjectMapper createDefaultObjectMapper() {
-        return new ObjectMapper()
-            .registerModule(new JavaTimeModule())
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     }
 }

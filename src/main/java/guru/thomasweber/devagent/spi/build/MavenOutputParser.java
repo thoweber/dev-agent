@@ -9,8 +9,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Robust Maven build/test output parser and log sanitizer.
@@ -41,23 +39,23 @@ public class MavenOutputParser {
     );
 
     public SanitizedLog parse(String rawStdout, String rawStderr) {
-        return parseInternal(null, rawStdout, rawStderr);
+        return parseInternal(false, 0, rawStdout, rawStderr);
     }
 
     public SanitizedLog parse(int exitCode, String rawStdout, String rawStderr) {
-        return parseInternal(exitCode, rawStdout, rawStderr);
+        return parseInternal(true, exitCode, rawStdout, rawStderr);
     }
 
-    private SanitizedLog parseInternal(Integer explicitExitCode, String rawStdout, String rawStderr) {
+    private SanitizedLog parseInternal(boolean hasExplicitExitCode, int explicitExitCode, String rawStdout, String rawStderr) {
         List<String> errorLines = new ArrayList<>();
         StringBuilder cleanStdoutBuilder = new StringBuilder();
         StringBuilder cleanStderrBuilder = new StringBuilder();
 
-        if (nonNull(rawStdout) && !rawStdout.isBlank()) {
+        if (!rawStdout.isBlank()) {
             processLogStream(rawStdout, cleanStdoutBuilder, errorLines);
         }
 
-        if (nonNull(rawStderr) && !rawStderr.isBlank()) {
+        if (!rawStderr.isBlank()) {
             processLogStream(rawStderr, cleanStderrBuilder, errorLines);
         }
 
@@ -65,7 +63,7 @@ public class MavenOutputParser {
         String cleanStderr = cleanStderrBuilder.toString().stripTrailing();
 
         int effectiveExitCode = 0;
-        if (nonNull(explicitExitCode)) {
+        if (hasExplicitExitCode) {
             effectiveExitCode = explicitExitCode;
         } else if (!errorLines.isEmpty()) {
             effectiveExitCode = 1;
@@ -137,7 +135,7 @@ public class MavenOutputParser {
     }
 
     private static boolean isErrorContinuation(String line) {
-        if (isNull(line) || line.isBlank()) {
+        if (line.isBlank()) {
             return false;
         }
         String trimmed = line.trim();

@@ -26,8 +26,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Optional;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 @Dependent
 @Unremovable
@@ -57,14 +55,10 @@ public class LogsCommand extends BaseTaskCommand {
         this(socketService, new SecretRedactionFilter());
     }
 
-    public LogsCommand() {
-        this(new StateSocketService(), new SecretRedactionFilter());
-    }
-
     @Override
     public void run() {
         PrintWriter out = getOut();
-        if (isNull(taskId) || taskId.isBlank()) {
+        if (taskId.isBlank()) {
             out.println("[dev-agent] Please specify a task ID to display logs.");
             return;
         }
@@ -100,7 +94,7 @@ public class LogsCommand extends BaseTaskCommand {
         while (!Thread.currentThread().isInterrupted()) {
             Optional<WorktreeState> stateOpt = socketService.readState(repoRoot, taskId.trim());
             boolean done = stateOpt.isEmpty()
-                || (nonNull(stateOpt.get().status()) && stateOpt.get().status().isTerminal())
+                || stateOpt.get().status().isTerminal()
                 || !socketService.isProcessAlive(stateOpt.get());
 
             offset = readAndPrintChunk(out, workerLog, offset, done);

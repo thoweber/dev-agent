@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 /**
@@ -41,8 +40,8 @@ public class DraftPullRequestService {
 
     @Inject
     public DraftPullRequestService(RemoteClientFactory clientFactory, SecretRedactionFilter secretFilter) {
-        this.clientFactory = Objects.requireNonNullElseGet(clientFactory, RemoteClientFactory::new);
-        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
+        this.clientFactory = clientFactory;
+        this.secretFilter = secretFilter;
     }
 
     public DraftPullRequestService() {
@@ -58,24 +57,25 @@ public class DraftPullRequestService {
         String story
     ) {
         GitHubRestClient restClient = clientFactory.createGitHubRestClient(coord.apiBaseUrl());
-        String authHeader = RemoteAuthHeaders.formatBearerAuth(token);
+        String authHeader = RemoteAuthHeaders.formatBearerAuth(token).orElse("");
         String headQuery = coord.owner() + ":" + headBranch;
-        String targetBranch = "main";
-        if (nonNull(githubConfig)) {
-            targetBranch = githubConfig.targetBranch();
-        }
-        boolean draft = isNull(githubConfig) || githubConfig.draft();
+        String targetBranch = githubConfig.targetBranch();
+        boolean draft = githubConfig.draft();
 
-        List<GitHubDtos.PullRequestResponse> existing = restClient.listPullRequests(
-            authHeader, coord.owner(), coord.repo(), headQuery, "open"
+        List<GitHubDtos.PullRequestResponse> existing = Objects.requireNonNullElseGet(
+            restClient.listPullRequests(authHeader, coord.owner(), coord.repo(), headQuery, "open"),
+            List::of
         );
-        if (nonNull(existing) && !existing.isEmpty()) {
+        if (!existing.isEmpty()) {
             GitHubDtos.PullRequestResponse found = existing.getFirst();
             LOG.infof("Reusing existing PR #%d for branch %s", found.number(), headBranch);
             return toPullRequestRef(found, headBranch, targetBranch);
         }
 
-        String scrubbedStory = secretFilter.sanitize(Objects.requireNonNullElse(story, taskId)).value().trim();
+        String scrubbedStory = secretFilter.sanitize(story).value().trim();
+        if (scrubbedStory.isEmpty()) {
+            scrubbedStory = taskId;
+        }
         String shortStory = scrubbedStory;
         if (scrubbedStory.length() > MAX_TITLE_STORY_CHARS) {
             shortStory = scrubbedStory.substring(0, MAX_TITLE_STORY_CHARS) + "...";
@@ -107,11 +107,12 @@ public class DraftPullRequestService {
     }
 
     public boolean promoteToReadyForReview(GitHubCoordinate coord, String token, PullRequestRef pr) {
-        if (isNull(pr) || !pr.draft() || isNull(pr.nodeId()) || pr.nodeId().isBlank()) {
+        Objects.requireNonNull(pr, "pr must not be null");
+        if (!pr.draft() || pr.nodeId().isBlank()) {
             return false;
         }
         GitHubGraphQlClient graphQlClient = clientFactory.createGitHubGraphQlClient(coord.graphqlUrl());
-        String authHeader = RemoteAuthHeaders.formatBearerAuth(token);
+        String authHeader = RemoteAuthHeaders.formatBearerAuth(token).orElse("");
         JsonNode response = graphQlClient.execute(
             authHeader,
             new GitHubDtos.GraphQlRequest(MARK_PR_READY_MUTATION, Map.of("pullRequestId", pr.nodeId()))
@@ -127,7 +128,7 @@ public class DraftPullRequestService {
         long prNumber,
         DevAgentConfig.DeliveryConfig.GithubConfig githubConfig
     ) {
-        if (isNull(githubConfig) || githubConfig.labels().isEmpty() || githubConfig.labels().get().isEmpty()) {
+        if (githubConfig.labels().isEmpty() || githubConfig.labels().get().isEmpty()) {
             return;
         }
         try {
@@ -139,7 +140,8 @@ public class DraftPullRequestService {
                 new GitHubDtos.AddLabelsRequest(githubConfig.labels().get())
             );
         } catch (RuntimeException e) {
-            LOG.warnf("Failed to apply PR labels on #%d: %s", prNumber, secretFilter.sanitize(e.getMessage()).value());
+            LOG.warnf("Failed to apply PR labels on #%d: %s", prNumber,
+                secretFilter.sanitize(Objects.requireNonNullElse(e.getMessage(), e.getClass().getSimpleName())).value());
         }
     }
 

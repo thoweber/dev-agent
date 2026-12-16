@@ -3,6 +3,7 @@ package guru.thomasweber.devagent.remote;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeState;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import guru.thomasweber.devagent.workspace.StateSocketService;
@@ -50,7 +51,10 @@ class RemotePhaseTrackerTest {
         doThrow(new IllegalStateException("db closed")).when(persistenceService).recordStateChange(any(), any());
         tracker.emitPhase(tempDir, state, "PR_PROMOTED", "Promoted");
 
-        RemotePhaseTracker noPersistenceTracker = new RemotePhaseTracker();
+        RemotePhaseTracker noPersistenceTracker = new RemotePhaseTracker(
+            JacksonTestFixture.stateSocketService(),
+            new SecretRedactionFilter()
+        );
         noPersistenceTracker.emitPhase(tempDir, state, "CI_POLLING", "No persistence heartbeat");
     }
 }

@@ -20,7 +20,7 @@ class WorktreeStateMotherTest {
         assertThat(active.status()).isEqualTo(TaskStatus.VERIFYING);
         assertThat(active.pid()).isEqualTo(1234L);
         assertThat(queued.status()).isEqualTo(TaskStatus.QUEUED);
-        assertThat(queued.pid()).isNull();
+        assertThat(queued.pid()).isZero();
         assertThat(crashed.status()).isEqualTo(TaskStatus.GREEN_PATCH);
         assertThat(crashed.pid()).isEqualTo(WorktreeStateMother.DEAD_PID);
         assertThat(completed.status()).isEqualTo(TaskStatus.COMPLETED);

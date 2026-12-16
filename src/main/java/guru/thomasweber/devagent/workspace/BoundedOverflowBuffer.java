@@ -1,5 +1,7 @@
 package guru.thomasweber.devagent.workspace;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -28,15 +30,15 @@ public class BoundedOverflowBuffer implements AutoCloseable {
     private final int maxCapacity;
     private final Path tempDirRoot;
 
-    private ByteArrayOutputStream memoryBuffer;
-    private FileChannel fileChannel;
-    private Path diskTempFile;
+    private final ByteArrayOutputStream memoryBuffer;
+    private @Nullable FileChannel fileChannel;
+    private @Nullable Path diskTempFile;
     private int totalBytesWritten = 0;
     private boolean truncated = false;
     private boolean closed = false;
 
     public BoundedOverflowBuffer(int memoryThreshold, int maxCapacity) {
-        this(memoryThreshold, maxCapacity, null);
+        this(memoryThreshold, maxCapacity, Path.of(System.getProperty("java.io.tmpdir")));
     }
 
     public BoundedOverflowBuffer(int memoryThreshold, int maxCapacity, Path tempDirRoot) {
@@ -48,7 +50,7 @@ public class BoundedOverflowBuffer implements AutoCloseable {
         }
         this.memoryThreshold = memoryThreshold;
         this.maxCapacity = maxCapacity;
-        this.tempDirRoot = tempDirRoot;
+        this.tempDirRoot = Objects.requireNonNull(tempDirRoot, "tempDirRoot must not be null");
         this.memoryBuffer = new ByteArrayOutputStream(Math.min(memoryThreshold, 8192));
     }
 
@@ -120,7 +122,7 @@ public class BoundedOverflowBuffer implements AutoCloseable {
                 }
             }
         }
-        memoryBuffer = null;
+        memoryBuffer.reset();
         if (nonNull(failure)) {
             throw failure;
         }
@@ -146,7 +148,7 @@ public class BoundedOverflowBuffer implements AutoCloseable {
                     fileChannel.write(nioBuffer);
                 }
                 this.diskTempFile = tempFile;
-                this.memoryBuffer = null;
+                this.memoryBuffer.reset();
             } catch (Exception e) {
                 if (nonNull(fileChannel)) {
                     try {

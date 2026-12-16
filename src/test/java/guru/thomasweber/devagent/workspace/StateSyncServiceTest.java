@@ -1,12 +1,12 @@
 package guru.thomasweber.devagent.workspace;
 
-import guru.thomasweber.devagent.cognitive.MarkdownParserService;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.StepAudit;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStateChangeEvent;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeState;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.StepAuditMother;
 import guru.thomasweber.devagent.testutil.TaskRunMother;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
@@ -43,7 +43,7 @@ class StateSyncServiceTest {
     void testProjectToMarkdownComplete() throws IOException {
         WorkspaceContextResolver workspace = new WorkspaceContextResolver(tempDir);
         SecretRedactionFilter secretFilter = new SecretRedactionFilter();
-        StateSyncService service = new StateSyncService(workspace, secretFilter, null);
+        StateSyncService service = JacksonTestFixture.stateSyncService(workspace, secretFilter, null);
 
         StepAudit step1 = StepAuditMother.builder("mvn_test")
             .exitCode(0)
@@ -54,7 +54,7 @@ class StateSyncServiceTest {
         StepAudit step2 = StepAuditMother.builder("git_commit")
             .exitCode(1)
             .durationMs(120L)
-            .outputSummary(null)
+            .outputSummary("")
             .build();
 
         TaskRun taskRun = TaskRunMother.builder("TASK-001")
@@ -109,13 +109,13 @@ class StateSyncServiceTest {
     void testProjectToMarkdownDefaults() throws IOException {
         WorkspaceContextResolver workspace = new WorkspaceContextResolver(tempDir);
         SecretRedactionFilter secretFilter = new SecretRedactionFilter();
-        StateSyncService service = new StateSyncService(workspace, secretFilter, null);
+        StateSyncService service = JacksonTestFixture.stateSyncService(workspace, secretFilter, null);
 
         TaskRun taskRun = TaskRunMother.planning("org/repo", "TASK-002")
             .toBuilder()
-            .branch(null)
-            .updatedAt(null)
-            .pid(null)
+            .branch("")
+            .updatedAt(Instant.EPOCH)
+            .pid(0L)
             .build();
 
         service.projectToMarkdown(taskRun);
@@ -145,7 +145,7 @@ class StateSyncServiceTest {
     void testProjectToMarkdownScrubsSecrets() throws IOException {
         WorkspaceContextResolver workspace = new WorkspaceContextResolver(tempDir);
         SecretRedactionFilter secretFilter = new SecretRedactionFilter();
-        StateSyncService service = new StateSyncService(workspace, secretFilter, null);
+        StateSyncService service = JacksonTestFixture.stateSyncService(workspace, secretFilter, null);
 
         TaskRun taskRun = TaskRunMother.planning("org/repo", "TASK-003")
             .toBuilder()
@@ -166,7 +166,7 @@ class StateSyncServiceTest {
     void testProjectToMarkdownRejectsPathTraversal() {
         WorkspaceContextResolver workspace = new WorkspaceContextResolver(tempDir);
         SecretRedactionFilter secretFilter = new SecretRedactionFilter();
-        StateSyncService service = new StateSyncService(workspace, secretFilter, null);
+        StateSyncService service = JacksonTestFixture.stateSyncService(workspace, secretFilter, null);
 
         TaskRun taskRun = TaskRunMother.planning("org/repo", "../../evil-task");
 
@@ -180,7 +180,7 @@ class StateSyncServiceTest {
     void testProjectToMarkdownRejectsSymbolicLink() throws IOException {
         WorkspaceContextResolver workspace = new WorkspaceContextResolver(tempDir);
         SecretRedactionFilter secretFilter = new SecretRedactionFilter();
-        StateSyncService service = new StateSyncService(workspace, secretFilter, null);
+        StateSyncService service = JacksonTestFixture.stateSyncService(workspace, secretFilter, null);
 
         Path runsDir = workspace.resolveAgentsDir().resolve("runs");
         Files.createDirectories(runsDir);
@@ -219,7 +219,7 @@ class StateSyncServiceTest {
             }
         };
 
-        StateSyncService service = new StateSyncService(workspace, secretFilter, mockPersistence);
+        StateSyncService service = JacksonTestFixture.stateSyncService(workspace, secretFilter, mockPersistence);
 
         TaskStateChangeEvent event = TaskStateChangeEvent.builder()
             .taskId("TASK-SYNC-EVENT")
@@ -259,7 +259,14 @@ class StateSyncServiceTest {
         when(registryInstance.get()).thenReturn(registry);
         when(registry.getTransactionStatus()).thenReturn(Status.STATUS_ACTIVE);
 
-        StateSyncService service = new StateSyncService(workspace, secretFilter, mockPersistence, registryInstance);
+        StateSyncService service = new StateSyncService(
+            workspace,
+            secretFilter,
+            mockPersistence,
+            new MarkdownParserService(),
+            registryInstance,
+            JacksonTestFixture.stateSocketService(secretFilter)
+        );
 
         TaskStateChangeEvent event = TaskStateChangeEvent.builder()
             .taskId("TASK-TX-SYNC")
@@ -309,7 +316,14 @@ class StateSyncServiceTest {
         when(registryInstance.get()).thenReturn(registry);
         when(registry.getTransactionStatus()).thenReturn(Status.STATUS_NO_TRANSACTION);
 
-        StateSyncService service = new StateSyncService(workspace, secretFilter, mockPersistence, registryInstance);
+        StateSyncService service = new StateSyncService(
+            workspace,
+            secretFilter,
+            mockPersistence,
+            new MarkdownParserService(),
+            registryInstance,
+            JacksonTestFixture.stateSocketService(secretFilter)
+        );
 
         TaskStateChangeEvent event = TaskStateChangeEvent.builder()
             .taskId("TASK-TX-INACTIVE")
@@ -333,7 +347,14 @@ class StateSyncServiceTest {
             }
         };
 
-        StateSyncService service2 = new StateSyncService(workspace, secretFilter, mockPersistence2, registryInstance);
+        StateSyncService service2 = new StateSyncService(
+            workspace,
+            secretFilter,
+            mockPersistence2,
+            new MarkdownParserService(),
+            registryInstance,
+            JacksonTestFixture.stateSocketService(secretFilter)
+        );
         service2.onStateTransition(event.toBuilder().taskId("TASK-TX-FAIL").build());
         Path journalFile2 = workspace.resolveAgentsDir().resolve("runs/TASK-TX-FAIL.md");
         assertThat(Files.exists(journalFile2)).isTrue();
@@ -345,28 +366,14 @@ class StateSyncServiceTest {
         WorkspaceContextResolver workspace = new WorkspaceContextResolver(tempDir);
         SecretRedactionFilter secretFilter = new SecretRedactionFilter();
 
-        TaskPersistenceService nullPersistence = new TaskPersistenceService() {
-            @Override
-            public TaskRun recordStateChange(TaskStateChangeEvent event, SanitizedOutput sanitizedSummary) {
-                return null;
-            }
-        };
-
-        StateSyncService service = new StateSyncService(workspace, secretFilter, nullPersistence);
+        // Test registryInstance not resolvable branch
         TaskStateChangeEvent event = TaskStateChangeEvent.builder()
-            .taskId("TASK-NULL")
+            .taskId("TASK-UNRESOLVABLE")
             .projectId("org/repo")
             .newStatus(TaskStatus.PLANNING)
             .phaseName("PLANNING")
             .stepSummary("") // blank summary
             .build();
-
-        // Should return early and not project markdown
-        service.onStateTransition(event);
-        Path journalFile = workspace.resolveAgentsDir().resolve("runs/TASK-NULL.md");
-        assertThat(Files.exists(journalFile)).isFalse();
-
-        // Test registryInstance not resolvable branch
         Instance<TransactionSynchronizationRegistry> unresolvableRegistry = mock(Instance.class);
         when(unresolvableRegistry.isResolvable()).thenReturn(false);
         TaskRun recordedRun = TaskRunMother.planning("TASK-UNRESOLVABLE");
@@ -376,17 +383,23 @@ class StateSyncServiceTest {
                 return recordedRun;
             }
         };
-        StateSyncService unresolvableService = new StateSyncService(workspace, secretFilter, mockPersist, unresolvableRegistry);
+        StateSyncService unresolvableService = new StateSyncService(
+            workspace,
+            secretFilter,
+            mockPersist,
+            new MarkdownParserService(),
+            unresolvableRegistry,
+            JacksonTestFixture.stateSocketService(secretFilter)
+        );
         unresolvableService.onStateTransition(event.toBuilder().taskId("TASK-UNRESOLVABLE").stepSummary("   ").build());
         assertThat(Files.exists(workspace.resolveAgentsDir().resolve("runs/TASK-UNRESOLVABLE.md"))).isTrue();
 
-        // Validate null taskId throws SecurityException
-        TaskRun nullTaskRun = TaskRunMother.builder(null).branch(null).build();
-        assertThatThrownBy(() -> service.projectToMarkdown(nullTaskRun))
+        TaskRun unsafeTaskRun = TaskRunMother.builder("../escape").branch("").build();
+        assertThatThrownBy(() -> unresolvableService.projectToMarkdown(unsafeTaskRun))
             .isInstanceOf(SecurityException.class);
 
         // Validate default constructor
-        StateSyncService defaultService = new StateSyncService();
+        StateSyncService defaultService = JacksonTestFixture.stateSyncService();
         assertThat(defaultService).isNotNull();
     }
 
@@ -395,8 +408,10 @@ class StateSyncServiceTest {
     void testProjectToMarkdownMirrorsStateJsonWhenWorktreeExists() throws IOException {
         WorkspaceContextResolver workspace = new WorkspaceContextResolver(tempDir);
         SecretRedactionFilter secretFilter = new SecretRedactionFilter();
-        StateSocketService socketService = new StateSocketService(secretFilter, workspace);
-        StateSyncService service = new StateSyncService(workspace, secretFilter, null, new MarkdownParserService(), null, socketService);
+        StateSocketService socketService = JacksonTestFixture.stateSocketService(secretFilter);
+        StateSyncService service = new StateSyncService(
+            workspace, secretFilter, mock(TaskPersistenceService.class), new MarkdownParserService(), socketService
+        );
 
         Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-SOCK-1"));
         socketService.writeHeartbeat(tempDir, WorktreeStateMother.active("TASK-SOCK-1", 777L));

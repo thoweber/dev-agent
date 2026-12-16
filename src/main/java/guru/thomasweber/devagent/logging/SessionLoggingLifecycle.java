@@ -16,8 +16,6 @@ import picocli.CommandLine.ParseResult;
 import java.nio.file.Path;
 import java.util.Objects;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Hooks Picocli command execution and Quarkus shutdown events to configure per-session logging.
@@ -32,8 +30,8 @@ public class SessionLoggingLifecycle {
 
     @Inject
     public SessionLoggingLifecycle(SessionLoggingService loggingService, DevAgentConfigLoader configLoader) {
-        this.loggingService = Objects.requireNonNullElseGet(loggingService, SessionLoggingService::new);
-        this.configLoader = Objects.requireNonNullElseGet(configLoader, DevAgentConfigLoader::new);
+        this.loggingService = loggingService;
+        this.configLoader = configLoader;
     }
 
     public SessionLoggingLifecycle() {
@@ -41,9 +39,7 @@ public class SessionLoggingLifecycle {
     }
 
     public void onParseResult(@Observes ParseResult parseResult) {
-        if (isNull(parseResult)) {
-            return;
-        }
+        Objects.requireNonNull(parseResult, "parseResult must not be null");
         ParseResult leaf = resolveLeafParseResult(parseResult);
         int cliVerbosity = resolveCliVerbosity(parseResult);
         Path repoRoot = resolveRepoRoot(parseResult, leaf);
@@ -58,7 +54,7 @@ public class SessionLoggingLifecycle {
                 .commandName(commandName)
                 .build()
         );
-        if (nonNull(configOutcome.warning())) {
+        if (!configOutcome.warning().isBlank()) {
             LOG.warnf("Using default configuration due to invalid .agents/dev-agent.yaml: %s", configOutcome.warning());
         }
     }
@@ -94,7 +90,7 @@ public class SessionLoggingLifecycle {
         }
         Object rootObj = parseResult.commandSpec().root().userObject();
         if (rootObj instanceof DevAgentCommand devAgentCommand) {
-            Path rawDir = Path.of(Objects.requireNonNullElse(devAgentCommand.getDir(), "."));
+            Path rawDir = Path.of(devAgentCommand.getDir());
             return new WorkspaceContextResolver(rawDir).resolveRepoRoot();
         }
         return new WorkspaceContextResolver(Path.of(".")).resolveRepoRoot();
@@ -102,7 +98,7 @@ public class SessionLoggingLifecycle {
 
     private LoadOutcome loadConfigSafely(Path repoRoot) {
         try {
-            return new LoadOutcome(configLoader.loadForWorkspace(repoRoot), null);
+            return new LoadOutcome(configLoader.loadForWorkspace(repoRoot), "");
         } catch (SecurityException e) {
             throw e;
         } catch (RuntimeException e) {

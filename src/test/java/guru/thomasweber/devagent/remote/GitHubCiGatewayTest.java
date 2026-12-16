@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.remote;
 
 import guru.thomasweber.devagent.model.CiCheckRun;
+import guru.thomasweber.devagent.model.GitHubCoordinate;
 import guru.thomasweber.devagent.testutil.CiCheckRunMother;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
 import org.junit.jupiter.api.DisplayName;
@@ -12,6 +13,7 @@ import java.util.List;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -75,7 +77,9 @@ class GitHubCiGatewayTest {
 
         assertThat(okEnriched.logExcerpt()).contains("compile error").doesNotContain("ghp_1234567890");
         assertThat(errEnriched.logExcerpt()).contains("Job log unavailable").doesNotContain("ghp_1234567890");
-        assertThat(gateway.fetchFailingCheckRunWithLog(GitHubCoordinateMother.githubCom(), "tok", null, tempDir)).isNull();
+        GitHubCoordinate missingRunCoord = GitHubCoordinateMother.githubCom();
+        assertThatThrownBy(() -> gateway.fetchFailingCheckRunWithLog(missingRunCoord, "tok", null, tempDir))
+            .isInstanceOf(NullPointerException.class);
 
         when(logDownloader.downloadJobLog(any(), eq(30L), eq("tok"))).thenThrow(new RemoteException("  "));
         CiCheckRun blankErrEnriched = gateway.fetchFailingCheckRunWithLog(

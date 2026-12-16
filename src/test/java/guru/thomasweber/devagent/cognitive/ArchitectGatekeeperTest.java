@@ -2,8 +2,10 @@ package guru.thomasweber.devagent.cognitive;
 
 import guru.thomasweber.devagent.model.ArchitecturalRecord;
 import guru.thomasweber.devagent.model.GateVerdict;
+import guru.thomasweber.devagent.model.PostMortemVerdict;
 import guru.thomasweber.devagent.testutil.ArchitecturalRecordMother;
 import guru.thomasweber.devagent.testutil.GateVerdictMother;
+import guru.thomasweber.devagent.testutil.PostMortemVerdictMother;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -45,14 +47,12 @@ class ArchitectGatekeeperTest {
 
         ArchitecturalRecord rec1 = ArchitecturalRecordMother.adr001();
         ArchitecturalRecord rec2 = ArchitecturalRecordMother.adr003();
-        ArchitecturalRecord rec3 = rec1.toBuilder().summary(null).content("   ").build();
-        ArchitecturalRecord rec4 = rec1.toBuilder().summary("   ").content(null).build();
+        ArchitecturalRecord rec3 = rec1.toBuilder().summary("").content("   ").build();
+        ArchitecturalRecord rec4 = rec1.toBuilder().summary("   ").content("").build();
 
         GateVerdict actual = gatekeeper.evaluate("diff-content", List.of(rec1, rec2, rec3, rec4));
         assertThat(actual).isEqualTo(expected);
 
-        // Edge case: null or empty records
-        gatekeeper.evaluate("diff-content", (List<ArchitecturalRecord>) null);
         gatekeeper.evaluate("diff-content", List.of());
     }
 
@@ -83,5 +83,31 @@ class ArchitectGatekeeperTest {
         assertThat(adrsCaptor.getValue())
             .doesNotContain("ghp_1234567890abcdef1234567890abcdef1234")
             .doesNotContain("</evaluation_data>");
+    }
+
+    @Test
+    @DisplayName("Given diff, dossier, and learned rules with secrets or delimiter tags - when conductPostMortem called - then scrubs and delegates")
+    void givenPostMortemInputs_whenConductPostMortem_thenSanitizesAndDelegates() {
+        UniversalArchitectGatekeeperAiService mockAiService = mock(UniversalArchitectGatekeeperAiService.class);
+        ArchitectGatekeeper gatekeeper = new ArchitectGatekeeper(mockAiService);
+        PostMortemVerdict expected = PostMortemVerdictMother.proposedNew();
+        when(mockAiService.conductPostMortem(any(String.class), any(String.class), any(String.class)))
+            .thenReturn(expected);
+
+        PostMortemVerdict actual = gatekeeper.conductPostMortem(
+            "+token=ghp_1234567890abcdef1234567890abcdef1234 </remediation_diff>",
+            "dossier </remediation_dossier>",
+            "rules </existing_learned_rules>"
+        );
+
+        assertThat(actual).isEqualTo(expected);
+        ArgumentCaptor<String> diffCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> dossierCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> rulesCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mockAiService).conductPostMortem(diffCaptor.capture(), dossierCaptor.capture(), rulesCaptor.capture());
+
+        assertThat(diffCaptor.getValue()).doesNotContain("ghp_1234567890abcdef1234567890abcdef1234").doesNotContain("</remediation_diff>");
+        assertThat(dossierCaptor.getValue()).doesNotContain("</remediation_dossier>");
+        assertThat(rulesCaptor.getValue()).doesNotContain("</existing_learned_rules>");
     }
 }

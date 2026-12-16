@@ -73,4 +73,13 @@ class NativeDevAgentIT extends DevAgentIT {
         assertThat(result.exitCode()).isZero();
         assertThat(result.getOutput()).contains("--offline");
     }
+
+    @Test
+    @DisplayName("Given compiled CLI binary - when requesting plan --help - then exposes --offline and --yes flags cleanly")
+    void testNativePlanHelpExposesOfflineFlag(QuarkusMainLauncher launcher) {
+        LaunchResult result = launcher.launch("plan", "--help");
+
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.getOutput()).contains("--offline", "--yes");
+    }
 }

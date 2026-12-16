@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.model;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -14,7 +15,7 @@ class BranchNameTest {
     void givenValidTemplates_whenRendered_thenProducesSafeBranchNames() throws Exception {
         TaskId taskId = TaskId.of("TASK-501");
 
-        BranchName rendered = BranchName.render(null, taskId, "Add User Auth & Rate Limiting!!!");
+        BranchName rendered = BranchName.render("", taskId, "Add User Auth & Rate Limiting!!!");
         assertThat(rendered.value()).isEqualTo("feature/TASK-501-add-user-auth-rate-limiting");
         assertThat(rendered).hasToString("feature/TASK-501-add-user-auth-rate-limiting");
 
@@ -30,7 +31,7 @@ class BranchNameTest {
 
         assertThat(BranchName.forTask(taskId).value()).isEqualTo("feature/TASK-501");
 
-        ObjectMapper mapper = new ObjectMapper();
+        ObjectMapper mapper = JacksonTestFixture.objectMapper();
         String json = mapper.writeValueAsString(rendered);
         assertThat(mapper.readValue(json, BranchName.class)).isEqualTo(rendered);
     }
@@ -49,7 +50,5 @@ class BranchNameTest {
         assertThatThrownBy(() -> BranchName.of("feature//a")).isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> BranchName.of("feature/@{0}")).isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> BranchName.of("feature/with space")).isInstanceOf(SecurityException.class);
-        assertThatThrownBy(() -> BranchName.forTask(null)).isInstanceOf(SecurityException.class);
-        assertThatThrownBy(() -> BranchName.render(BranchName.DEFAULT_TEMPLATE, null, "slug")).isInstanceOf(SecurityException.class);
     }
 }

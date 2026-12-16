@@ -20,7 +20,6 @@ import java.util.concurrent.TimeUnit;
 
 import static guru.thomasweber.devagent.testutil.HierarchicalMemoryAssert.assertThatMemory;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class HierarchicalMemoryStoreTest {
 
@@ -82,7 +81,7 @@ class HierarchicalMemoryStoreTest {
     @DisplayName("Given blank or null inputs to pin methods - when passed - then handles gracefully")
     void testPinNullAndBlankInputs() {
         HierarchicalMemoryStore memory = new HierarchicalMemoryStore(TEST_SESSION);
-        memory.pinInvariants(null);
+        memory.pinInvariants("");
         memory.pinInvariants("   ");
         assertThat(memory.messages()).isEmpty();
     }
@@ -498,10 +497,10 @@ class HierarchicalMemoryStoreTest {
     }
 
     @Test
-    @DisplayName("Given null story and plan in pinTaskSpecification - when pinned - then uses fallback values")
-    void testPinTaskSpecificationNullDefaults() {
+    @DisplayName("Given blank story and plan in pinTaskSpecification - when pinned - then uses fallback values")
+    void testPinTaskSpecificationBlankDefaults() {
         HierarchicalMemoryStore memory = new HierarchicalMemoryStore(TEST_SESSION);
-        memory.pinTaskSpecification(null, null);
+        memory.pinTaskSpecification("", "");
 
         List<ChatMessage> messages = memory.messages();
         assertThat(messages).hasSize(1);
@@ -588,14 +587,14 @@ class HierarchicalMemoryStoreTest {
     }
 
     @Test
-    @DisplayName("Given duplicate SystemMessage and null task spec - when updating - then deduplicates and handles nulls")
-    void testDuplicateSystemMessageAndNullTaskSpec() {
+    @DisplayName("Given duplicate SystemMessage and blank task spec - when updating - then deduplicates and handles defaults")
+    void testDuplicateSystemMessageAndBlankTaskSpec() {
         HierarchicalMemoryStore memory = new HierarchicalMemoryStore(TEST_SESSION);
         memory.add(new SystemMessage("Invariant A"));
         memory.add(new SystemMessage("Invariant A")); // Duplicate
         assertThat(memory.messages()).hasSize(1);
 
-        memory.pinTaskSpecification(null, null);
+        memory.pinTaskSpecification("", "");
         assertThat(memory.messages()).hasSize(2);
 
         memory.add(new UserMessage("Scratch"));
@@ -622,10 +621,6 @@ class HierarchicalMemoryStoreTest {
         HierarchicalMemoryStore memory = new HierarchicalMemoryStore(session);
         assertThat(memory.id()).isEqualTo("task-42-custom");
         assertThat(memory.sessionId()).isEqualTo(session);
-
-        assertThatThrownBy(() -> new HierarchicalMemoryStore(null))
-            .isInstanceOf(NullPointerException.class)
-            .hasMessageContaining("sessionId cannot be null");
     }
 
     @Test

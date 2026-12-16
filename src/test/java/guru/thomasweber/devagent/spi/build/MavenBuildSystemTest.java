@@ -1,5 +1,7 @@
 package guru.thomasweber.devagent.spi.build;
 
+import guru.thomasweber.devagent.model.DependencyCoordinate;
+import guru.thomasweber.devagent.model.ErrorProneSpec;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -38,7 +40,8 @@ class MavenBuildSystemTest {
     @Test
     @DisplayName("Given null project root - when isApplicable checked - then returns false")
     void givenNullProjectRoot_whenIsApplicableChecked_thenReturnsFalse() {
-        assertThat(buildSystem.isApplicable(null)).isFalse();
+        assertThatThrownBy(() -> buildSystem.isApplicable(null))
+            .isInstanceOf(NullPointerException.class);
     }
 
     @Test
@@ -73,13 +76,14 @@ class MavenBuildSystemTest {
     @Test
     @DisplayName("Given null project root - when resolveExecutable called - then returns mvn")
     void givenNullProjectRoot_whenResolveExecutableCalled_thenReturnsMvn() {
-        assertThat(buildSystem.resolveExecutable(null)).isEqualTo("mvn");
+        assertThatThrownBy(() -> buildSystem.resolveExecutable(null))
+            .isInstanceOf(NullPointerException.class);
     }
 
     @Test
     @DisplayName("Given single-module project - when buildCompileCommand called - then generates batch test-compile with target-agent and no -pl")
     void givenSingleModuleProject_whenBuildCompileCommandCalled_thenGeneratesBatchTestCompileWithTargetAgentAndNoPl(@TempDir Path tempDir) {
-        List<String> command = buildSystem.buildCompileCommand(tempDir, null, null);
+        List<String> command = buildSystem.buildCompileCommand(tempDir, "", "");
 
         assertThat(command)
             .contains("mvn", "-B", "-Dproject.build.directory=target-agent", "test-compile")
@@ -103,9 +107,9 @@ class MavenBuildSystemTest {
     }
 
     @Test
-    @DisplayName("Given null parser - when instantiated - then falls back to default parser")
-    void givenNullParser_whenInstantiated_thenFallsBackToDefaultParser() {
-        MavenBuildSystem custom = new MavenBuildSystem(null);
+    @DisplayName("Given default constructor - when instantiated - then uses default parser")
+    void givenDefaultConstructor_whenInstantiated_thenUsesDefaultParser() {
+        MavenBuildSystem custom = new MavenBuildSystem();
         assertThat(custom.sanitizeOutput("clean", "").cleanStdout()).isEqualTo("clean");
     }
 
@@ -126,7 +130,7 @@ class MavenBuildSystemTest {
     @Test
     @DisplayName("Given single-module with testPattern - when buildTestCommand called - then injects test goal, pattern, and Surefire memory args")
     void givenSingleModuleWithTestPattern_whenBuildTestCommandCalled_thenInjectsTestGoalPatternAndSurefireMemoryArgs(@TempDir Path tempDir) {
-        List<String> command = buildSystem.buildTestCommand(tempDir, null, "MyServiceTest", "target-agent");
+        List<String> command = buildSystem.buildTestCommand(tempDir, "", "MyServiceTest", "target-agent");
 
         assertThat(command)
             .contains(
@@ -161,7 +165,7 @@ class MavenBuildSystemTest {
     @Test
     @DisplayName("Given blank testPattern - when buildTestCommand called - then omits -Dtest flag")
     void givenBlankTestPattern_whenBuildTestCommandCalled_thenOmitsDtestFlag(@TempDir Path tempDir) {
-        List<String> command = buildSystem.buildTestCommand(tempDir, null, "  ", null);
+        List<String> command = buildSystem.buildTestCommand(tempDir, "", "  ", "");
 
         assertThat(command)
             .contains("mvn", "-B", "-Dproject.build.directory=target-agent", "test")
@@ -266,14 +270,14 @@ class MavenBuildSystemTest {
     }
 
     @Test
-    @DisplayName("Given null or empty logs - when sanitizeOutput called - then handles gracefully without exception")
-    void givenNullOrEmptyLogs_whenSanitizeOutputCalled_thenHandlesGracefullyWithoutException() {
-        SanitizedLog logNull = buildSystem.sanitizeOutput(null, null);
-        assertThat(logNull.hasErrors()).isFalse();
-        assertThat(logNull.errorCount()).isZero();
-        assertThat(logNull.errorLines()).isEmpty();
-        assertThat(logNull.cleanStdout()).isEmpty();
-        assertThat(logNull.cleanStderr()).isEmpty();
+    @DisplayName("Given empty or blank logs - when sanitizeOutput called - then handles gracefully without exception")
+    void givenEmptyOrBlankLogs_whenSanitizeOutputCalled_thenHandlesGracefullyWithoutException() {
+        SanitizedLog logEmpty = buildSystem.sanitizeOutput("", "");
+        assertThat(logEmpty.hasErrors()).isFalse();
+        assertThat(logEmpty.errorCount()).isZero();
+        assertThat(logEmpty.errorLines()).isEmpty();
+        assertThat(logEmpty.cleanStdout()).isEmpty();
+        assertThat(logEmpty.cleanStderr()).isEmpty();
 
         SanitizedLog logBlank = buildSystem.sanitizeOutput("   ", "   ");
         assertThat(logBlank.hasErrors()).isFalse();
@@ -380,8 +384,8 @@ class MavenBuildSystemTest {
     @Test
     @DisplayName("Given blank targetDir - when buildCompileCommand and buildTestCommand called - then falls back to DEFAULT_TARGET_DIR")
     void givenBlankTargetDir_whenCommandsBuilt_thenFallsBackToDefaultTargetDir(@TempDir Path tempDir) {
-        List<String> compileCmd = buildSystem.buildCompileCommand(tempDir, null, "   ");
-        List<String> testCmd = buildSystem.buildTestCommand(tempDir, null, null, "   ");
+        List<String> compileCmd = buildSystem.buildCompileCommand(tempDir, "", "   ");
+        List<String> testCmd = buildSystem.buildTestCommand(tempDir, "", "", "   ");
 
         assertThat(compileCmd).contains("-Dproject.build.directory=target-agent");
         assertThat(testCmd).contains("-Dproject.build.directory=target-agent");
@@ -401,19 +405,19 @@ class MavenBuildSystemTest {
 
         assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, "sub/../escape", "*Test", "target-agent"))
             .isInstanceOf(SecurityException.class);
-        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, null, "FooTest && id", "target-agent"))
+        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, "", "FooTest && id", "target-agent"))
             .isInstanceOf(SecurityException.class);
-        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, null, "-Dexec=calc", "target-agent"))
+        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, "", "-Dexec=calc", "target-agent"))
             .isInstanceOf(SecurityException.class);
-        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, null, "FooTest%PATH%", "target-agent"))
+        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, "", "FooTest%PATH%", "target-agent"))
             .isInstanceOf(SecurityException.class);
-        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, null, "${env.SECRET}", "target-agent"))
+        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, "", "${env.SECRET}", "target-agent"))
             .isInstanceOf(SecurityException.class);
-        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, null, "$(id)", "target-agent"))
+        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, "", "$(id)", "target-agent"))
             .isInstanceOf(SecurityException.class);
-        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, null, "Foo..BarTest", "target-agent"))
+        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, "", "Foo..BarTest", "target-agent"))
             .isInstanceOf(SecurityException.class);
-        assertThat(BackendBuildSystem.normalizeModulePath(null, "sub/mod/"))
+        assertThat(BackendBuildSystem.normalizeModulePath(tempDir, "sub/mod/"))
             .contains("sub/mod");
         assertThatThrownBy(() -> BackendBuildSystem.normalizeModulePath(tempDir, "C:\\evil"))
             .isInstanceOf(SecurityException.class);
@@ -422,7 +426,8 @@ class MavenBuildSystemTest {
     @Test
     @DisplayName("Given pom.xml with sonar.projectKey, without key, or symlinked - when resolveSonarProjectKey called - then handles cleanly")
     void givenPomXmlVariants_whenResolveSonarProjectKeyCalled_thenReturnsExpectedKey(@TempDir Path tempDir) throws Exception {
-        assertThat(buildSystem.resolveSonarProjectKey(null)).isEmpty();
+        assertThatThrownBy(() -> buildSystem.resolveSonarProjectKey(null))
+            .isInstanceOf(NullPointerException.class);
         assertThat(buildSystem.resolveSonarProjectKey(tempDir)).isEmpty();
 
         Path pom = tempDir.resolve("pom.xml");
@@ -437,5 +442,153 @@ class MavenBuildSystemTest {
         Files.delete(pom);
         Files.createSymbolicLink(pom, realPom);
         assertThat(buildSystem.resolveSonarProjectKey(tempDir)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Given multi-module reactor with -pl module -am and ErrorProneSpec - when buildCompileCommand called - then preserves -pl -am with reactor errorprone-pom.xml")
+    void givenMultiModuleReactor_whenBuildCompileCommandWithErrorProne_thenPreservesPlAndAm(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"), """
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.example</groupId>
+              <artifactId>reactor</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <modules>
+                <module>core</module>
+                <module>app</module>
+              </modules>
+            </project>
+            """);
+        Path core = Files.createDirectories(tempDir.resolve("core"));
+        Files.writeString(core.resolve("pom.xml"), """
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+              <modelVersion>4.0.0</modelVersion>
+              <parent><groupId>org.example</groupId><artifactId>reactor</artifactId><version>1.0.0</version></parent>
+              <artifactId>core</artifactId>
+            </project>
+            """);
+        Path app = Files.createDirectories(tempDir.resolve("app"));
+        Files.writeString(app.resolve("pom.xml"), """
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+              <modelVersion>4.0.0</modelVersion>
+              <parent><groupId>org.example</groupId><artifactId>reactor</artifactId><version>1.0.0</version></parent>
+              <artifactId>app</artifactId>
+            </project>
+            """);
+
+        ErrorProneSpec spec = ErrorProneSpec.builder()
+            .enabled(true)
+            .groupId("com.google.errorprone")
+            .artifactId("error_prone_core")
+            .version("2.51.0")
+            .compilerArgs(List.of("-Xplugin:ErrorProne"))
+            .build();
+
+        List<String> cmd = buildSystem.buildCompileCommand(tempDir, "app", "target-agent", spec);
+
+        assertThat(cmd)
+            .contains("-f", tempDir.resolve("target-agent/errorprone-pom.xml").toString(), "-pl", "-am", "test-compile");
+    }
+
+    @Test
+    @DisplayName("Given disabled ErrorProneSpec or parent-only pom - when buildCompileCommand called - then falls back to standard compile command")
+    void givenDisabledSpecOrParentOnlyPom_whenBuildCompileCommand_thenFallsBackCleanly(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"), """
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+            </project>
+            """);
+        ErrorProneSpec spec = ErrorProneSpec.builder()
+            .enabled(true)
+            .groupId("com.google.errorprone")
+            .artifactId("error_prone_core")
+            .version("2.51.0")
+            .compilerArgs(List.of("-Xplugin:ErrorProne"))
+            .build();
+
+        assertThat(buildSystem.buildCompileCommand(tempDir, "", "target-agent", spec))
+            .contains("test-compile")
+            .doesNotContain("-f");
+        assertThat(buildSystem.buildCompileCommand(tempDir, "", "target-agent", spec.toBuilder().enabled(false).build()))
+            .contains("test-compile")
+            .doesNotContain("-f");
+    }
+
+    @Test
+    @DisplayName("Given unified diff - when MavenBuildSystem.extractChangedDependencies called - then delegates to extractor")
+    void givenPomDiff_whenExtractChangedDependencies_thenDelegatesCleanly(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"), "<project><properties><log4j.version>2.14.1</log4j.version></properties></project>");
+        String diff = """
+            diff --git a/pom.xml b/pom.xml
+            --- a/pom.xml
+            +++ b/pom.xml
+            @@ -1,0 +1,5 @@
+            +<dependency>
+            +  <groupId>org.apache.logging.log4j</groupId>
+            +  <artifactId>log4j-core</artifactId>
+            +  <version>${log4j.version}</version>
+            +</dependency>
+            """;
+        assertThat(buildSystem.extractChangedDependencies(diff, tempDir))
+            .containsExactly(new DependencyCoordinate("Maven", "org.apache.logging.log4j:log4j-core", "2.14.1"));
+    }
+
+    @Test
+    @DisplayName("Given single-module pom and ErrorProneSpec - when buildCompileCommand called without modulePath - then uses module ephemeral pom")
+    void givenSingleModuleAndErrorProneSpec_whenBuildCompileCommand_thenUsesModuleEphemeralPom(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"), """
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.example</groupId>
+              <artifactId>app</artifactId>
+              <version>1.0.0</version>
+            </project>
+            """);
+        Files.writeString(tempDir.resolve("mvnw"), "#!/bin/sh\nexit 0\n");
+
+        ErrorProneSpec spec = ErrorProneSpec.builder()
+            .enabled(true)
+            .groupId("com.google.errorprone")
+            .artifactId("error_prone_core")
+            .version("2.51.0")
+            .compilerArgs(List.of("-Xplugin:ErrorProne"))
+            .build();
+
+        List<String> cmd = buildSystem.buildCompileCommand(tempDir, "", "target-ep", spec);
+
+        assertThat(cmd)
+            .contains("-f", tempDir.resolve("target-ep/errorprone-pom.xml").toString(), "test-compile")
+            .anyMatch(arg -> arg.startsWith("-Dproject.build.directory=") && arg.endsWith("target-ep"));
+        assertThat(buildSystem.buildCompileCommand(tempDir, "", "target-ep", spec.toBuilder().enabled(false).build()))
+            .contains(tempDir.resolve("mvnw").toString(), "-B", "test-compile")
+            .doesNotContain("-f");
+        assertThatThrownBy(() -> buildSystem.buildCompileCommand(null, "services/a", "target-ep", spec))
+            .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    @DisplayName("Given pom.xml variants and missing key - when resolveSonarProjectKey called - then handles safely")
+    void givenPomVariants_whenResolveSonarProjectKey_thenHandlesSafely(@TempDir Path tempDir) throws Exception {
+        assertThatThrownBy(() -> buildSystem.resolveSonarProjectKey(null))
+            .isInstanceOf(NullPointerException.class);
+        assertThat(buildSystem.resolveSonarProjectKey(tempDir)).isEmpty();
+
+        Files.writeString(tempDir.resolve("pom.xml"), "<project></project>");
+        assertThat(buildSystem.resolveSonarProjectKey(tempDir)).isEmpty();
+
+        Files.writeString(tempDir.resolve("pom.xml"), "<project><properties><sonar.projectKey>   </sonar.projectKey></properties></project>");
+        assertThat(buildSystem.resolveSonarProjectKey(tempDir)).isEmpty();
+
+        Files.writeString(tempDir.resolve("pom.xml"), "<project><properties><sonar.projectKey>org_demo</sonar.projectKey></properties></project>");
+        assertThat(buildSystem.resolveSonarProjectKey(tempDir)).contains("org_demo");
+
+        Path linkDir = Files.createDirectories(tempDir.resolve("linked"));
+        Files.createSymbolicLink(linkDir.resolve("pom.xml"), tempDir.resolve("pom.xml"));
+        assertThat(buildSystem.resolveSonarProjectKey(linkDir)).isEmpty();
     }
 }

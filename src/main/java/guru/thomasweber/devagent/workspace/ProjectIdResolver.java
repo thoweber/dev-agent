@@ -9,11 +9,10 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Resolves a persistent, isolated project coordinate from Git remote configuration or workspace path.
@@ -22,6 +21,7 @@ import static java.util.Objects.nonNull;
 public class ProjectIdResolver {
 
     private static final Pattern SCP_PATTERN = Pattern.compile("^(?:[\\w.-]+@)?([\\w.-]+):(.+)$");
+    private static final String UNKNOWN_COORDINATE = "unknown";
 
     private final WorkspaceContextResolver workspaceResolver;
     private final SubprocessExecutor subprocessExecutor;
@@ -54,25 +54,24 @@ public class ProjectIdResolver {
     }
 
     public String resolveCoordinate(Path rootPath) {
-        if (isNull(rootPath)) {
-            return computeLocalFallback(null);
-        }
-        String remote = probeGitRemote(rootPath);
-        if (nonNull(remote) && !remote.isBlank()) {
-            return normalizeRemote(remote);
+        Objects.requireNonNull(rootPath, "rootPath must not be null");
+        Optional<String> remote = probeGitRemote(rootPath);
+        if (remote.isPresent() && !remote.get().isBlank()) {
+            return normalizeRemote(remote.get());
         }
         return computeLocalFallback(rootPath);
     }
 
     public String normalizeRemote(String remoteUrl) {
-        if (isNull(remoteUrl) || remoteUrl.isBlank()) {
-            return "unknown";
+        Objects.requireNonNull(remoteUrl, "remoteUrl must not be null");
+        if (remoteUrl.isBlank()) {
+            return UNKNOWN_COORDINATE;
         }
         String clean = remoteUrl.trim();
-        HostAndPath parsed = parseHostAndPath(clean);
-        if (nonNull(parsed)) {
-            String host = parsed.host().toLowerCase(Locale.ROOT);
-            String path = cleanPath(parsed.path());
+        Optional<HostAndPath> parsed = parseHostAndPath(clean);
+        if (parsed.isPresent()) {
+            String host = parsed.get().host().toLowerCase(Locale.ROOT);
+            String path = cleanPath(parsed.get().path());
             return host + "/" + path;
         }
 
@@ -81,21 +80,21 @@ public class ProjectIdResolver {
 
     private record HostAndPath(String host, String path) {}
 
-    private HostAndPath parseHostAndPath(String clean) {
+    private Optional<HostAndPath> parseHostAndPath(String clean) {
         if (isWindowsDrivePath(clean)) {
-            return null;
+            return Optional.empty();
         }
         int schemeIdx = clean.indexOf("://");
         if (schemeIdx < 0) {
             Matcher scpMatcher = SCP_PATTERN.matcher(clean);
             if (scpMatcher.matches()) {
-                return new HostAndPath(scpMatcher.group(1), scpMatcher.group(2));
+                return Optional.of(new HostAndPath(scpMatcher.group(1), scpMatcher.group(2)));
             }
             return parseUrlAuthorityAndPath(clean);
         }
         String scheme = clean.substring(0, schemeIdx);
         if (!isValidScheme(scheme)) {
-            return null;
+            return Optional.empty();
         }
         return parseUrlAuthorityAndPath(clean.substring(schemeIdx + 3));
     }
@@ -113,10 +112,10 @@ public class ProjectIdResolver {
         return true;
     }
 
-    private static HostAndPath parseUrlAuthorityAndPath(String remainder) {
+    private static Optional<HostAndPath> parseUrlAuthorityAndPath(String remainder) {
         int slashIdx = remainder.indexOf('/');
         if (slashIdx <= 0 || slashIdx == remainder.length() - 1) {
-            return null;
+            return Optional.empty();
         }
         String authority = remainder.substring(0, slashIdx);
         String path = remainder.substring(slashIdx + 1);
@@ -125,37 +124,37 @@ public class ProjectIdResolver {
         if (atIdx >= 0) {
             hostPort = authority.substring(atIdx + 1);
         }
-        String host = extractHost(hostPort);
-        if (isNull(host)) {
-            return null;
+        Optional<String> host = extractHost(hostPort);
+        if (host.isEmpty()) {
+            return Optional.empty();
         }
-        return new HostAndPath(host, path);
+        return Optional.of(new HostAndPath(host.get(), path));
     }
 
-    private static String extractHost(String hostPort) {
+    private static Optional<String> extractHost(String hostPort) {
         if (hostPort.isEmpty()) {
-            return null;
+            return Optional.empty();
         }
         if (hostPort.startsWith("[")) {
             int closeBracket = hostPort.indexOf(']');
             if (closeBracket <= 1) {
-                return null;
+                return Optional.empty();
             }
             String ipv6 = hostPort.substring(0, closeBracket + 1);
             String after = hostPort.substring(closeBracket + 1);
             if (after.isEmpty() || isValidPortSuffix(after)) {
-                return ipv6;
+                return Optional.of(ipv6);
             }
-            return null;
+            return Optional.empty();
         }
         int colonIdx = hostPort.indexOf(':');
         if (colonIdx < 0) {
-            return hostPort;
+            return Optional.of(hostPort);
         }
         if (colonIdx == 0 || !isValidPortSuffix(hostPort.substring(colonIdx))) {
-            return null;
+            return Optional.empty();
         }
-        return hostPort.substring(0, colonIdx);
+        return Optional.of(hostPort.substring(0, colonIdx));
     }
 
     private static boolean isValidPortSuffix(String suffix) {
@@ -191,7 +190,7 @@ public class ProjectIdResolver {
         return p;
     }
 
-    private String probeGitRemote(Path rootPath) {
+    private Optional<String> probeGitRemote(Path rootPath) {
         ProcessResult result = subprocessExecutor.execute(
             List.of("git", "config", "--get", "remote.origin.url"),
             rootPath,
@@ -200,17 +199,14 @@ public class ProjectIdResolver {
         if (result.isSuccess()) {
             String remote = result.stdOut().trim();
             if (remote.isBlank()) {
-                return null;
+                return Optional.empty();
             }
-            return remote;
+            return Optional.of(remote);
         }
-        return null;
+        return Optional.empty();
     }
 
     private String computeLocalFallback(Path rootPath) {
-        if (isNull(rootPath)) {
-            return "unknown";
-        }
         Path targetPath;
         try {
             targetPath = rootPath.toRealPath();

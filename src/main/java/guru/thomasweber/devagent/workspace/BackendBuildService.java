@@ -1,8 +1,12 @@
 package guru.thomasweber.devagent.workspace;
 
+import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.DependencyCoordinate;
+import guru.thomasweber.devagent.model.ErrorProneSpec;
 import guru.thomasweber.devagent.spi.build.BackendBuildSystem;
 import guru.thomasweber.devagent.spi.build.SanitizedLog;
+import guru.thomasweber.devagent.spi.framework.BackendFrameworkConvention;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
@@ -12,11 +16,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
-
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Application service orchestrating backend build execution across dynamic build systems (Axis 1 SPI).
@@ -70,15 +70,20 @@ public class BackendBuildService {
      * @return SanitizedLog containing exit code, clean stdout/stderr, and isolated error lines
      */
     public SanitizedLog compile(Path projectRoot, String modulePath, String targetDir) {
-        Path effectiveRoot = Objects.requireNonNullElseGet(projectRoot, this::resolveActiveRoot);
         String effectiveTarget = TargetDir.of(targetDir).value();
-        String safeModule = BackendBuildSystem.normalizeModulePath(effectiveRoot, modulePath).orElse(null);
-        ensureExcludes(effectiveRoot, effectiveTarget);
+        String safeModule = BackendBuildSystem.normalizeModulePath(projectRoot, modulePath).orElse("");
+        ensureExcludes(effectiveTarget);
 
-        BackendBuildSystem buildSystem = resolveBuildSystem(effectiveRoot);
-        List<String> command = buildSystem.buildCompileCommand(effectiveRoot, safeModule, effectiveTarget);
+        BackendBuildSystem buildSystem = resolveBuildSystem(projectRoot);
+        Optional<ErrorProneSpec> errorProneSpec = resolveErrorProneSpec(projectRoot);
+        List<String> command;
+        if (errorProneSpec.isPresent()) {
+            command = buildSystem.buildCompileCommand(projectRoot, safeModule, effectiveTarget, errorProneSpec.get());
+        } else {
+            command = buildSystem.buildCompileCommand(projectRoot, safeModule, effectiveTarget);
+        }
 
-        return executeAndSanitize(buildSystem, command, effectiveRoot);
+        return executeAndSanitize(buildSystem, command, projectRoot);
     }
 
     /**
@@ -102,22 +107,30 @@ public class BackendBuildService {
      * @return SanitizedLog containing exit code, clean stdout/stderr, and isolated error lines
      */
     public SanitizedLog test(Path projectRoot, String modulePath, String testPattern, String targetDir) {
-        Path effectiveRoot = Objects.requireNonNullElseGet(projectRoot, this::resolveActiveRoot);
         String effectiveTarget = TargetDir.of(targetDir).value();
-        String safeModule = BackendBuildSystem.normalizeModulePath(effectiveRoot, modulePath).orElse(null);
-        String safePattern = BackendBuildSystem.normalizeTestPattern(testPattern).orElse(null);
-        ensureExcludes(effectiveRoot, effectiveTarget);
+        String safeModule = BackendBuildSystem.normalizeModulePath(projectRoot, modulePath).orElse("");
+        String safePattern = BackendBuildSystem.normalizeTestPattern(testPattern).orElse("");
+        ensureExcludes(effectiveTarget);
 
-        BackendBuildSystem buildSystem = resolveBuildSystem(effectiveRoot);
-        List<String> command = buildSystem.buildTestCommand(effectiveRoot, safeModule, safePattern, effectiveTarget);
+        BackendBuildSystem buildSystem = resolveBuildSystem(projectRoot);
+        List<String> baseCommand = buildSystem.buildTestCommand(projectRoot, safeModule, safePattern, effectiveTarget);
+        List<String> command = appendFrameworkTestFlags(projectRoot, baseCommand);
 
-        return executeAndSanitize(buildSystem, command, effectiveRoot);
+        return executeAndSanitize(buildSystem, command, projectRoot);
+    }
+
+    public List<DependencyCoordinate> extractChangedDependencies(Path projectRoot, String unifiedDiff) {
+        if (unifiedDiff.isBlank()) {
+            return List.of();
+        }
+        Optional<BackendBuildSystem> buildSystem = resolveBuildSystemOptional(projectRoot);
+        if (buildSystem.isPresent()) {
+            return buildSystem.get().extractChangedDependencies(unifiedDiff, projectRoot);
+        }
+        return List.of();
     }
 
     public boolean hasApplicableBuildSystem(Path projectRoot) {
-        if (isNull(projectRoot)) {
-            return false;
-        }
         if (contextResolver.hasRegisteredBackendBuildSystems()) {
             return contextResolver.resolveBackendBuildSystem(projectRoot).isPresent();
         }
@@ -125,9 +138,6 @@ public class BackendBuildService {
     }
 
     public Optional<String> resolveSonarProjectKey(Path projectRoot) {
-        if (isNull(projectRoot)) {
-            return Optional.empty();
-        }
         if (contextResolver.hasRegisteredBackendBuildSystems()) {
             return contextResolver.resolveBackendBuildSystem(projectRoot)
                 .flatMap(buildSystem -> buildSystem.resolveSonarProjectKey(projectRoot));
@@ -139,13 +149,19 @@ public class BackendBuildService {
         return Optional.empty();
     }
 
+    public SanitizedLog sanitizeBuildLog(int exitCode, String rawStdout, String rawStderr) {
+        return fallbackSanitize(exitCode, rawStdout, rawStderr);
+    }
+
     public SanitizedLog sanitizeBuildLog(Path projectRoot, int exitCode, String rawStdout, String rawStderr) {
-        String safeStdout = Objects.requireNonNullElse(rawStdout, "");
-        String safeStderr = Objects.requireNonNullElse(rawStderr, "");
         Optional<BackendBuildSystem> buildSystem = resolveBuildSystemOptional(projectRoot);
         if (buildSystem.isPresent()) {
-            return buildSystem.get().sanitizeOutput(exitCode, safeStdout, safeStderr);
+            return buildSystem.get().sanitizeOutput(exitCode, rawStdout, rawStderr);
         }
+        return fallbackSanitize(exitCode, rawStdout, rawStderr);
+    }
+
+    private static SanitizedLog fallbackSanitize(int exitCode, String safeStdout, String safeStderr) {
         List<String> lines = new ArrayList<>();
         if (!safeStdout.isBlank()) {
             lines.addAll(safeStdout.lines().map(String::trim).filter(line -> !line.isEmpty()).toList());
@@ -160,34 +176,68 @@ public class BackendBuildService {
     }
 
     private Optional<BackendBuildSystem> resolveBuildSystemOptional(Path projectRoot) {
-        if (isNull(projectRoot) || !contextResolver.hasRegisteredBackendBuildSystems()) {
+        if (!contextResolver.hasRegisteredBackendBuildSystems()) {
             return Optional.empty();
         }
         return contextResolver.resolveBackendBuildSystem(projectRoot);
     }
 
     public static boolean hasBackendBuildMarker(Path projectRoot) {
-        return nonNull(projectRoot)
-            && (Files.isRegularFile(projectRoot.resolve("pom.xml"))
-                || Files.isRegularFile(projectRoot.resolve("build.gradle"))
-                || Files.isRegularFile(projectRoot.resolve("build.gradle.kts")));
+        return Files.isRegularFile(projectRoot.resolve("pom.xml"))
+            || Files.isRegularFile(projectRoot.resolve("build.gradle"))
+            || Files.isRegularFile(projectRoot.resolve("build.gradle.kts"));
     }
 
     private Path resolveActiveRoot() {
-        return Objects.requireNonNullElseGet(contextResolver.resolveExecutionRoot(), contextResolver::resolveRepoRoot);
+        return contextResolver.resolveExecutionRoot();
     }
 
     private String resolveConfiguredTargetDir() {
-        Path configFile = contextResolver.resolveConfigFile();
-        if (isNull(configFile) || !Files.isRegularFile(configFile)) {
-            return TargetDir.DEFAULT_VALUE;
-        }
-        String configured = configLoader.load(configFile).build().backend().targetDir();
-        return TargetDir.of(configured).value();
+        return TargetDir.of(loadWorkspaceConfig().build().backend().targetDir()).value();
     }
 
-    private void ensureExcludes(Path effectiveRoot, String targetDir) {
-        Path repoRoot = Objects.requireNonNullElse(contextResolver.resolveRepoRoot(), effectiveRoot);
+    private DevAgentConfig loadWorkspaceConfig() {
+        Path configFile = contextResolver.resolveConfigFile();
+        if (!Files.isRegularFile(configFile)) {
+            return configLoader.loadFromYaml("");
+        }
+        return configLoader.load(configFile);
+    }
+
+    private Optional<ErrorProneSpec> resolveErrorProneSpec(Path effectiveRoot) {
+        Optional<BackendFrameworkConvention> convention = contextResolver.resolveBackendFrameworkConvention(effectiveRoot);
+        if (convention.isEmpty()) {
+            return Optional.empty();
+        }
+        DevAgentConfig.BuildConfig.BackendBuildConfig.ErrorProneConfig epConfig = loadWorkspaceConfig()
+            .build()
+            .backend()
+            .errorProne();
+        if (!epConfig.enabled()) {
+            return Optional.empty();
+        }
+        return convention.get().getErrorProneSpec(epConfig.version());
+    }
+
+    private List<String> appendFrameworkTestFlags(Path effectiveRoot, List<String> baseCommand) {
+        Optional<BackendFrameworkConvention> convention = contextResolver.resolveBackendFrameworkConvention(effectiveRoot);
+        if (convention.isEmpty()) {
+            return baseCommand;
+        }
+        if (loadWorkspaceConfig().build().backend().devServices().enabled()) {
+            return baseCommand;
+        }
+        List<String> flags = convention.get().getTestExecutionFlags();
+        if (flags.isEmpty()) {
+            return baseCommand;
+        }
+        List<String> combined = new ArrayList<>(baseCommand);
+        combined.addAll(flags);
+        return Collections.unmodifiableList(combined);
+    }
+
+    private void ensureExcludes(String targetDir) {
+        Path repoRoot = contextResolver.resolveRepoRoot();
         gitExcludeManager.ensureExcluded(repoRoot, targetDir);
     }
 

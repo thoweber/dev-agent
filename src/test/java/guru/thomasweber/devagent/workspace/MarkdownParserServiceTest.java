@@ -1,9 +1,10 @@
-package guru.thomasweber.devagent.cognitive;
+package guru.thomasweber.devagent.workspace;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -12,11 +13,11 @@ class MarkdownParserServiceTest {
     private final MarkdownParserService parserService = new MarkdownParserService();
 
     @Test
-    @DisplayName("Given null or blank raw markdown - when parsing - then returns empty metadata and sections")
-    void givenNullOrBlankMarkdown_whenParsing_thenReturnsEmpty() {
-        MarkdownParserService.ParsedMarkdown nullResult = parserService.parse(null);
-        assertThat(nullResult.metadata()).isEmpty();
-        assertThat(nullResult.sections()).isEmpty();
+    @DisplayName("Given empty or blank raw markdown - when parsing - then returns empty metadata and sections")
+    void givenEmptyOrBlankMarkdown_whenParsing_thenReturnsEmpty() {
+        MarkdownParserService.ParsedMarkdown emptyResult = parserService.parse("");
+        assertThat(emptyResult.metadata()).isEmpty();
+        assertThat(emptyResult.sections()).isEmpty();
 
         MarkdownParserService.ParsedMarkdown blankResult = parserService.parse("   \n\t  ");
         assertThat(blankResult.metadata()).isEmpty();
@@ -144,9 +145,9 @@ class MarkdownParserServiceTest {
     }
 
     @Test
-    @DisplayName("Given null collections in ParsedMarkdown - when constructing - then falls back to empty immutable collections")
-    void givenNullCollections_whenConstructingParsedMarkdown_thenDefaultsToEmpty() {
-        MarkdownParserService.ParsedMarkdown parsed = new MarkdownParserService.ParsedMarkdown(null, null);
+    @DisplayName("Given empty collections in ParsedMarkdown - when constructing - then stores unmodifiable copies")
+    void givenEmptyCollections_whenConstructingParsedMarkdown_thenStoresImmutableCopies() {
+        MarkdownParserService.ParsedMarkdown parsed = new MarkdownParserService.ParsedMarkdown(Map.of(), List.of());
         assertThat(parsed.metadata()).isEmpty();
         assertThat(parsed.sections()).isEmpty();
     }

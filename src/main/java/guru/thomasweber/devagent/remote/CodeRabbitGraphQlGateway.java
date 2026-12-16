@@ -128,8 +128,8 @@ public class CodeRabbitGraphQlGateway {
 
     @Inject
     public CodeRabbitGraphQlGateway(RemoteClientFactory clientFactory, SecretRedactionFilter secretFilter) {
-        this.clientFactory = Objects.requireNonNullElseGet(clientFactory, RemoteClientFactory::new);
-        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
+        this.clientFactory = clientFactory;
+        this.secretFilter = secretFilter;
     }
 
     public CodeRabbitGraphQlGateway() {
@@ -143,7 +143,7 @@ public class CodeRabbitGraphQlGateway {
         String headSha
     ) {
         GitHubRestClient restClient = clientFactory.createGitHubRestClient(coord.apiBaseUrl());
-        String authHeader = RemoteAuthHeaders.formatBearerAuth(token);
+        String authHeader = RemoteAuthHeaders.formatBearerAuth(token).orElse("");
 
         List<GitHubDtos.CommitStatusResponse> statuses = Objects.requireNonNullElse(
             restClient.listCommitStatuses(authHeader, coord.owner(), coord.repo(), headSha, 100),
@@ -161,12 +161,9 @@ public class CodeRabbitGraphQlGateway {
         List<GitHubDtos.IssueCommentResponse> comments = fetchAllIssueComments(restClient, authHeader, coord, prNumber);
         for (int i = comments.size() - 1; i >= 0; i--) {
             GitHubDtos.IssueCommentResponse comment = comments.get(i);
-            String login = "";
-            if (nonNull(comment.user())) {
-                login = Objects.toString(comment.user().login(), "").toLowerCase(Locale.ROOT);
-            }
+            String login = comment.user().login().toLowerCase(Locale.ROOT);
             if (login.contains("coderabbit")) {
-                String body = Objects.toString(comment.body(), "").toLowerCase(Locale.ROOT);
+                String body = comment.body().toLowerCase(Locale.ROOT);
                 if (body.contains("currently processing new changes in this pr") || body.contains("review in progress")) {
                     return CodeRabbitPresenceState.IN_PROGRESS;
                 }
@@ -178,7 +175,7 @@ public class CodeRabbitGraphQlGateway {
 
     public List<ReviewThread> fetchAllReviewThreads(GitHubCoordinate coord, String token, long prNumber) {
         GitHubGraphQlClient graphQlClient = clientFactory.createGitHubGraphQlClient(coord.graphqlUrl());
-        String authHeader = RemoteAuthHeaders.formatBearerAuth(token);
+        String authHeader = RemoteAuthHeaders.formatBearerAuth(token).orElse("");
         List<ReviewThread> all = new ArrayList<>();
         String cursor = null;
         Set<String> seenCursors = new HashSet<>();
@@ -214,7 +211,7 @@ public class CodeRabbitGraphQlGateway {
 
     public void replyAndResolveThread(GitHubCoordinate coord, String token, String threadId, String body) {
         GitHubGraphQlClient graphQlClient = clientFactory.createGitHubGraphQlClient(coord.graphqlUrl());
-        String authHeader = RemoteAuthHeaders.formatBearerAuth(token);
+        String authHeader = RemoteAuthHeaders.formatBearerAuth(token).orElse("");
         String scrubbedBody = secretFilter.sanitize(body).value();
         JsonNode replyResp = graphQlClient.execute(
             authHeader,
@@ -279,11 +276,11 @@ public class CodeRabbitGraphQlGateway {
             pageInfo = nestedConn.path(FIELD_PAGE_INFO);
         }
 
-        Integer line = null;
+        int line = 0;
         if (threadNode.path("line").isInt()) {
             line = threadNode.path("line").asInt();
         }
-        Integer originalLine = null;
+        int originalLine = 0;
         if (threadNode.path("originalLine").isInt()) {
             originalLine = threadNode.path("originalLine").asInt();
         }
@@ -308,7 +305,7 @@ public class CodeRabbitGraphQlGateway {
             String login = author.path("login").asText("unknown");
             String typeName = author.path("__typename").asText("");
             boolean bot = isBotLogin(login, typeName);
-            Instant createdAt = parseInstantSafely(c.path("createdAt").asText(null));
+            Instant createdAt = parseInstantSafely(c.path("createdAt").asText(""));
             target.add(ReviewComment.builder()
                 .id(c.path("id").asText(""))
                 .authorLogin(login)
@@ -328,7 +325,7 @@ public class CodeRabbitGraphQlGateway {
     }
 
     private static Instant parseInstantSafely(String raw) {
-        if (isNull(raw) || raw.isBlank()) {
+        if (raw.isBlank()) {
             return Instant.EPOCH;
         }
         try {

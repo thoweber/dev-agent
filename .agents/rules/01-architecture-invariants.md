@@ -1,6 +1,6 @@
 # dev-agent Core Architecture Invariants
 
-> **Master Architecture Reference:** Consult `PROJECT_CONTEXT.md` and `docs/adr/index.md` (ADR-001 through ADR-013).
+> **Master Architecture Reference:** Consult [PROJECT_CONTEXT.md](../../PROJECT_CONTEXT.md), [ARCHITECTURE.md](../../ARCHITECTURE.md), and [docs/adr/index.md](../../docs/adr/index.md) (ADR-001 through ADR-018).
 
 ## 1. Zero-Knowledge Engine vs. Knowledge Separation (ADR-001)
 * The CLI binary is a zero-knowledge execution engine. It contains **zero hardcoded project domain rules, framework keywords, or fixed documentation paths**.
@@ -8,8 +8,9 @@
 * Cognitive system prompts must use dynamic template variables (`{rulesContext}`, `{retrievedAdrs}`) rather than static hardcoded assumptions.
 
 ## 2. Two-Axis Extensibility (OCP) (ADR-002)
-* **Build Systems (Axis 1):** Backend and frontend build tooling are decoupled via SPI providers (`BackendBuildSystem`, `FrontendBuildSystem`). For Cycles 1–5, execution centers on the `MavenBuildSystem` vertical slice, with `FrontendBuildSystem` / npm deferred to post-Cycle 5. New build tools (Gradle, pnpm, bun) are added as isolated SPI beans without modifying the orchestrator or CLI commands.
-* **Framework Conventions (Axis 2):** Quarkus and Angular are decoupled into isolated SPI providers (`BackendFrameworkConvention`, `FrontendFrameworkConvention`). New frameworks (Spring Boot, React, Vue) implement isolated SPI beans.
+* **Build Systems (Axis 1):** Backend and frontend build tooling are decoupled via SPI providers (`BackendBuildSystem`, `FrontendBuildSystem`). Across Cycles 1–9, execution centers on `MavenBuildSystem`, with `FrontendBuildSystem` / `NpmBuildSystem` deferred to the **Future Backlog**. New build tools (Gradle, pnpm, bun) are added as isolated SPI beans without modifying the orchestrator or CLI commands.
+* **Framework Conventions (Axis 2):** Backend and frontend framework idioms are decoupled into isolated SPI providers (`BackendFrameworkConvention` with `QuarkusConvention` active in Cycle 5B+; `FrontendFrameworkConvention` / `AngularConvention` deferred to the **Future Backlog**).
+* **Tier-1 Target Platforms:** Linux, macOS, and WSL2 (with Windows PowerShell toast alerts bridged via `WSL_DISTRO_NAME`) are the Tier-1 targets through Cycles 5–9; native Win32 packaging is deferred to the **Future Backlog**.
 * **Concrete SPI & Descriptor Quarantine:** Classes outside `spi/` must NEVER depend directly on concrete SPI classes (`MavenBuildSystem`, `MavenOutputParser`, etc.) or hardcode build-descriptor parsing (`pom.xml`, `build.gradle`, `package.json`); route all build introspection and log parsing through the active SPI (`concreteSpiImplementationsMustNotBeAccessedDirectly`).
 
 ## 3. Workspace Sandboxing & Path Jail (ADR-003)
@@ -77,9 +78,15 @@
 * **No Repo-Local Credentialed Endpoint Overrides:** Repository-local `.agents/dev-agent.yaml` loaded via `DevAgentConfigLoader.loadForWorkspace(Path)` is untrusted workspace input and MUST NOT override credentialed remote endpoints (`agent.delivery.github.api-base-url`, `agent.delivery.sonar.host-url`). Custom overrides throw `SecurityException` (CWE-200).
 * **Exact Host & HTTPS / SSRF Enforcement:** GitHub Enterprise / self-hosted overrides supplied via trusted global or programmatic configuration must pass `RemoteEndpointValidator` (strict `https://` for non-loopback hosts, private/link-local/CGNAT/ULA/multicast IP blocking on redirects). Host resolution must match `github.com` exactly and never rely on `.contains(...)` substring matching.
 * **Outbound HTTP Transport Containment:** HTTP/REST clients (`QuarkusRestClientBuilder`, `java.net.http.HttpClient`) may only be constructed inside `RemoteClientFactory` or `GitHubJobLogDownloader` (enforced via ArchUnit `remoteHttpTransportsMustBeContainedInApprovedAdapters`).
-* **Scoped AI Write Quarantine:** Whenever an AI service processes untrusted external content (CI job logs, SonarCloud issues, PR review threads), execution MUST run inside `CodeWorkspaceTools.runInRemoteRemediationScope(...)`, blocking writes to `.github/**`, `.agents/**`, and build wrappers (`mvnw*`, `gradlew*`).
+* **Scoped AI Write Quarantine:** Whenever an AI service processes untrusted external content (CI job logs, SonarCloud issues, PR review threads), execution MUST run inside `CodeWorkspaceTools.runInRemoteRemediationScope(...)`, blocking writes to `.git/**`, `.github/**`, `.agents/**`, `.mvn/**`, `gradle/**`, `.husky/**`, `.circleci/**`, `.gitlab-ci.yml`, and build wrappers (`mvnw*`, `gradlew*`).
 
 ## 14. Self-Healing Loop Transaction & Diff Audit Invariant
-* **Atomic Verify-Commit-or-Rollback Boundary:** Remote remediation loops must NEVER invoke `GitWorktreeService.commitChanges` or `pushBranch` directly; all remediation commits route through `VerifiedBranchPublisher` (`remoteRemediationLoopsMustPublishViaVerifiedBranchPublisher`), which validates local build + `ArchitectGatekeeper` and immediately resets rejected edits back to `currentSha`.
+* **Atomic Verify-Commit-or-Rollback Boundary:** Remote remediation loops must NEVER invoke `GitWorktreeService.commitChanges` or `pushBranch` directly; all remediation commits route through `VerifiedBranchPublisher` (`remoteRemediationLoopsMustPublishViaVerifiedBranchPublisher`), which validates local build, protected-path diff policies (`PathGuard.isProtectedAutomationPath`), and `ArchitectGatekeeper`, immediately resetting rejected edits back to `currentSha`.
 * **Circuit Breaker Integration:** Every multi-turn self-healing loop MUST report failures and verified successes through `LoopCircuitBreaker` (`ADR-009`).
 * **Untracked-Inclusive Diff Auditing:** `GitWorktreeService.computeDiffAgainstBase` MUST include untracked non-excluded workspace files so `ArchitectGatekeeper` inspects newly created files alongside modified files.
+
+## 15. Typed UI Events, Zero-Binary Pre-Commit Gate & Retrospective Learning (`ADR-016`, `ADR-017`, `ADR-018`)
+* **Typed UI Event Decoupling (`ADR-016`):** Cognitive orchestration streams progress via immutable `@RegisterForReflection` event records (`TokenDeltaEvent`, `ToolStartedEvent`, `DiffApprovalEvent`, `DiagnosticEvent`, `CostUpdatedEvent`); interactive `JLine 3` terminal raw mode (Cycle 7) must initialize lazily only for interactive sessions so one-shot commands satisfy the $<50\text{ ms}$ SLA.
+* **Zero-Binary Pre-Commit Security (`ADR-018`):** In-process regex/entropy secret detection and `OSV.dev` (`/v1/querybatch`) dependency vulnerability audits (on `pom.xml` diff changes, skipped in `--offline`) run before internal AI gatekeepers and commits without external OS scanner subprocesses or JNI dependencies.
+* **Retrospective Learning Anti-Poisoning Gate (`ADR-017`):** `conductPostMortem(...)` captures deltas between `first_candidate_sha` and `final_commit_sha`, skips clean first-pass PRs at $\$0.00$, writes raw lessons to `.agents/lessons/<task-id>.md`, and writes deduplicated rules to `.agents/rules/learned/<topic-slug>.md` with `status: proposed` requiring human approval before promotion to `ACTIVE`.
+* **Strict H2 ACID MVStore Discipline (`Cycle 6`):** Central state stays in `~/.config/dev-agent/data/agent.mv.db` (`RETENTION_TIME=0`, `MAX_LENGTH_INPLACE_LOB=4096`, `MAX_COMPACT_TIME=50`, compressed `StepAuditPayloadEntity` LOBs, and `SHUTDOWN COMPACT` maintenance via `dev-agent doctor [--fix]`).

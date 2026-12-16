@@ -7,6 +7,7 @@ import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.model.GitHubCoordinate;
 import guru.thomasweber.devagent.model.PullRequestRef;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.PullRequestRefMother;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import org.junit.jupiter.api.DisplayName;
@@ -28,7 +29,7 @@ import static org.mockito.Mockito.when;
 class DraftPullRequestServiceTest {
 
     private final DevAgentConfigLoader configLoader = new DevAgentConfigLoader();
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = JacksonTestFixture.objectMapper();
 
     @Test
     @DisplayName("Given no open PR for branch - when ensureDraftPullRequest called - then creates Draft PR with scrubbed body and applies labels")
@@ -169,7 +170,6 @@ class DraftPullRequestServiceTest {
         assertThat(gqlCaptor.getValue().variables()).containsEntry("pullRequestId", "PR_kwDO42");
 
         assertThat(service.promoteToReadyForReview(GitHubCoordinateMother.githubCom(), "tok", PullRequestRefMother.ready(42L))).isFalse();
-        assertThat(service.promoteToReadyForReview(GitHubCoordinateMother.githubCom(), "tok", null)).isFalse();
         assertThat(service.promoteToReadyForReview(GitHubCoordinateMother.githubCom(), "tok", draft.toBuilder().nodeId(" ").build())).isFalse();
 
         ObjectNode errResp = mapper.createObjectNode();
@@ -197,7 +197,7 @@ class DraftPullRequestServiceTest {
 
         DraftPullRequestService service = new DraftPullRequestService(factory, new SecretRedactionFilter());
         PullRequestRef pr = service.ensureDraftPullRequest(
-            GitHubCoordinateMother.githubCom(), "tok", "feature/TASK-50", null, "TASK-50", "A".repeat(120)
+            GitHubCoordinateMother.githubCom(), "tok", "feature/TASK-50", configLoader.loadFromYaml("").delivery().github(), "TASK-50", "A".repeat(120)
         );
         assertThat(pr.headBranch()).isEqualTo("feature/TASK-50");
         assertThat(pr.baseBranch()).isEqualTo("main");
@@ -210,7 +210,7 @@ class DraftPullRequestServiceTest {
                   labels: []
             """);
         PullRequestRef nonDraft = service.ensureDraftPullRequest(
-            GitHubCoordinateMother.githubCom(), "tok", "feature/TASK-51", emptyLabels.delivery().github(), "TASK-51", null
+            GitHubCoordinateMother.githubCom(), "tok", "feature/TASK-51", emptyLabels.delivery().github(), "TASK-51", ""
         );
         assertThat(nonDraft.headBranch()).isEqualTo("feature/TASK-51");
         assertThat(nonDraft.draft()).isFalse();

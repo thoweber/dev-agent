@@ -9,6 +9,7 @@ import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeState;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.TaskRunMother;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import guru.thomasweber.devagent.testutil.WorktreeTestFixture;
@@ -18,7 +19,6 @@ import guru.thomasweber.devagent.workspace.ProjectIdResolver;
 import guru.thomasweber.devagent.workspace.StateSocketService;
 import guru.thomasweber.devagent.workspace.WorkspaceContextResolver;
 import picocli.CommandLine;
-import picocli.CommandLine.IFactory;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -44,6 +44,21 @@ class ResumeCommandTest {
     @TempDir
     Path tempDir;
 
+    private ResumeCommand newResumeCommand(
+        CrashRecoveryDetector crashDetector,
+        TaskPersistenceService persistenceService,
+        WorkspaceContextResolver workspace
+    ) {
+        return new ResumeCommand(
+            crashDetector,
+            new ProjectIdResolver(new WorkspaceContextResolver(tempDir)),
+            persistenceService,
+            workspace,
+            JacksonTestFixture.detachedWorkerLauncher(),
+            JacksonTestFixture.stateSocketService()
+        );
+    }
+
     @Test
     @DisplayName("Given auto-resume with no candidates - prints helpful message and exits 0")
     void testAutoResumeNoCandidates() {
@@ -54,7 +69,7 @@ class ResumeCommandTest {
             }
         };
 
-        ResumeCommand cmd = new ResumeCommand(crashDetector, new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), new TaskPersistenceService(), new WorkspaceContextResolver(tempDir));
+        ResumeCommand cmd = newResumeCommand(crashDetector, new TaskPersistenceService(), new WorkspaceContextResolver(tempDir));
         StringWriter out = new StringWriter();
         CommandLine cl = new CommandLine(cmd);
         cl.setOut(new PrintWriter(out));
@@ -77,7 +92,7 @@ class ResumeCommandTest {
             }
         };
 
-        ResumeCommand cmd = new ResumeCommand(crashDetector, new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), new TaskPersistenceService(), new WorkspaceContextResolver(tempDir));
+        ResumeCommand cmd = newResumeCommand(crashDetector, new TaskPersistenceService(), new WorkspaceContextResolver(tempDir));
         StringWriter out = new StringWriter();
         CommandLine cl = new CommandLine(cmd);
         cl.setOut(new PrintWriter(out));
@@ -100,7 +115,7 @@ class ResumeCommandTest {
             }
         };
 
-        ResumeCommand cmd = new ResumeCommand(crashDetector, new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), new TaskPersistenceService(), new WorkspaceContextResolver(tempDir));
+        ResumeCommand cmd = newResumeCommand(crashDetector, new TaskPersistenceService(), new WorkspaceContextResolver(tempDir));
         cmd.setIn(new BufferedReader(new StringReader("y\n")));
 
         StringWriter out = new StringWriter();
@@ -125,7 +140,7 @@ class ResumeCommandTest {
             }
         };
 
-        ResumeCommand cmd = new ResumeCommand(crashDetector, new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), new TaskPersistenceService(), new WorkspaceContextResolver(tempDir));
+        ResumeCommand cmd = newResumeCommand(crashDetector, new TaskPersistenceService(), new WorkspaceContextResolver(tempDir));
         cmd.setIn(new BufferedReader(new StringReader("n\n")));
 
         StringWriter out = new StringWriter();
@@ -152,7 +167,7 @@ class ResumeCommandTest {
             }
         };
 
-        ResumeCommand cmd = new ResumeCommand(crashDetector, new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), new TaskPersistenceService(), new WorkspaceContextResolver(tempDir));
+        ResumeCommand cmd = newResumeCommand(crashDetector, new TaskPersistenceService(), new WorkspaceContextResolver(tempDir));
         StringWriter out = new StringWriter();
         CommandLine cl = new CommandLine(cmd);
         cl.setOut(new PrintWriter(out));
@@ -178,7 +193,7 @@ class ResumeCommandTest {
             }
         };
 
-        ResumeCommand cmd = new ResumeCommand(crashDetector, new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), new TaskPersistenceService(), new WorkspaceContextResolver(tempDir));
+        ResumeCommand cmd = newResumeCommand(crashDetector, new TaskPersistenceService(), new WorkspaceContextResolver(tempDir));
         cmd.setIn(new BufferedReader(new StringReader("2\n")));
 
         StringWriter out = new StringWriter();
@@ -203,7 +218,7 @@ class ResumeCommandTest {
             }
         };
 
-        ResumeCommand cmd = new ResumeCommand(crashDetector, new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), new TaskPersistenceService(), new WorkspaceContextResolver(tempDir));
+        ResumeCommand cmd = newResumeCommand(crashDetector, new TaskPersistenceService(), new WorkspaceContextResolver(tempDir));
         cmd.setIn(new BufferedReader(new StringReader("99\n")));
 
         StringWriter out = new StringWriter();
@@ -230,7 +245,7 @@ class ResumeCommandTest {
         };
 
         // Test non-numeric input "abc"
-        ResumeCommand cmd = new ResumeCommand(crashDetector, new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), new TaskPersistenceService(), new WorkspaceContextResolver(tempDir));
+        ResumeCommand cmd = newResumeCommand(crashDetector, new TaskPersistenceService(), new WorkspaceContextResolver(tempDir));
         cmd.setIn(new BufferedReader(new StringReader("abc\n")));
 
         StringWriter out = new StringWriter();
@@ -257,9 +272,9 @@ class ResumeCommandTest {
     }
 
     @Test
-    @DisplayName("Given single candidate with null currentPhase - falls back to status name")
-    void testSingleCandidateNullPhaseFallsBackToStatus() {
-        TaskRun task = TaskRunMother.builder("TASK-105").status(TaskStatus.RED_TEST).currentPhase(null).build();
+    @DisplayName("Given single candidate with blank currentPhase - falls back to status name")
+    void testSingleCandidateBlankPhaseFallsBackToStatus() {
+        TaskRun task = TaskRunMother.builder("TASK-105").status(TaskStatus.RED_TEST).currentPhase("").build();
         CrashRecoveryDetector crashDetector = new CrashRecoveryDetector() {
             @Override
             public List<TaskRun> findAllResumableTasks(ProjectId projectId) {
@@ -267,7 +282,7 @@ class ResumeCommandTest {
             }
         };
 
-        ResumeCommand cmd = new ResumeCommand(crashDetector, new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), new TaskPersistenceService(), new WorkspaceContextResolver(tempDir));
+        ResumeCommand cmd = newResumeCommand(crashDetector, new TaskPersistenceService(), new WorkspaceContextResolver(tempDir));
         StringWriter out = new StringWriter();
         CommandLine cl = new CommandLine(cmd);
         cl.setOut(new PrintWriter(out));
@@ -290,7 +305,7 @@ class ResumeCommandTest {
             }
         };
 
-        ResumeCommand cmd = new ResumeCommand(crashDetector, new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), new TaskPersistenceService(), new WorkspaceContextResolver(tempDir));
+        ResumeCommand cmd = newResumeCommand(crashDetector, new TaskPersistenceService(), new WorkspaceContextResolver(tempDir));
         cmd.setIn(new BufferedReader(new StringReader("q\n")));
 
         StringWriter out = new StringWriter();
@@ -315,7 +330,7 @@ class ResumeCommandTest {
             }
         };
 
-        ResumeCommand cmd = new ResumeCommand(new CrashRecoveryDetector(), new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), mockPersistence, new WorkspaceContextResolver(tempDir));
+        ResumeCommand cmd = newResumeCommand(new CrashRecoveryDetector(), mockPersistence, new WorkspaceContextResolver(tempDir));
         StringWriter err = new StringWriter();
         CommandLine cl = new CommandLine(cmd);
         cl.setErr(new PrintWriter(err));
@@ -345,7 +360,7 @@ class ResumeCommandTest {
             }
         };
 
-        ResumeCommand cmd = new ResumeCommand(new CrashRecoveryDetector(), new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), mockPersistence, new WorkspaceContextResolver(tempDir));
+        ResumeCommand cmd = newResumeCommand(new CrashRecoveryDetector(), mockPersistence, new WorkspaceContextResolver(tempDir));
 
         StringWriter err = new StringWriter();
         CommandLine cl = new CommandLine(cmd);
@@ -387,7 +402,7 @@ class ResumeCommandTest {
             }
         };
 
-        ResumeCommand cmd = new ResumeCommand(new CrashRecoveryDetector(), new ProjectIdResolver(new WorkspaceContextResolver(tempDir)), mockPersistence, workspace);
+        ResumeCommand cmd = newResumeCommand(new CrashRecoveryDetector(), mockPersistence, workspace);
         StringWriter out = new StringWriter();
         CommandLine cl = new CommandLine(cmd);
         cl.setOut(new PrintWriter(out));
@@ -419,7 +434,7 @@ class ResumeCommandTest {
         when(launcher.launchWorker(tempDir.toAbsolutePath().normalize(), "TASK-DET-RES", ""))
             .thenReturn(88888L);
 
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         ResumeCommand cmd = new ResumeCommand(
             new CrashRecoveryDetector(),
             new ProjectIdResolver(workspace),
@@ -452,7 +467,7 @@ class ResumeCommandTest {
         WorktreeTestFixture.createWorktree(otherRepo, "TASK-REC-RES");
 
         long currentPid = ProcessHandle.current().pid();
-        StateSocketService socketService = new StateSocketService();
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
         socketService.writeHeartbeat(otherRepo, WorktreeStateMother.active("TASK-REC-RES", currentPid).toBuilder()
             .pidStartedAt(Instant.now().minusSeconds(7200))
             .build());
@@ -498,7 +513,7 @@ class ResumeCommandTest {
         // Fallback WorktreeState when socket file does not exist yet on --detach with dead/null PID
         WorktreeTestFixture.createWorktree(otherRepo, "TASK-NO-SOCK");
         when(mockPersistence.findByProjectAndTask(any(ProjectId.class), eq("TASK-NO-SOCK")))
-            .thenReturn(Optional.of(TaskRunMother.builder("TASK-NO-SOCK").status(TaskStatus.GREEN_PATCH).pid(null).build()));
+            .thenReturn(Optional.of(TaskRunMother.builder("TASK-NO-SOCK").status(TaskStatus.GREEN_PATCH).pid(0L).build()));
         when(launcher.launchWorker(otherRepo.toAbsolutePath().normalize(), "TASK-NO-SOCK", ""))
             .thenReturn(77779L);
         int fallbackExit = cl.execute("--dir=" + otherRepo, "--detach", "TASK-NO-SOCK");
@@ -513,7 +528,7 @@ class ResumeCommandTest {
         WorktreeTestFixture.createWorktree(repo, "TASK-VERB-RES");
         TaskPersistenceService mockPersistence = mock(TaskPersistenceService.class);
         when(mockPersistence.findByProjectAndTask(any(ProjectId.class), eq("TASK-VERB-RES")))
-            .thenReturn(Optional.of(TaskRunMother.builder("TASK-VERB-RES").status(TaskStatus.GREEN_PATCH).pid(null).build()));
+            .thenReturn(Optional.of(TaskRunMother.builder("TASK-VERB-RES").status(TaskStatus.GREEN_PATCH).pid(0L).build()));
 
         DetachedWorkerLauncher launcher = mock(DetachedWorkerLauncher.class);
         when(launcher.launchWorker(repo.toAbsolutePath().normalize(), "TASK-VERB-RES", "", 2))
@@ -526,20 +541,11 @@ class ResumeCommandTest {
             mockPersistence,
             resolver,
             launcher,
-            new StateSocketService()
+            JacksonTestFixture.stateSocketService()
         );
         CommandLine rootCl = new CommandLine(
             new DevAgentCommand(),
-            new IFactory() {
-                @Override
-                @SuppressWarnings("unchecked")
-                public <K> K create(Class<K> cls) throws Exception {
-                    if (cls == ResumeCommand.class) {
-                        return (K) resumeCmd;
-                    }
-                    return CommandLine.defaultFactory().create(cls);
-                }
-            }
+            JacksonTestFixture.cliCommandFactory(resumeCmd)
         );
         StringWriter out = new StringWriter();
         rootCl.setOut(new PrintWriter(out));

@@ -1,12 +1,12 @@
 package guru.thomasweber.devagent.spi.build;
 
+import guru.thomasweber.devagent.model.DependencyCoordinate;
+import guru.thomasweber.devagent.model.ErrorProneSpec;
+
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
-
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Axis 1 SPI: Backend build tooling execution and output sanitization.
@@ -24,7 +24,20 @@ public interface BackendBuildSystem {
 
     List<String> buildCompileCommand(Path projectRoot, String modulePath, String targetDir);
 
+    default List<String> buildCompileCommand(
+        Path projectRoot,
+        String modulePath,
+        String targetDir,
+        ErrorProneSpec errorProneSpec
+    ) {
+        return buildCompileCommand(projectRoot, modulePath, targetDir);
+    }
+
     List<String> buildTestCommand(Path projectRoot, String modulePath, String testPattern, String targetDir);
+
+    default List<DependencyCoordinate> extractChangedDependencies(String unifiedDiff, Path projectRoot) {
+        return List.of();
+    }
 
     SanitizedLog sanitizeOutput(String rawStdout, String rawStderr);
 
@@ -37,7 +50,7 @@ public interface BackendBuildSystem {
     }
 
     static Optional<String> normalizeModulePath(Path projectRoot, String modulePath) {
-        if (isNull(modulePath) || modulePath.isBlank()) {
+        if (modulePath.isBlank()) {
             return Optional.empty();
         }
         String trimmed = modulePath.trim();
@@ -56,18 +69,16 @@ public interface BackendBuildSystem {
             || !SAFE_MODULE_PATH.matcher(normalized).matches()) {
             throw new SecurityException("Jailbreak attempt: unsafe backend module path: " + modulePath);
         }
-        if (nonNull(projectRoot)) {
-            Path normalizedRoot = projectRoot.toAbsolutePath().normalize();
-            Path resolved = normalizedRoot.resolve(normalized).normalize();
-            if (!resolved.startsWith(normalizedRoot)) {
-                throw new SecurityException("Jailbreak attempt: module path escapes repository root: " + modulePath);
-            }
+        Path normalizedRoot = projectRoot.toAbsolutePath().normalize();
+        Path resolved = normalizedRoot.resolve(normalized).normalize();
+        if (!resolved.startsWith(normalizedRoot)) {
+            throw new SecurityException("Jailbreak attempt: module path escapes repository root: " + modulePath);
         }
         return Optional.of(normalized);
     }
 
     static Optional<String> normalizeTestPattern(String testPattern) {
-        if (isNull(testPattern) || testPattern.isBlank()) {
+        if (testPattern.isBlank()) {
             return Optional.empty();
         }
         String trimmed = testPattern.trim();

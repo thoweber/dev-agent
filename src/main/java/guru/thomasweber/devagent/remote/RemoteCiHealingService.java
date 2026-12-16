@@ -11,7 +11,6 @@ import guru.thomasweber.devagent.model.DeliveryDuration;
 import guru.thomasweber.devagent.model.GitHubCoordinate;
 import guru.thomasweber.devagent.model.LoopAction;
 import guru.thomasweber.devagent.tool.CodeWorkspaceTools;
-import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -24,14 +23,13 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Polls GitHub Actions check-runs via {@link GitHubCiGateway} and runs bounded autonomous CI
@@ -91,16 +89,13 @@ public class RemoteCiHealingService {
         Clock clock,
         Consumer<Duration> sleeper
     ) {
-        this.ciGateway = Objects.requireNonNullElseGet(ciGateway, GitHubCiGateway::new);
+        this.ciGateway = ciGateway;
         this.remediationAiService = remediationAiService;
-        this.adrRetriever = Objects.requireNonNullElseGet(adrRetriever, AdrContextRetriever::new);
-        this.branchPublisher = Objects.requireNonNullElseGet(
-            branchPublisher,
-            () -> new VerifiedBranchPublisher(null, new GitWorktreeService())
-        );
+        this.adrRetriever = adrRetriever;
+        this.branchPublisher = branchPublisher;
         this.circuitBreaker = circuitBreaker;
-        this.clock = Objects.requireNonNullElseGet(clock, Clock::systemUTC);
-        this.sleeper = Objects.requireNonNullElse(sleeper, PollingBackoff::sleepSafely);
+        this.clock = clock;
+        this.sleeper = sleeper;
     }
 
     @RegisterForReflection
@@ -129,6 +124,12 @@ public class RemoteCiHealingService {
         int turnsUsed,
         String summary
     ) {
+        public static CiHealingResultBuilder builder() {
+            return new CiHealingResultBuilder()
+                .status(CiCheckStatus.PASSED)
+                .headSha("")
+                .summary("");
+        }
     }
 
     public CiHealingResult pollAndHeal(CiHealingRequest request) {
@@ -144,7 +145,12 @@ public class RemoteCiHealingService {
 
         Duration timeout = DeliveryDuration.parse(ciConfig.timeout(), Duration.ofMinutes(20));
         Duration pollInterval = DeliveryDuration.parse(ciConfig.pollInterval(), Duration.ofSeconds(20));
-        Pattern filterPattern = compileFilterPattern(ciConfig.jobFilterRegex().orElse(null));
+        Optional<Pattern> filterPattern = ciConfig.jobFilterRegex()
+            .filter(regex -> !regex.isBlank())
+            .map(RemoteCiHealingService::compileFilterPattern);
+        Predicate<String> jobNameFilter = filterPattern
+            .<Predicate<String>>map(pattern -> name -> pattern.matcher(name).matches())
+            .orElse(_ -> true);
         int maxTurns = Math.max(0, request.budgetConfig().maxSelfHealingRetries());
 
         String currentSha = request.headSha();
@@ -152,7 +158,7 @@ public class RemoteCiHealingService {
 
         while (true) {
             PollOutcome poll = pollCheckRunsUntilDone(
-                request.coordinate(), request.token(), currentSha, filterPattern, timeout, pollInterval
+                request.coordinate(), request.token(), currentSha, jobNameFilter, timeout, pollInterval
             );
             if (poll.status() == CiCheckStatus.PASSED) {
                 return buildResult(CiCheckStatus.PASSED, currentSha, turnsUsed, "All remote CI checks passed.");
@@ -164,16 +170,23 @@ public class RemoteCiHealingService {
                 return buildResult(CiCheckStatus.FAILED, currentSha, turnsUsed, "Remote CI failed and self-healing retries (" + maxTurns + ") exhausted.");
             }
 
-            TurnOutcome turn = executeHealingTurn(request, poll.failingRuns(), currentSha, turnsUsed + 1);
-            turnsUsed = turn.turnsUsed();
-            if (nonNull(turn.terminalResult())) {
-                return turn.terminalResult();
+            switch (executeHealingTurn(request, poll.failingRuns(), currentSha, turnsUsed + 1)) {
+                case TerminalHealing(var result) -> {
+                    return result;
+                }
+                case ContinueHealing(var updatedTurns, var nextSha) -> {
+                    turnsUsed = updatedTurns;
+                    currentSha = nextSha;
+                }
             }
-            currentSha = turn.nextSha();
         }
     }
 
-    private record TurnOutcome(int turnsUsed, String nextSha, CiHealingResult terminalResult) {}
+    private sealed interface TurnOutcome permits ContinueHealing, TerminalHealing {}
+
+    private record ContinueHealing(int turnsUsed, String nextSha) implements TurnOutcome {}
+
+    private record TerminalHealing(CiHealingResult result) implements TurnOutcome {}
 
     private TurnOutcome executeHealingTurn(
         CiHealingRequest request,
@@ -184,9 +197,7 @@ public class RemoteCiHealingService {
         String failureContext = collectFailureLogs(request.coordinate(), request.token(), failingRuns, request.worktreePath());
         LoopAction breakerAction = circuitBreaker.recordFailure(request.taskId(), failureContext, request.worktreePath());
         if (breakerAction == LoopAction.TRIP_AND_HALT) {
-            return new TurnOutcome(
-                attemptNumber - 1,
-                currentSha,
+            return new TerminalHealing(
                 buildResult(CiCheckStatus.FAILED, currentSha, attemptNumber - 1, "LoopCircuitBreaker tripped during CI self-healing.")
             );
         }
@@ -207,21 +218,21 @@ public class RemoteCiHealingService {
             request.branch()
         );
         if (commitOutcome == VerifiedBranchPublisher.VerificationOutcome.REJECTED_ROLLED_BACK) {
-            CiHealingResult exhausted = attemptNumber >= maxTurns
-                ? buildResult(CiCheckStatus.FAILED, currentSha, attemptNumber, "Local verification or ArchitectGatekeeper rejected CI fix.")
-                : null;
-            return new TurnOutcome(attemptNumber, currentSha, exhausted);
+            if (attemptNumber >= maxTurns) {
+                return new TerminalHealing(
+                    buildResult(CiCheckStatus.FAILED, currentSha, attemptNumber, "Local verification or ArchitectGatekeeper rejected CI fix.")
+                );
+            }
+            return new ContinueHealing(attemptNumber, currentSha);
         }
         if (commitOutcome == VerifiedBranchPublisher.VerificationOutcome.NO_CHANGES) {
-            return new TurnOutcome(
-                attemptNumber,
-                currentSha,
+            return new TerminalHealing(
                 buildResult(CiCheckStatus.FAILED, currentSha, attemptNumber, "AI remediation produced no workspace changes for failing CI.")
             );
         }
         String updatedSha = branchPublisher.resolveCurrentCommit(request.worktreePath());
         circuitBreaker.recordSuccess(request.taskId());
-        return new TurnOutcome(attemptNumber, updatedSha, null);
+        return new ContinueHealing(attemptNumber, updatedSha);
     }
 
     private static String applyCircuitBreakerWarning(LoopAction breakerAction, String failureContext) {
@@ -251,14 +262,14 @@ public class RemoteCiHealingService {
         GitHubCoordinate coord,
         String token,
         String headSha,
-        Pattern filterPattern,
+        Predicate<String> jobNameFilter,
         Duration timeout,
         Duration pollInterval
     ) {
         Instant deadline = clock.instant().plus(timeout);
         while (true) {
             List<CiCheckRun> checkRuns = ciGateway.fetchCheckRuns(coord, token, headSha);
-            List<CiCheckRun> matching = filterCheckRuns(checkRuns, filterPattern);
+            List<CiCheckRun> matching = filterCheckRuns(checkRuns, jobNameFilter);
             boolean allCompleted = !matching.isEmpty() && matching.stream()
                 .allMatch(item -> "completed".equalsIgnoreCase(item.status()));
             if (allCompleted) {
@@ -287,28 +298,22 @@ public class RemoteCiHealingService {
         int limit = Math.min(failingRuns.size(), 3);
         for (int i = 0; i < limit; i++) {
             CiCheckRun candidate = failingRuns.get(i);
-            CiCheckRun enriched = Objects.requireNonNullElse(
-                ciGateway.fetchFailingCheckRunWithLog(coord, token, candidate, worktreePath),
-                candidate
-            );
+            CiCheckRun enriched = ciGateway.fetchFailingCheckRunWithLog(coord, token, candidate, worktreePath);
             sb.append("### Failing CI Job: ").append(enriched.name())
                 .append(" (conclusion=").append(enriched.conclusion()).append(")\n")
-                .append(Objects.requireNonNullElse(enriched.logExcerpt(), ""))
+                .append(enriched.logExcerpt())
                 .append('\n');
         }
         return sb.toString();
     }
 
-    private static List<CiCheckRun> filterCheckRuns(List<CiCheckRun> checkRuns, Pattern filterPattern) {
-        if (isNull(checkRuns) || checkRuns.isEmpty()) {
+    private static List<CiCheckRun> filterCheckRuns(List<CiCheckRun> checkRuns, Predicate<String> jobNameFilter) {
+        if (checkRuns.isEmpty()) {
             return List.of();
-        }
-        if (isNull(filterPattern)) {
-            return checkRuns;
         }
         List<CiCheckRun> matched = new ArrayList<>();
         for (CiCheckRun item : checkRuns) {
-            if (nonNull(item.name()) && filterPattern.matcher(item.name()).matches()) {
+            if (!item.name().isBlank() && jobNameFilter.test(item.name())) {
                 matched.add(item);
             }
         }
@@ -316,7 +321,7 @@ public class RemoteCiHealingService {
     }
 
     private static boolean isFailingRun(CiCheckRun item) {
-        if (isNull(item.conclusion()) || item.conclusion().isBlank()) {
+        if (item.conclusion().isBlank()) {
             return true;
         }
         String lower = item.conclusion().toLowerCase(Locale.ROOT);
@@ -327,9 +332,6 @@ public class RemoteCiHealingService {
     }
 
     private static Pattern compileFilterPattern(String regex) {
-        if (isNull(regex) || regex.isBlank()) {
-            return null;
-        }
         try {
             return Pattern.compile(regex);
         } catch (PatternSyntaxException e) {

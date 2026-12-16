@@ -5,6 +5,7 @@ import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.model.LogVerbosity;
 import guru.thomasweber.devagent.model.SessionLoggingHandle;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import io.quarkus.runtime.ShutdownEvent;
 import org.jboss.logmanager.LogContext;
@@ -69,19 +70,18 @@ class SessionLoggingLifecycleTest {
     @DisplayName("Given -vvv on subcommand parse result - when onParseResult triggered - then opens per-session log and closes on shutdown")
     void givenVerboseSubcommandParseResult_whenOnParseResultAndShutdown_thenActivatesAndClosesCleanly() {
         DevAgentCommand root = new DevAgentCommand();
-        CommandLine cmd = new CommandLine(root);
+        CommandLine cmd = new CommandLine(root, JacksonTestFixture.cliCommandFactory());
         ParseResult parseResult = cmd.parseArgs("--dir=" + tempDir.toString(), "status", "-vvv");
 
         lifecycle.onParseResult(parseResult);
 
-        SessionLoggingHandle handle = loggingService.currentHandle();
-        assertThat(handle).isNotNull();
+        SessionLoggingHandle handle = loggingService.currentHandle().orElseThrow();
         assertThat(handle.verbosity()).isEqualTo(LogVerbosity.DEBUG);
-        assertThat(handle.sessionLogFile()).isNotNull();
-        assertThat(Files.exists(handle.sessionLogFile())).isTrue();
+        assertThat(handle.sessionLogFile()).isPresent();
+        assertThat(Files.exists(handle.sessionLogFile().orElseThrow())).isTrue();
 
         lifecycle.onShutdown(new ShutdownEvent());
-        assertThat(loggingService.currentHandle()).isNull();
+        assertThat(loggingService.currentHandle()).isEmpty();
         assertThat(logContext.getLogger("").getHandlers()).isEmpty();
     }
 
@@ -98,17 +98,16 @@ class SessionLoggingLifecycleTest {
             """);
 
         DevAgentCommand root = new DevAgentCommand();
-        CommandLine cmd = new CommandLine(root);
+        CommandLine cmd = new CommandLine(root, JacksonTestFixture.cliCommandFactory());
         ParseResult parseResult = cmd.parseArgs("--dir=" + tempDir.toString(), "status");
 
         lifecycle.onParseResult(parseResult);
 
-        SessionLoggingHandle handle = loggingService.currentHandle();
-        assertThat(handle).isNotNull();
+        SessionLoggingHandle handle = loggingService.currentHandle().orElseThrow();
         assertThat(handle.verbosity()).isEqualTo(LogVerbosity.INFO);
-        assertThat(handle.sessionLogFile()).isNotNull();
+        assertThat(handle.sessionLogFile()).isPresent();
         Path expectedLogsDir = tempDir.toRealPath().resolve(".agents/session-logs");
-        assertThat(handle.sessionLogFile()).hasParentRaw(expectedLogsDir);
+        assertThat(handle.sessionLogFile().orElseThrow()).hasParentRaw(expectedLogsDir);
     }
 
     @Test
@@ -142,15 +141,14 @@ class SessionLoggingLifecycleTest {
         lifecycleJulLogger.addHandler(captureHandler);
         try {
             DevAgentCommand root = new DevAgentCommand();
-            CommandLine cmd = new CommandLine(root);
+            CommandLine cmd = new CommandLine(root, JacksonTestFixture.cliCommandFactory());
             ParseResult parseResult = cmd.parseArgs("-v", "--dir=" + tempDir.toString());
 
             lifecycle.onParseResult(parseResult);
 
-            SessionLoggingHandle handle = loggingService.currentHandle();
-            assertThat(handle).isNotNull();
+            SessionLoggingHandle handle = loggingService.currentHandle().orElseThrow();
             assertThat(handle.verbosity()).isEqualTo(LogVerbosity.WARN);
-            assertThat(handle.sessionLogFile()).isNotNull();
+            assertThat(handle.sessionLogFile()).isPresent();
         } finally {
             lifecycleJulLogger.removeHandler(captureHandler);
         }
@@ -168,8 +166,8 @@ class SessionLoggingLifecycleTest {
     void givenNullAndStandaloneAndSymlinkYaml_whenOnParseResult_thenHandlesSafely() throws IOException {
         assertThat(new SessionLoggingLifecycle()).isNotNull();
 
-        lifecycle.onParseResult(null);
-        assertThat(loggingService.currentHandle()).isNull();
+        assertThatThrownBy(() -> lifecycle.onParseResult(null)).isInstanceOf(NullPointerException.class);
+        assertThat(loggingService.currentHandle()).isEmpty();
 
         DevAgentConfig defaultConfig = new DevAgentConfigLoader().loadFromYaml("");
         DevAgentConfigLoader isolatedLoader = mock(DevAgentConfigLoader.class);
@@ -178,14 +176,17 @@ class SessionLoggingLifecycleTest {
 
         ParseResult standalone = new CommandLine(new StandaloneCmd()).parseArgs();
         isolatedLifecycle.onParseResult(standalone);
-        assertThat(loggingService.currentHandle()).isNotNull();
-        assertThat(loggingService.currentHandle().verbosity()).isEqualTo(LogVerbosity.OFF);
+        assertThat(loggingService.currentHandle())
+            .isPresent()
+            .get()
+            .extracting(SessionLoggingHandle::verbosity)
+            .isEqualTo(LogVerbosity.OFF);
 
         Path agentsDir = Files.createDirectories(tempDir.resolve(".agents"));
         Path externalYaml = Files.writeString(tempDir.resolve("external.yaml"), "agent:\n  logging:\n    enabled: true\n");
         Files.createSymbolicLink(agentsDir.resolve("dev-agent.yaml"), externalYaml);
         DevAgentCommand root = new DevAgentCommand();
-        ParseResult symlinkParse = new CommandLine(root).parseArgs("-v", "--dir=" + tempDir.toString());
+        ParseResult symlinkParse = new CommandLine(root, JacksonTestFixture.cliCommandFactory()).parseArgs("-v", "--dir=" + tempDir.toString());
         assertThatThrownBy(() -> lifecycle.onParseResult(symlinkParse))
             .isInstanceOf(SecurityException.class);
     }

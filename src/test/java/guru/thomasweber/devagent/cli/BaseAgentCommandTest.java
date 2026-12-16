@@ -46,9 +46,11 @@ class BaseAgentCommandTest {
         assertThat(cmd.getIn()).isSameAs(reader);
 
         // Parent command and context resolver
+        assertThat(cmd.getVerbosityCount()).isZero();
         DevAgentCommand parent = new DevAgentCommand();
         cmd.parentCommand = parent;
-        cmd.dir = null;
+        assertThat(cmd.getVerbosityCount()).isZero();
+        cmd.dir = ".";
         assertThat(cmd.getWorkspaceRoot()).isEqualTo(Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize());
         assertThat(cmd.getWorkspaceContextResolver()).isNotNull();
 
