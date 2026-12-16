@@ -19,6 +19,7 @@ import org.jboss.logging.Logger;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.math.BigDecimal;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.format.DateTimeFormatter;
@@ -64,14 +65,12 @@ public class StateSyncService {
     @Transactional
     public void onStateTransition(@Observes TaskStateChangeEvent event) {
         SanitizedOutput sanitizedSummary = SanitizedOutput.empty();
-        if (nonNull(event.stepSummary()) && !event.stepSummary().isBlank()) {
+        if (!event.stepSummary().isBlank()) {
             sanitizedSummary = secretFilter.sanitize(event.stepSummary());
         }
 
-        TaskRun taskRun = persistenceService.recordStateChange(event, sanitizedSummary);
-        if (nonNull(taskRun)) {
-            scheduleMarkdownProjection(taskRun);
-        }
+        Optional.ofNullable(persistenceService.recordStateChange(event, sanitizedSummary))
+            .ifPresent(this::scheduleMarkdownProjection);
     }
 
     private void scheduleMarkdownProjection(TaskRun taskRun) {
@@ -112,10 +111,9 @@ public class StateSyncService {
     public void projectToMarkdown(Path targetRepoRoot, TaskRun taskRun) {
         TaskId safeTaskId = TaskId.of(taskRun.taskId());
 
-        String formattedUpdatedAt = "unknown";
-        if (nonNull(taskRun.updatedAt())) {
-            formattedUpdatedAt = DateTimeFormatter.ISO_INSTANT.format(taskRun.updatedAt());
-        }
+        String formattedUpdatedAt = Optional.ofNullable(taskRun.updatedAt())
+            .map(DateTimeFormatter.ISO_INSTANT::format)
+            .orElse("unknown");
         String markdown = String.format("""
             ---
             task_id: "%s"
@@ -190,7 +188,7 @@ public class StateSyncService {
             .status(taskRun.status())
             .phase(taskRun.currentPhase())
             .tokens(existing.map(WorktreeState::tokens).orElse(0L))
-            .cost(existing.map(WorktreeState::cost).orElse(null))
+            .cost(existing.map(WorktreeState::cost).orElse(BigDecimal.ZERO))
             .pid(Objects.requireNonNullElseGet(taskRun.pid(), () -> existing.map(WorktreeState::pid).orElse(null)))
             .branch(Objects.requireNonNullElseGet(taskRun.branch(), () -> existing.map(WorktreeState::branch).orElse(null)))
             .worktreePath(worktreeDir.toString())
@@ -226,9 +224,6 @@ public class StateSyncService {
     }
 
     private static String escapeYamlQuoted(String value) {
-        if (isNull(value)) {
-            return "";
-        }
         return value
             .replace("\\", "\\\\")
             .replace("\"", "\\\"")
@@ -237,7 +232,7 @@ public class StateSyncService {
     }
 
     private String renderStepsHistory(TaskRun taskRun) {
-        if (isNull(taskRun.steps()) || taskRun.steps().isEmpty()) {
+        if (taskRun.steps().isEmpty()) {
             return "- No steps executed yet.";
         }
         StringBuilder sb = new StringBuilder();

@@ -25,7 +25,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
 
-import static java.util.Objects.isNull;
 
 /**
  * Standard-library-backed file scanner implementing {@link WorkspaceFileScanner}.
@@ -58,7 +57,7 @@ public class NioWorkspaceFileScanner implements WorkspaceFileScanner {
         Predicate<Path> fileFilter
     ) {
         Objects.requireNonNull(root, "root must not be null");
-        if (isNull(patterns) || patterns.isEmpty()) {
+        if (patterns.isEmpty()) {
             return Collections.emptyList();
         }
 
@@ -76,7 +75,7 @@ public class NioWorkspaceFileScanner implements WorkspaceFileScanner {
     }
 
     private void validatePattern(String pattern) {
-        if (isNull(pattern) || pattern.isBlank()) {
+        if (Objects.toString(pattern, "").isBlank()) {
             throw new SecurityException("Jailbreak attempt: pattern cannot be null or blank");
         }
         String normalized = pattern.replace('\\', '/');

@@ -30,9 +30,7 @@ final class LlmTelemetryRecorder {
     }
 
     static void capture(ChatResponse response) {
-        if (isNull(response)) {
-            return;
-        }
+        Objects.requireNonNull(response, "response must not be null");
         String modelName = Objects.requireNonNullElse(response.modelName(), "");
         int inputTokens = 0;
         int outputTokens = 0;

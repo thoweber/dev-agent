@@ -20,7 +20,6 @@ import java.util.Objects;
 import java.util.Optional;
 
 import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Application service orchestrating backend build execution across dynamic build systems (Axis 1 SPI).
@@ -126,18 +125,19 @@ public class BackendBuildService {
     }
 
     public List<DependencyCoordinate> extractChangedDependencies(Path projectRoot, String unifiedDiff) {
-        Path effectiveRoot = Objects.requireNonNullElseGet(projectRoot, this::resolveActiveRoot);
-        Optional<BackendBuildSystem> buildSystem = resolveBuildSystemOptional(effectiveRoot);
+        Objects.requireNonNull(projectRoot, "projectRoot must not be null");
+        if (unifiedDiff.isBlank()) {
+            return List.of();
+        }
+        Optional<BackendBuildSystem> buildSystem = resolveBuildSystemOptional(projectRoot);
         if (buildSystem.isPresent()) {
-            return buildSystem.get().extractChangedDependencies(unifiedDiff, effectiveRoot);
+            return buildSystem.get().extractChangedDependencies(unifiedDiff, projectRoot);
         }
         return List.of();
     }
 
     public boolean hasApplicableBuildSystem(Path projectRoot) {
-        if (isNull(projectRoot)) {
-            return false;
-        }
+        Objects.requireNonNull(projectRoot, "projectRoot must not be null");
         if (contextResolver.hasRegisteredBackendBuildSystems()) {
             return contextResolver.resolveBackendBuildSystem(projectRoot).isPresent();
         }
@@ -145,9 +145,7 @@ public class BackendBuildService {
     }
 
     public Optional<String> resolveSonarProjectKey(Path projectRoot) {
-        if (isNull(projectRoot)) {
-            return Optional.empty();
-        }
+        Objects.requireNonNull(projectRoot, "projectRoot must not be null");
         if (contextResolver.hasRegisteredBackendBuildSystems()) {
             return contextResolver.resolveBackendBuildSystem(projectRoot)
                 .flatMap(buildSystem -> buildSystem.resolveSonarProjectKey(projectRoot));
@@ -190,17 +188,18 @@ public class BackendBuildService {
     }
 
     private Optional<BackendBuildSystem> resolveBuildSystemOptional(Path projectRoot) {
-        if (isNull(projectRoot) || !contextResolver.hasRegisteredBackendBuildSystems()) {
+        Objects.requireNonNull(projectRoot, "projectRoot must not be null");
+        if (!contextResolver.hasRegisteredBackendBuildSystems()) {
             return Optional.empty();
         }
         return contextResolver.resolveBackendBuildSystem(projectRoot);
     }
 
     public static boolean hasBackendBuildMarker(Path projectRoot) {
-        return nonNull(projectRoot)
-            && (Files.isRegularFile(projectRoot.resolve("pom.xml"))
-                || Files.isRegularFile(projectRoot.resolve("build.gradle"))
-                || Files.isRegularFile(projectRoot.resolve("build.gradle.kts")));
+        Objects.requireNonNull(projectRoot, "projectRoot must not be null");
+        return Files.isRegularFile(projectRoot.resolve("pom.xml"))
+            || Files.isRegularFile(projectRoot.resolve("build.gradle"))
+            || Files.isRegularFile(projectRoot.resolve("build.gradle.kts"));
     }
 
     private Path resolveActiveRoot() {

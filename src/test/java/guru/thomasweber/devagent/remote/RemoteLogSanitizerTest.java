@@ -65,13 +65,13 @@ class RemoteLogSanitizerTest {
     @Test
     @DisplayName("Given null or blank log - when formatted or sanitized - then returns empty safely")
     void givenNullOrBlankLog_whenFormatted_thenReturnsEmpty() {
-        assertThat(sanitizer.formatForPrompt(null)).isEmpty();
+        assertThat(sanitizer.formatForPrompt("")).isEmpty();
         assertThat(sanitizer.formatForPrompt("   ")).isEmpty();
-        assertThat(sanitizer.formatForPrompt(tempDir, null)).isEmpty();
+        assertThat(sanitizer.formatForPrompt(tempDir, "")).isEmpty();
         assertThat(sanitizer.formatForPrompt(tempDir, "   ")).isEmpty();
-        assertThat(sanitizer.sanitizeFailureLog(null).errorLines()).isEmpty();
+        assertThat(sanitizer.sanitizeFailureLog("").errorLines()).isEmpty();
         assertThat(sanitizer.sanitizeFailureLog("   ").errorLines()).isEmpty();
-        assertThat(sanitizer.sanitizeFailureLog(tempDir, null).errorLines()).isEmpty();
+        assertThat(sanitizer.sanitizeFailureLog(tempDir, "").errorLines()).isEmpty();
         assertThat(sanitizer.sanitizeFailureLog(tempDir, "   ").errorLines()).isEmpty();
         assertThat(new RemoteLogSanitizer(null, null).formatForPrompt("Plain stdout line without error prefix"))
             .isEqualTo("Plain stdout line without error prefix");

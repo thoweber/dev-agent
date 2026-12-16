@@ -60,7 +60,7 @@ class TriageChatModelSupplierTest {
 
         ChatRequest req = ChatRequest.builder().messages(UserMessage.from("triage")).build();
         ChatModel testFallback = new TriageChatModelSupplier(unresolvable, LaunchMode.TEST).get();
-        ChatModel prodFallback = new TriageChatModelSupplier(null, LaunchMode.NORMAL).get();
+        ChatModel prodFallback = new TriageChatModelSupplier(unresolvable, LaunchMode.NORMAL).get();
 
         assertThat(testFallback.doChat(req).aiMessage().text()).contains("\"action\":\"DISMISS\"");
         assertThat(prodFallback.doChat(req).aiMessage().text()).contains("\"action\":\"DEFER_TO_HUMAN\"");

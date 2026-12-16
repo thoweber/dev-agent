@@ -21,7 +21,10 @@ public record CognitiveExecutionResult(
     String summaryMessage
 ) {
     public CognitiveExecutionResult {
+        approvedPlanJson = Objects.requireNonNullElse(approvedPlanJson, "");
+        firstCandidateSha = Objects.requireNonNullElse(firstCandidateSha, "");
         triggerSources = List.copyOf(Objects.requireNonNullElse(triggerSources, List.of()));
         remediationNotes = List.copyOf(Objects.requireNonNullElse(remediationNotes, List.of()));
+        summaryMessage = Objects.requireNonNullElse(summaryMessage, "");
     }
 }

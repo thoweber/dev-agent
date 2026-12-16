@@ -18,11 +18,17 @@ public final class SonarCloudDtos {
     @RegisterForReflection
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record ProjectStatusDto(String status) {
+        public ProjectStatusDto {
+            status = Objects.requireNonNullElse(status, "");
+        }
     }
 
     @RegisterForReflection
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record SonarQualityGateResponse(ProjectStatusDto projectStatus) {
+        public SonarQualityGateResponse {
+            projectStatus = Objects.requireNonNullElseGet(projectStatus, () -> new ProjectStatusDto(""));
+        }
     }
 
     @RegisterForReflection
@@ -36,6 +42,13 @@ public final class SonarCloudDtos {
         Integer line,
         String message
     ) {
+        public SonarIssueItem {
+            key = Objects.requireNonNullElse(key, "");
+            rule = Objects.requireNonNullElse(rule, "");
+            severity = Objects.requireNonNullElse(severity, "");
+            component = Objects.requireNonNullElse(component, "");
+            message = Objects.requireNonNullElse(message, "");
+        }
     }
 
     @RegisterForReflection

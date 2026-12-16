@@ -42,7 +42,7 @@ public class RetrospectiveLearningCoordinator {
     public LessonRetrospective recordAndDistill(RetrospectiveDistillationService.DistillationRequest request) {
         RetrospectiveDistillationService.DistillationOutcome outcome = distillationService.distill(request);
         LessonRetrospective retro = outcome.retrospective();
-        if (nonNull(persistenceService) && nonNull(retro) && nonNull(retro.taskRunId())) {
+        if (nonNull(persistenceService) && nonNull(retro) && nonNull(retro.taskRunId()) && retro.taskRunId() > 0) {
             try {
                 retro = persistenceService.saveRetrospective(retro);
             } catch (RuntimeException _) {
@@ -55,7 +55,7 @@ public class RetrospectiveLearningCoordinator {
             int promptTokens = outcome.promptTokens();
             int completionTokens = outcome.completionTokens();
             BigDecimal costUsd = Objects.requireNonNullElse(outcome.costUsd(), BigDecimal.ZERO);
-            if (nonNull(persistenceService) && nonNull(retro) && nonNull(retro.taskRunId())) {
+            if (nonNull(persistenceService) && nonNull(retro) && nonNull(retro.taskRunId()) && retro.taskRunId() > 0) {
                 try {
                     persistenceService.saveMetricLog(MetricLog.builder()
                         .taskRunId(retro.taskRunId())

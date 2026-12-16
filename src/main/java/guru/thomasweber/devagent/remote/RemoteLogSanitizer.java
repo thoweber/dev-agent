@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
-import static java.util.Objects.isNull;
 
 /**
  * Strips ANSI formatting and CI timestamps, delegates error parsing to the active
@@ -50,14 +49,16 @@ public class RemoteLogSanitizer {
     }
 
     public SanitizedLog sanitizeFailureLog(String rawLog) {
-        if (isNull(rawLog) || rawLog.isBlank()) {
+        Objects.requireNonNull(rawLog, "rawLog must not be null");
+        if (rawLog.isBlank()) {
             return SanitizedLog.builder().exitCode(1).errorCount(0).errorLines(List.of()).build();
         }
         return backendBuildService.sanitizeBuildLog(1, scrubRawLog(rawLog), "");
     }
 
     public SanitizedLog sanitizeFailureLog(Path projectRoot, String rawLog) {
-        if (isNull(rawLog) || rawLog.isBlank()) {
+        Objects.requireNonNull(rawLog, "rawLog must not be null");
+        if (rawLog.isBlank()) {
             return SanitizedLog.builder().exitCode(1).errorCount(0).errorLines(List.of()).build();
         }
         return backendBuildService.sanitizeBuildLog(projectRoot, 1, scrubRawLog(rawLog), "");
@@ -70,14 +71,16 @@ public class RemoteLogSanitizer {
     }
 
     public String formatForPrompt(String rawLog) {
-        if (isNull(rawLog) || rawLog.isBlank()) {
+        Objects.requireNonNull(rawLog, "rawLog must not be null");
+        if (rawLog.isBlank()) {
             return "";
         }
         return formatParsedForPrompt(sanitizeFailureLog(rawLog));
     }
 
     public String formatForPrompt(Path projectRoot, String rawLog) {
-        if (isNull(rawLog) || rawLog.isBlank()) {
+        Objects.requireNonNull(rawLog, "rawLog must not be null");
+        if (rawLog.isBlank()) {
             return "";
         }
         return formatParsedForPrompt(sanitizeFailureLog(projectRoot, rawLog));

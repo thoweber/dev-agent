@@ -16,7 +16,6 @@ import picocli.CommandLine.ParseResult;
 import java.nio.file.Path;
 import java.util.Objects;
 
-import static java.util.Objects.isNull;
 
 /**
  * Hooks Picocli command execution and Quarkus shutdown events to configure per-session logging.
@@ -40,9 +39,7 @@ public class SessionLoggingLifecycle {
     }
 
     public void onParseResult(@Observes ParseResult parseResult) {
-        if (isNull(parseResult)) {
-            return;
-        }
+        Objects.requireNonNull(parseResult, "parseResult must not be null");
         ParseResult leaf = resolveLeafParseResult(parseResult);
         int cliVerbosity = resolveCliVerbosity(parseResult);
         Path repoRoot = resolveRepoRoot(parseResult, leaf);

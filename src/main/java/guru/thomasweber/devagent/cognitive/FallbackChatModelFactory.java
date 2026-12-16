@@ -12,7 +12,7 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-import static java.util.Objects.isNull;
+import static java.util.Objects.requireNonNull;
 
 /**
  * Shared factory resolving active CDI {@link ChatModel} beans or deterministic launch-mode fallbacks
@@ -28,9 +28,7 @@ final class FallbackChatModelFactory {
     }
 
     static Supplier<Optional<ChatModel>> toSupplier(Instance<ChatModel> chatModelInstance) {
-        if (isNull(chatModelInstance)) {
-            return Optional::empty;
-        }
+        requireNonNull(chatModelInstance, "chatModelInstance must not be null");
         return () -> {
             if (chatModelInstance.isResolvable()) {
                 return Optional.of(chatModelInstance.get());

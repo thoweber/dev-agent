@@ -82,7 +82,7 @@ class HierarchicalMemoryStoreTest {
     @DisplayName("Given blank or null inputs to pin methods - when passed - then handles gracefully")
     void testPinNullAndBlankInputs() {
         HierarchicalMemoryStore memory = new HierarchicalMemoryStore(TEST_SESSION);
-        memory.pinInvariants(null);
+        memory.pinInvariants("");
         memory.pinInvariants("   ");
         assertThat(memory.messages()).isEmpty();
     }

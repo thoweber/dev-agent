@@ -18,7 +18,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.BooleanSupplier;
 
-import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 /**
@@ -66,10 +65,12 @@ public class LoopCircuitBreaker {
         return recordFailure(taskId, rawOutput, workingDir);
     }
 
+    public LoopAction recordFailureForTask(String taskId, String rawOutput) {
+        return recordFailureInternal(taskId, rawOutput, () -> false);
+    }
+
     public LoopAction recordFailure(String taskId, String rawOutput, Path workingDir) {
-        if (isNull(workingDir)) {
-            return recordFailureInternal(taskId, rawOutput, () -> false);
-        }
+        Objects.requireNonNull(workingDir, "workingDir must not be null");
         return recordFailureInternal(taskId, rawOutput, () -> rollback(workingDir));
     }
 
@@ -217,16 +218,13 @@ public class LoopCircuitBreaker {
     }
 
     private static String normalizeTaskId(String taskId) {
-        if (nonNull(taskId) && !taskId.isBlank()) {
+        if (!taskId.isBlank()) {
             return taskId;
         }
         return DEFAULT_TASK_ID;
     }
 
     private boolean rollback(Path workingDir) {
-        if (isNull(workingDir)) {
-            return false;
-        }
         Path worktreeRoot = WorktreeLayout.detectWorktreeRoot(workingDir)
                 .orElseThrow(() -> new SecurityException("Refusing to rollback outside dedicated git worktree: " + workingDir));
         ProcessResult resetResult = subprocessExecutor.execute(List.of("git", "reset", "--hard"), worktreeRoot, ROLLBACK_TIMEOUT);

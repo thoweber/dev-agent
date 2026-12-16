@@ -4,6 +4,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class RemoteAuthHeadersTest {
 
@@ -12,7 +13,9 @@ class RemoteAuthHeadersTest {
     void givenTokens_whenFormatting_thenProducesExpectedHeader() {
         assertThat(RemoteAuthHeaders.formatBearerAuth(" abc ")).contains("Bearer abc");
         assertThat(RemoteAuthHeaders.formatBearerAuth(" ")).isEmpty();
-        assertThat(RemoteAuthHeaders.formatBearerAuth(null)).isEmpty();
+        assertThat(RemoteAuthHeaders.formatBearerAuth("")).isEmpty();
+        assertThatThrownBy(() -> RemoteAuthHeaders.formatBearerAuth(null))
+            .isInstanceOf(NullPointerException.class);
 
         assertThat(RemoteAuthHeaders.formatSonarBasicAuth(" squ_123 "))
             .isPresent()
@@ -20,6 +23,8 @@ class RemoteAuthHeadersTest {
             .asString()
             .startsWith("Basic ");
         assertThat(RemoteAuthHeaders.formatSonarBasicAuth(" ")).isEmpty();
-        assertThat(RemoteAuthHeaders.formatSonarBasicAuth(null)).isEmpty();
+        assertThat(RemoteAuthHeaders.formatSonarBasicAuth("")).isEmpty();
+        assertThatThrownBy(() -> RemoteAuthHeaders.formatSonarBasicAuth(null))
+            .isInstanceOf(NullPointerException.class);
     }
 }

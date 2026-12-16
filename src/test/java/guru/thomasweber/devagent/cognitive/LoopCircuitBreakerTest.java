@@ -247,8 +247,8 @@ class LoopCircuitBreakerTest {
     @Test
     @DisplayName("Given null rawOutput - when recordFailure called - then handles safely without exceptions")
     void givenNullRawOutput_whenRecordFailure_thenHandlesSafely() {
-        LoopAction actionNull = circuitBreaker.recordFailure(null);
-        assertThat(actionNull).isEqualTo(LoopAction.CONTINUE);
+        LoopAction actionBlank = circuitBreaker.recordFailure("");
+        assertThat(actionBlank).isEqualTo(LoopAction.CONTINUE);
     }
 
     @Test
@@ -286,16 +286,16 @@ class LoopCircuitBreakerTest {
     @Test
     @DisplayName("Given null or blank task IDs - when accessing breaker - then delegates to default task state")
     void givenNullOrBlankTaskIds_whenAccessingBreaker_thenDelegatesToDefaultTask() {
-        assertThat(circuitBreaker.getState(null)).isEqualTo(CircuitBreakerState.NORMAL);
+        assertThat(circuitBreaker.getState("   ")).isEqualTo(CircuitBreakerState.NORMAL);
         assertThat(circuitBreaker.getState("")).isEqualTo(CircuitBreakerState.NORMAL);
-        assertThat(circuitBreaker.getPostPivotFailures(null)).isZero();
+        assertThat(circuitBreaker.getPostPivotFailures("   ")).isZero();
         assertThat(circuitBreaker.getPostPivotFailures("")).isZero();
 
-        circuitBreaker.recordSuccess(null);
+        circuitBreaker.recordSuccess("   ");
         circuitBreaker.recordSuccess("");
-        circuitBreaker.reset(null);
-        circuitBreaker.recordFailure(null, "error null task", null);
-        circuitBreaker.recordFailure("", "error blank task", null);
+        circuitBreaker.reset("");
+        circuitBreaker.recordFailureForTask("", "error blank task");
+        circuitBreaker.recordFailureForTask("   ", "error whitespace task");
     }
 
     @Test
@@ -319,9 +319,9 @@ class LoopCircuitBreakerTest {
             return;
         }
 
-        circuitBreaker.recordFailure("task-symlink", "error A", null);
-        circuitBreaker.recordFailure("task-symlink", "error B", null);
-        circuitBreaker.recordFailure("task-symlink", "error A", null);
+        circuitBreaker.recordFailureForTask("task-symlink", "error A");
+        circuitBreaker.recordFailureForTask("task-symlink", "error B");
+        circuitBreaker.recordFailureForTask("task-symlink", "error A");
 
         assertThatThrownBy(() -> circuitBreaker.recordFailure("task-symlink", "error B", symlinkWorktree))
                 .isInstanceOf(SecurityException.class)

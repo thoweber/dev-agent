@@ -343,7 +343,9 @@ class SessionLoggingServiceTest {
     void givenEdgeCasesAndAlternativeDirModes_whenConfigured_thenHandlesCleanly() throws IOException {
         assertThat(new SessionLoggingService().activeVerbosityCount()).isZero();
         assertThat(service.activeVerbosityCount()).isZero();
-        assertThat(service.configureSession(null).verbosity()).isEqualTo(LogVerbosity.OFF);
+        LoggingConfig defaultLogging = configLoader.loadFromYaml("").logging();
+        assertThat(service.configureSession(SessionLoggingRequest.builder().loggingConfig(defaultLogging).build()).verbosity())
+            .isEqualTo(LogVerbosity.OFF);
 
         SessionLoggingHandle firstCollision = service.configureSession(
             SessionLoggingRequest.builder()
@@ -358,7 +360,7 @@ class SessionLoggingServiceTest {
             SessionLoggingRequest.builder()
                 .workspaceRoot(tempDir)
                 .cliVerbosityCount(2)
-                .loggingConfig(null)
+                .loggingConfig(defaultLogging)
                 .sessionId(SessionId.of("same-id"))
                 .commandName("status")
                 .build()

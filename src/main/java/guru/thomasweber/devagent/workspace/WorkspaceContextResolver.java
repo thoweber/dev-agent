@@ -79,9 +79,7 @@ public class WorkspaceContextResolver {
     }
 
     private static <T> Supplier<List<T>> toSupplier(Instance<T> instance) {
-        if (isNull(instance)) {
-            return List::of;
-        }
+        Objects.requireNonNull(instance, "instance must not be null");
         return () -> {
             if (instance.isUnsatisfied()) {
                 return List.of();
@@ -98,10 +96,10 @@ public class WorkspaceContextResolver {
      * @return canonical Path to the effective workspace root
      */
     public static Path resolveEffectiveRoot(String cliDir, String parentDir) {
-        if (nonNull(cliDir) && !cliDir.equals(".") && !cliDir.isBlank()) {
+        if (!cliDir.equals(".") && !cliDir.isBlank()) {
             return Paths.get(cliDir).toAbsolutePath().normalize();
         }
-        if (nonNull(parentDir) && !parentDir.equals(".") && !parentDir.isBlank()) {
+        if (!parentDir.equals(".") && !parentDir.isBlank()) {
             return Paths.get(parentDir).toAbsolutePath().normalize();
         }
         return Path.of(System.getProperty(USER_DIR)).toAbsolutePath().normalize();
@@ -181,9 +179,7 @@ public class WorkspaceContextResolver {
     }
 
     public Optional<BackendBuildSystem> resolveBackendBuildSystem(Path projectRoot) {
-        if (isNull(projectRoot)) {
-            return Optional.empty();
-        }
+        Objects.requireNonNull(projectRoot, "projectRoot must not be null");
         return backendBuildSystemsSupplier.get().stream()
             .filter(bs -> bs.isApplicable(projectRoot))
             .max(Comparator.comparingInt(BackendBuildSystem::priority));
@@ -203,9 +199,7 @@ public class WorkspaceContextResolver {
     }
 
     public Optional<BackendFrameworkConvention> resolveBackendFrameworkConvention(Path projectRoot) {
-        if (isNull(projectRoot)) {
-            return Optional.empty();
-        }
+        Objects.requireNonNull(projectRoot, "projectRoot must not be null");
         return backendFrameworkConventionsSupplier.get().stream()
             .filter(convention -> convention.isApplicable(projectRoot))
             .max(Comparator.comparingInt(BackendFrameworkConvention::priority));

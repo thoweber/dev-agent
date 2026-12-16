@@ -139,7 +139,8 @@ class GitHubRemoteResolverTest {
         DevAgentConfig config = configLoader.loadFromYaml("");
         GitHubRemoteResolver resolver = new GitHubRemoteResolver(subprocess);
 
-        assertThat(resolver.resolve(null, config.delivery().github())).isEmpty();
+        assertThatThrownBy(() -> resolver.resolve(null, config.delivery().github()))
+            .isInstanceOf(NullPointerException.class);
         assertThat(resolver.resolve(tempDir, config.delivery().github())).isEmpty();
         assertThat(resolver.resolve(tempDir, config.delivery().github())).isEmpty();
         assertThat(resolver.resolve(tempDir, config.delivery().github())).isEmpty();
@@ -162,19 +163,20 @@ class GitHubRemoteResolverTest {
             """);
         GitHubRemoteResolver resolver = new GitHubRemoteResolver(subprocess);
 
+        DevAgentConfig.DeliveryConfig.GithubConfig defaultGithub = configLoader.loadFromYaml("").delivery().github();
         assertThat(resolver.resolve(tempDir, blankApi.delivery().github()))
             .hasValueSatisfying(coord -> assertThat(coord.apiBaseUrl()).isEqualTo("https://api.github.com"));
-        assertThat(resolver.resolve(tempDir, null))
+        assertThat(resolver.resolve(tempDir, defaultGithub))
             .hasValueSatisfying(coord -> assertThat(coord.apiBaseUrl()).isEqualTo("https://api.github.com"));
 
         when(subprocess.execute(any(), eq(tempDir), any()))
             .thenReturn(ProcessResultMother.success("https://github.com//thoweber/dev-agent/"))
             .thenReturn(ProcessResultMother.success("https://user@/thoweber/dev-agent.git"))
             .thenReturn(ProcessResultMother.success("   "));
-        assertThat(resolver.resolve(tempDir, null))
+        assertThat(resolver.resolve(tempDir, defaultGithub))
             .hasValueSatisfying(coord -> assertThat(coord.repo()).isEqualTo("dev-agent"));
-        assertThat(resolver.resolve(tempDir, null)).isEmpty();
-        assertThat(resolver.resolve(tempDir, null)).isEmpty();
+        assertThat(resolver.resolve(tempDir, defaultGithub)).isEmpty();
+        assertThat(resolver.resolve(tempDir, defaultGithub)).isEmpty();
         assertThat(new GitHubRemoteResolver()).isNotNull();
     }
 }

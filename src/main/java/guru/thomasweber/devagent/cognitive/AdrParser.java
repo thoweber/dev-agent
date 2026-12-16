@@ -25,7 +25,6 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 /**
@@ -165,17 +164,25 @@ public class AdrParser {
      * @param rawContent raw markdown content
      * @return list of segmented text chunks with metadata
      */
+    public List<TextSegment> parseSegments(String rawContent) {
+        return parseSegmentsInternal(Objects.toString(rawContent, ""), "unknown.md", "");
+    }
+
     public List<TextSegment> parseSegments(Path filePath, String rawContent) {
-        if (isNull(rawContent) || rawContent.isBlank()) {
+        Objects.requireNonNull(filePath, "filePath must not be null");
+        String fileName = "unknown.md";
+        if (nonNull(filePath.getFileName())) {
+            fileName = filePath.getFileName().toString();
+        }
+        return parseSegmentsInternal(Objects.requireNonNull(rawContent, "rawContent must not be null"), fileName, filePath.toString());
+    }
+
+    private List<TextSegment> parseSegmentsInternal(String rawContent, String fileName, String metadataPath) {
+        if (rawContent.isBlank()) {
             return Collections.emptyList();
         }
 
         ParsedMarkdown parsed = markdownParserService.parse(rawContent);
-
-        String fileName = "unknown.md";
-        if (nonNull(filePath) && nonNull(filePath.getFileName())) {
-            fileName = filePath.getFileName().toString();
-        }
         String nameWithoutExt = stripMarkdownExtension(fileName);
 
         String title = deriveTitle(parsed, nameWithoutExt);
@@ -184,7 +191,7 @@ public class AdrParser {
         List<TextSegment> segments = new ArrayList<>();
         for (DocumentSection section : parsed.sections()) {
             Map<String, Object> metadata = new HashMap<>();
-            metadata.put("path", Objects.toString(filePath, ""));
+            metadata.put("path", metadataPath);
             metadata.put(METADATA_ID, docId);
             metadata.put(METADATA_TITLE, title);
             metadata.put("section", section.heading());

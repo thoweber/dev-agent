@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class MavenErrorPronePomSynthesizerTest {
 
@@ -216,8 +217,11 @@ class MavenErrorPronePomSynthesizerTest {
     void givenInvalidOrSymlinkInputs_whenSynthesize_thenReturnsEmptySafely(@TempDir Path tempDir) throws Exception {
         Path validDir = Files.createDirectories(tempDir.resolve("valid"));
         Files.writeString(validDir.resolve("pom.xml"), "<project><modelVersion>4.0.0</modelVersion></project>");
-        assertThat(MavenErrorPronePomSynthesizer.synthesize(null, "target-agent", defaultSpec())).isEmpty();
-        assertThat(MavenErrorPronePomSynthesizer.synthesize(validDir, "target-agent", null)).isEmpty();
+        ErrorProneSpec spec = defaultSpec();
+        assertThatThrownBy(() -> MavenErrorPronePomSynthesizer.synthesize(null, "target-agent", spec))
+            .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> MavenErrorPronePomSynthesizer.synthesize(validDir, "target-agent", null))
+            .isInstanceOf(NullPointerException.class);
         assertThat(MavenErrorPronePomSynthesizer.synthesize(validDir, "target-agent", defaultSpec().toBuilder().enabled(false).build())).isEmpty();
         assertThat(MavenErrorPronePomSynthesizer.synthesize(tempDir.resolve("missing"), "target-agent", defaultSpec())).isEmpty();
 

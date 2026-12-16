@@ -13,7 +13,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
-import static java.util.Objects.isNull;
 
 /**
  * Idempotently manages {@code .git/info/exclude} entries so sliced agent build directories,
@@ -26,9 +25,7 @@ public class GitExcludeManager {
     private static final Object EXCLUDE_WRITE_LOCK = new Object();
 
     public void ensureExcluded(Path repoRoot, String targetDir) {
-        if (isNull(repoRoot)) {
-            return;
-        }
+        Objects.requireNonNull(repoRoot, "repoRoot must not be null");
         Optional<Path> excludeFileOpt = resolveExcludeFile(repoRoot);
         if (excludeFileOpt.isEmpty()) {
             return;

@@ -182,7 +182,7 @@ class PreCommitGateServiceTest {
         DevAgentConfig config = configLoader.loadFromYaml("");
 
         PreCommitGateService gateWithPort = newGate(buildService, instanceOf(mock(DependencyVulnerabilityPort.class)));
-        assertThat(gateWithPort.evaluate("TASK-1", worktreeDir, POM_DIFF, null, false).passed()).isTrue();
+        assertThat(gateWithPort.evaluate("TASK-1", worktreeDir, POM_DIFF, config, false).passed()).isTrue();
 
         @SuppressWarnings("unchecked")
         Instance<DependencyVulnerabilityPort> unsatisfied = mock(Instance.class);

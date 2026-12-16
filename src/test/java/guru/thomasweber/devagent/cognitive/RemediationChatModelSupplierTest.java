@@ -60,7 +60,7 @@ class RemediationChatModelSupplierTest {
 
         ChatRequest req = ChatRequest.builder().messages(UserMessage.from("fix build")).build();
         ChatModel testFallback = new RemediationChatModelSupplier(unresolvable, LaunchMode.TEST).get();
-        ChatModel prodFallback = new RemediationChatModelSupplier(null, LaunchMode.NORMAL).get();
+        ChatModel prodFallback = new RemediationChatModelSupplier(unresolvable, LaunchMode.NORMAL).get();
 
         assertThat(testFallback.doChat(req).aiMessage().text()).contains("offline test stub");
         assertThat(prodFallback.doChat(req).aiMessage().text()).contains("No ChatModel bean registered");

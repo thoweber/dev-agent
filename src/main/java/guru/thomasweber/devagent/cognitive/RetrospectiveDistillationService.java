@@ -107,9 +107,18 @@ public class RetrospectiveDistillationService {
     public DistillationOutcome distill(DistillationRequest request) {
         DevAgentConfigLoader.validateWorkspaceLearningPolicy(request.config());
         Instant now = Instant.now();
-        String firstSha = Objects.requireNonNullElse(request.firstCandidateSha(), "HEAD");
-        String initialPrSha = Objects.requireNonNullElse(request.initialPrSha(), firstSha);
-        String finalSha = Objects.requireNonNullElse(request.finalCommitSha(), initialPrSha);
+        String firstSha = Objects.requireNonNullElse(request.firstCandidateSha(), "");
+        if (firstSha.isBlank()) {
+            firstSha = "HEAD";
+        }
+        String initialPrSha = Objects.requireNonNullElse(request.initialPrSha(), "");
+        if (initialPrSha.isBlank()) {
+            initialPrSha = firstSha;
+        }
+        String finalSha = Objects.requireNonNullElse(request.finalCommitSha(), "");
+        if (finalSha.isBlank()) {
+            finalSha = initialPrSha;
+        }
         boolean cleanRunSkipEnabled = isNull(request.config()) || request.config().cleanRunFastSkip();
         boolean learningEnabled = isNull(request.config()) || request.config().enabled();
 
@@ -169,13 +178,18 @@ public class RetrospectiveDistillationService {
                 .build()
         );
 
-        Optional<String> lessonRelPath = writeLessonMarkdown(request.repoRoot(), lessonsDirRel, request.taskId(), verdict, dossier);
-        RuleOutcome effectiveOutcome = normalizeRuleOutcome(verdict);
+        Optional<String> lessonRelPath = Optional.empty();
+        if (nonNull(request.repoRoot())) {
+            lessonRelPath = writeLessonMarkdown(request.repoRoot(), lessonsDirRel, request.taskId(), verdict, dossier);
+        }
+        RuleOutcome effectiveOutcome = verdict.ruleOutcome();
         String sanitizedSlug = null;
         if (verdict.generalizable()
             && (effectiveOutcome == RuleOutcome.PROPOSED_NEW || effectiveOutcome == RuleOutcome.AMENDED_EXISTING)) {
             sanitizedSlug = normalizeSlug(verdict.targetRuleSlug(), request.taskId());
-            writeProposedLearnedRule(request.repoRoot(), learnedDirRel, sanitizedSlug, request, verdict);
+            if (nonNull(request.repoRoot())) {
+                writeProposedLearnedRule(request.repoRoot(), learnedDirRel, sanitizedSlug, request, verdict);
+            }
         } else {
             effectiveOutcome = RuleOutcome.NO_RULE;
         }
@@ -230,12 +244,20 @@ public class RetrospectiveDistillationService {
         PostMortemVerdict verdict,
         String dossier
     ) {
-        if (isNull(repoRoot)) {
-            return Optional.empty();
-        }
         String safeTaskId = TaskId.of(taskId).value();
-        String title = sanitizeSingleLineHeading(Objects.requireNonNullElse(verdict.lessonTitle(), "Retrospective " + safeTaskId));
-        String body = Objects.requireNonNullElse(verdict.lessonMarkdown(), dossier);
+        String rawTitle = verdict.lessonTitle();
+        if (rawTitle.isBlank()) {
+            rawTitle = "Retrospective " + safeTaskId;
+        }
+        String title = sanitizeSingleLineHeading(rawTitle);
+        String body = verdict.lessonMarkdown();
+        if (body.isBlank()) {
+            body = dossier;
+        }
+        String rootCause = verdict.rootCauseCategory();
+        if (rootCause.isBlank()) {
+            rootCause = DEFAULT_ROOT_CAUSE;
+        }
         String markdown = """
             ---
             task_id: "%s"
@@ -249,8 +271,8 @@ public class RetrospectiveDistillationService {
             %s
             """.formatted(
             sanitizeYamlScalar(safeTaskId),
-            sanitizeYamlScalar(Objects.requireNonNullElse(verdict.rootCauseCategory(), DEFAULT_ROOT_CAUSE)),
-            sanitizeYamlScalar(normalizeRuleOutcome(verdict).name()),
+            sanitizeYamlScalar(rootCause),
+            sanitizeYamlScalar(verdict.ruleOutcome().name()),
             verdict.generalizable(),
             title,
             body
@@ -265,13 +287,23 @@ public class RetrospectiveDistillationService {
         DistillationRequest request,
         PostMortemVerdict verdict
     ) {
-        if (isNull(repoRoot) || isNull(slug)) {
-            return;
+        String rawTitle = verdict.ruleTitle();
+        if (rawTitle.isBlank()) {
+            rawTitle = slug;
         }
-        String rawTitle = Objects.requireNonNullElse(verdict.ruleTitle(), slug);
         String headingTitle = sanitizeSingleLineHeading(rawTitle);
-        String summary = Objects.requireNonNullElse(verdict.ruleSummary(), headingTitle);
-        String body = Objects.requireNonNullElse(verdict.ruleBody(), Objects.requireNonNullElse(verdict.lessonMarkdown(), ""));
+        String summary = verdict.ruleSummary();
+        if (summary.isBlank()) {
+            summary = headingTitle;
+        }
+        String body = verdict.ruleBody();
+        if (body.isBlank()) {
+            body = verdict.lessonMarkdown();
+        }
+        String rootCause = verdict.rootCauseCategory();
+        if (rootCause.isBlank()) {
+            rootCause = DEFAULT_ROOT_CAUSE;
+        }
         String markdown = """
             ---
             status: proposed
@@ -293,7 +325,7 @@ public class RetrospectiveDistillationService {
             sanitizeYamlScalar(slug),
             sanitizeYamlScalar(rawTitle),
             sanitizeYamlScalar(TaskId.of(request.taskId()).value()),
-            sanitizeYamlScalar(Objects.requireNonNullElse(verdict.rootCauseCategory(), DEFAULT_ROOT_CAUSE)),
+            sanitizeYamlScalar(rootCause),
             sanitizeYamlScalar(String.join(",", request.triggerSources())),
             headingTitle,
             summary,
@@ -325,16 +357,9 @@ public class RetrospectiveDistillationService {
         );
     }
 
-    private static RuleOutcome normalizeRuleOutcome(PostMortemVerdict verdict) {
-        if (isNull(verdict) || isNull(verdict.ruleOutcome())) {
-            return RuleOutcome.NO_RULE;
-        }
-        return verdict.ruleOutcome();
-    }
-
     static String normalizeSlug(String rawSlug, String taskId) {
         String candidate = "lesson-" + taskId;
-        if (nonNull(rawSlug) && !rawSlug.isBlank()) {
+        if (!rawSlug.isBlank()) {
             candidate = rawSlug;
         }
         String stripped = candidate.trim().toLowerCase(Locale.ROOT);
@@ -355,23 +380,15 @@ public class RetrospectiveDistillationService {
     }
 
     private static String resolveLessonsDir(DevAgentConfig.LearningConfig config) {
-        if (nonNull(config)) {
-            return DevAgentConfigLoader.normalizeLessonsDir(config.lessonsDir());
-        }
-        return DEFAULT_LESSONS_DIR;
+        return DevAgentConfigLoader.normalizeLessonsDir(config.lessonsDir());
     }
 
     private static String resolveLearnedRulesDir(DevAgentConfig.LearningConfig config) {
-        if (nonNull(config)) {
-            return DevAgentConfigLoader.normalizeLearnedRulesDir(config.learnedRulesDir());
-        }
-        return DEFAULT_LEARNED_RULES_DIR;
+        return DevAgentConfigLoader.normalizeLearnedRulesDir(config.learnedRulesDir());
     }
 
     static String sanitizeYamlScalar(String raw) {
-        if (isNull(raw)) {
-            return "";
-        }
+        Objects.requireNonNull(raw, "raw must not be null");
         StringBuilder sb = new StringBuilder(raw.length());
         for (int i = 0; i < raw.length(); i++) {
             char ch = raw.charAt(i);
@@ -389,9 +406,6 @@ public class RetrospectiveDistillationService {
     }
 
     private static String sanitizeSingleLineHeading(String raw) {
-        if (isNull(raw)) {
-            return "";
-        }
         StringBuilder sb = new StringBuilder(raw.length());
         for (int i = 0; i < raw.length(); i++) {
             char ch = raw.charAt(i);

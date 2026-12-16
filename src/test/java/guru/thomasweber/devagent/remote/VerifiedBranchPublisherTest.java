@@ -25,8 +25,7 @@ class VerifiedBranchPublisherTest {
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         VerifiedBranchPublisher publisher = new VerifiedBranchPublisher(verifier, worktreeService);
 
-        publisher.rollbackSafely(null, "sha-1", "target-agent");
-        publisher.rollbackSafely(tempDir, null, "target-agent");
+        publisher.rollbackSafely(tempDir, "", "target-agent");
         publisher.rollbackSafely(tempDir, "   ", "target-agent");
 
         verifyNoInteractions(worktreeService);

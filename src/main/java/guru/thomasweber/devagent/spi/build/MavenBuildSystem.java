@@ -21,8 +21,6 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Axis 1 SPI implementation for Maven backend build tooling execution, command synthesis,
@@ -62,18 +60,14 @@ public class MavenBuildSystem implements BackendBuildSystem {
 
     @Override
     public boolean isApplicable(Path projectRoot) {
-        if (isNull(projectRoot)) {
-            return false;
-        }
+        Objects.requireNonNull(projectRoot, "projectRoot must not be null");
         Path pom = projectRoot.resolve(POM_XML);
         return Files.exists(pom, LinkOption.NOFOLLOW_LINKS) && Files.isRegularFile(pom, LinkOption.NOFOLLOW_LINKS);
     }
 
     @Override
     public String resolveExecutable(Path projectRoot) {
-        if (isNull(projectRoot)) {
-            return MVN_FALLBACK;
-        }
+        Objects.requireNonNull(projectRoot, "projectRoot must not be null");
         boolean isWindows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
         if (isWindows) {
             return resolveWindowsWrapper(projectRoot);
@@ -137,12 +131,13 @@ public class MavenBuildSystem implements BackendBuildSystem {
         String targetDir,
         ErrorProneSpec errorProneSpec
     ) {
-        if (isNull(errorProneSpec) || !errorProneSpec.enabled()) {
+        Objects.requireNonNull(projectRoot, "projectRoot must not be null");
+        if (!errorProneSpec.enabled()) {
             return buildCompileCommand(projectRoot, modulePath, targetDir);
         }
         String effectiveTargetDir = TargetDir.of(targetDir).value();
         Optional<String> safeModule = BackendBuildSystem.normalizeModulePath(projectRoot, modulePath);
-        if (safeModule.isPresent() && nonNull(projectRoot)) {
+        if (safeModule.isPresent()) {
             Optional<Path> reactorPom = MavenErrorPronePomSynthesizer.synthesize(projectRoot, effectiveTargetDir, errorProneSpec);
             Path moduleDir = projectRoot.resolve(safeModule.get());
             Path childEphemeral = moduleDir.resolve(effectiveTargetDir).resolve("errorprone-pom.xml");
@@ -166,7 +161,7 @@ public class MavenBuildSystem implements BackendBuildSystem {
             }
         }
         Path moduleDir = projectRoot;
-        if (safeModule.isPresent() && nonNull(projectRoot)) {
+        if (safeModule.isPresent()) {
             moduleDir = projectRoot.resolve(safeModule.get());
         }
         Optional<Path> ephemeralPom = MavenErrorPronePomSynthesizer.synthesize(moduleDir, effectiveTargetDir, errorProneSpec);
@@ -184,9 +179,6 @@ public class MavenBuildSystem implements BackendBuildSystem {
     }
 
     private static String resolveBuildDirArg(Path moduleDir, String effectiveTargetDir) {
-        if (isNull(moduleDir)) {
-            return effectiveTargetDir;
-        }
         return moduleDir.resolve(effectiveTargetDir).toAbsolutePath().normalize().toString();
     }
 
@@ -222,19 +214,17 @@ public class MavenBuildSystem implements BackendBuildSystem {
 
     @Override
     public SanitizedLog sanitizeOutput(String rawStdout, String rawStderr) {
-        return outputParser.parse(rawStdout, rawStderr);
+        return outputParser.parse(Objects.requireNonNullElse(rawStdout, ""), Objects.requireNonNullElse(rawStderr, ""));
     }
 
     @Override
     public SanitizedLog sanitizeOutput(int exitCode, String rawStdout, String rawStderr) {
-        return outputParser.parse(exitCode, rawStdout, rawStderr);
+        return outputParser.parse(exitCode, Objects.requireNonNullElse(rawStdout, ""), Objects.requireNonNullElse(rawStderr, ""));
     }
 
     @Override
     public Optional<String> resolveSonarProjectKey(Path projectRoot) {
-        if (isNull(projectRoot)) {
-            return Optional.empty();
-        }
+        Objects.requireNonNull(projectRoot, "projectRoot must not be null");
         Path pom = projectRoot.resolve(POM_XML);
         if (!Files.isRegularFile(pom, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(pom)) {
             return Optional.empty();

@@ -169,7 +169,7 @@ class SessionLoggingLifecycleTest {
     void givenNullAndStandaloneAndSymlinkYaml_whenOnParseResult_thenHandlesSafely() throws IOException {
         assertThat(new SessionLoggingLifecycle()).isNotNull();
 
-        lifecycle.onParseResult(null);
+        assertThatThrownBy(() -> lifecycle.onParseResult(null)).isInstanceOf(NullPointerException.class);
         assertThat(loggingService.currentHandle()).isNull();
 
         DevAgentConfig defaultConfig = new DevAgentConfigLoader().loadFromYaml("");

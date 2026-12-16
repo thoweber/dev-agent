@@ -9,8 +9,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Robust Maven build/test output parser and log sanitizer.
@@ -53,11 +51,11 @@ public class MavenOutputParser {
         StringBuilder cleanStdoutBuilder = new StringBuilder();
         StringBuilder cleanStderrBuilder = new StringBuilder();
 
-        if (nonNull(rawStdout) && !rawStdout.isBlank()) {
+        if (!rawStdout.isBlank()) {
             processLogStream(rawStdout, cleanStdoutBuilder, errorLines);
         }
 
-        if (nonNull(rawStderr) && !rawStderr.isBlank()) {
+        if (!rawStderr.isBlank()) {
             processLogStream(rawStderr, cleanStderrBuilder, errorLines);
         }
 
@@ -137,7 +135,7 @@ public class MavenOutputParser {
     }
 
     private static boolean isErrorContinuation(String line) {
-        if (isNull(line) || line.isBlank()) {
+        if (line.isBlank()) {
             return false;
         }
         String trimmed = line.trim();

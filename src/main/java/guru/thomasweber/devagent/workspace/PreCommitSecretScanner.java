@@ -14,7 +14,6 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import static java.util.Objects.isNull;
 
 /**
  * In-process, zero-binary pre-commit diff scanner combining curated credential regex signatures
@@ -43,7 +42,8 @@ public class PreCommitSecretScanner {
     }
 
     public List<SecretScanFinding> scanDiff(String unifiedDiff) {
-        if (isNull(unifiedDiff) || unifiedDiff.isBlank()) {
+        Objects.requireNonNull(unifiedDiff, "unifiedDiff must not be null");
+        if (unifiedDiff.isBlank()) {
             return List.of();
         }
         List<SecretScanFinding> findings = new ArrayList<>();
@@ -161,7 +161,8 @@ public class PreCommitSecretScanner {
     }
 
     static double shannonEntropy(String input) {
-        if (isNull(input) || input.isEmpty()) {
+        Objects.requireNonNull(input, "input must not be null");
+        if (input.isEmpty()) {
             return 0.0;
         }
         Map<Character, Integer> counts = new HashMap<>();

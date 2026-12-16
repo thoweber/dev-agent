@@ -282,7 +282,8 @@ class BackendBuildServiceTest {
     @Test
     @DisplayName("Given various build markers - when hasBackendBuildMarker called - then detects pom, gradle, kts, or null cleanly")
     void givenBuildMarkers_whenHasBackendBuildMarker_thenDetectsCleanly() throws Exception {
-        assertThat(BackendBuildService.hasBackendBuildMarker(null)).isFalse();
+        assertThatThrownBy(() -> BackendBuildService.hasBackendBuildMarker(null))
+            .isInstanceOf(NullPointerException.class);
         assertThat(BackendBuildService.hasBackendBuildMarker(repoRoot)).isFalse();
 
         Files.writeString(repoRoot.resolve("build.gradle.kts"), "");
@@ -309,7 +310,8 @@ class BackendBuildServiceTest {
         );
         assertThat(service.hasApplicableBuildSystem(repoRoot)).isTrue();
         assertThat(service.hasApplicableBuildSystem(otherDir)).isFalse();
-        assertThat(service.hasApplicableBuildSystem(null)).isFalse();
+        assertThatThrownBy(() -> service.hasApplicableBuildSystem(null))
+            .isInstanceOf(NullPointerException.class);
 
         BackendBuildService fallbackService = new BackendBuildService(
             new WorkspaceContextResolver(otherDir),
@@ -335,13 +337,14 @@ class BackendBuildServiceTest {
             resolver, mock(SubprocessExecutor.class), new DevAgentConfigLoader(), new GitExcludeManager()
         );
 
-        assertThat(service.resolveSonarProjectKey(null)).isEmpty();
+        assertThatThrownBy(() -> service.resolveSonarProjectKey(null))
+            .isInstanceOf(NullPointerException.class);
         assertThat(service.resolveSonarProjectKey(repoRoot)).contains("custom_sonar_key");
         assertThat(service.sanitizeBuildLog(repoRoot, 1, "raw out", "raw err")).isEqualTo(spiLog);
 
         when(resolver.hasRegisteredBackendBuildSystems()).thenReturn(false);
         assertThat(service.resolveSonarProjectKey(repoRoot)).isEmpty();
-        SanitizedLog plainLog = service.sanitizeBuildLog(null, 1, "line 1\n\nline 2", "err");
+        SanitizedLog plainLog = service.sanitizeBuildLog(1, "line 1\n\nline 2", "err");
         assertThat(plainLog.errorLines()).containsExactly("line 1", "line 2");
     }
 
@@ -433,7 +436,7 @@ class BackendBuildServiceTest {
         service.test(repoRoot, "", "*Test", "target-agent");
 
         when(resolver.hasRegisteredBackendBuildSystems()).thenReturn(false);
-        assertThat(service.extractChangedDependencies(null, "+diff")).isEmpty();
+        assertThat(service.extractChangedDependencies(repoRoot, "+diff")).isEmpty();
         assertThat(service.resolveSonarProjectKey(repoRoot)).isEmpty();
         assertThat(service.sanitizeBuildLog(repoRoot, 0, "  ", "")).satisfies(log -> assertThat(log.errorLines()).isEmpty());
     }

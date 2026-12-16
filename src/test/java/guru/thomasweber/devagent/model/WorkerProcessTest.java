@@ -25,7 +25,8 @@ class WorkerProcessTest {
         assertThat(WorkerProcess.from(null, null)).isEmpty();
         assertThat(WorkerProcess.from(0L, Instant.now())).isEmpty();
         assertThat(WorkerProcess.from(-1L, null)).isEmpty();
-        assertThat(WorkerProcess.fromState(null)).isEmpty();
+        assertThatThrownBy(() -> WorkerProcess.fromState(null))
+            .isInstanceOf(NullPointerException.class);
     }
 
     @Test
@@ -35,7 +36,8 @@ class WorkerProcessTest {
         assertThat(current.pid()).isEqualTo(ProcessHandle.current().pid());
         assertThat(current.isAlive()).isTrue();
         assertThat(current.matches(ProcessHandle.current())).isTrue();
-        assertThat(current.matches(null)).isFalse();
+        assertThatThrownBy(() -> current.matches(null))
+            .isInstanceOf(NullPointerException.class);
 
         WorkerProcess wrongPid = WorkerProcess.of(current.pid() + 999_999L, current.startedAt());
         assertThat(wrongPid.matches(ProcessHandle.current())).isFalse();

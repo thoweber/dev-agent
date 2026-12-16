@@ -5,6 +5,7 @@ import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
+import java.util.Objects;
 
 import static java.util.Objects.nonNull;
 
@@ -28,5 +29,6 @@ public record WorktreeAllocation(
         if (nonNull(branch) && !branch.isBlank()) {
             BranchName.of(branch);
         }
+        baseCommit = Objects.requireNonNullElse(baseCommit, "");
     }
 }

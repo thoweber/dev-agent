@@ -308,7 +308,7 @@ class RemoteDeliveryPipelineIT {
         runGit(repoRoot, "remote", "set-url", "--push", "origin", bareOrigin.toString());
 
         WorktreeAllocation allocation = gitWorktreeService.allocateWorktree(
-            repoRoot, taskId, slug, null, "target-agent"
+            repoRoot, taskId, slug, configLoader.loadForWorkspace(repoRoot).isolation(), "target-agent"
         );
         String initialSha = gitWorktreeService.resolveCurrentCommit(allocation.worktreePath());
         return new RepoFixture(repoRoot, allocation, initialSha);

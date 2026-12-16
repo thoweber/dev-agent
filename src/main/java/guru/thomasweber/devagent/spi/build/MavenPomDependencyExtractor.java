@@ -19,7 +19,6 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import static java.util.Objects.isNull;
 
 /**
  * Extracts added or updated Maven dependency coordinates from {@code pom.xml} unified diffs
@@ -41,7 +40,7 @@ final class MavenPomDependencyExtractor {
     }
 
     static List<DependencyCoordinate> extractChangedDependencies(String unifiedDiff, Path projectRoot) {
-        if (isNull(unifiedDiff) || unifiedDiff.isBlank()) {
+        if (unifiedDiff.isBlank()) {
             return List.of();
         }
         Map<String, PomDiffChunk> pomChunks = collectPomDiffChunks(unifiedDiff);
@@ -244,7 +243,7 @@ final class MavenPomDependencyExtractor {
     }
 
     private static Optional<Path> resolveSafePom(Path projectRoot, String relPath) {
-        if (isNull(projectRoot) || isNull(relPath) || relPath.isBlank()) {
+        if (relPath.isBlank()) {
             return Optional.empty();
         }
         Path candidate = projectRoot.resolve(relPath).normalize();

@@ -318,7 +318,7 @@ class TaskPersistenceServiceTest {
             mockedTask.when(() -> TaskRunEntity.findByProjectAndTask("org/repo", "TASK-EX"))
                 .thenThrow(new IllegalStateException("Uninitialized Arc"));
 
-            TaskRun run = service.recordStateChange(event, null);
+            TaskRun run = service.recordStateChange(event, SanitizedOutput.empty());
             assertThat(run).isNotNull();
             assertThat(run.taskId()).isEqualTo("TASK-EX");
         }

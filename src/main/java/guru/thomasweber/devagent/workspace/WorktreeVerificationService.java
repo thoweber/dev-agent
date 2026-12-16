@@ -49,13 +49,13 @@ public class WorktreeVerificationService {
             return Optional.empty();
         }
         emitInfo(taskId, "Compiling and running local tests");
-        SanitizedLog compileLog = buildService.compile(worktreePath, "", targetDir);
-        if (nonNull(compileLog) && (compileLog.exitCode() != 0 || compileLog.hasErrors())) {
-            return Optional.of(formatBuildErrors("Compilation failed", compileLog));
+        Optional<SanitizedLog> compileLogOpt = Optional.ofNullable(buildService.compile(worktreePath, "", targetDir));
+        if (compileLogOpt.isPresent() && (compileLogOpt.get().exitCode() != 0 || compileLogOpt.get().hasErrors())) {
+            return Optional.of(formatBuildErrors("Compilation failed", compileLogOpt.get()));
         }
-        SanitizedLog testLog = buildService.test(worktreePath, "", "*Test", targetDir);
-        if (nonNull(testLog) && (testLog.exitCode() != 0 || testLog.hasErrors())) {
-            return Optional.of(formatBuildErrors("Tests failed", testLog));
+        Optional<SanitizedLog> testLogOpt = Optional.ofNullable(buildService.test(worktreePath, "", "*Test", targetDir));
+        if (testLogOpt.isPresent() && (testLogOpt.get().exitCode() != 0 || testLogOpt.get().hasErrors())) {
+            return Optional.of(formatBuildErrors("Tests failed", testLogOpt.get()));
         }
         return Optional.empty();
     }
@@ -82,17 +82,19 @@ public class WorktreeVerificationService {
     }
 
     public String computeDiff(Path worktreePath, String baseCommit) {
-        if (isNull(gitWorktreeService) || isNull(worktreePath)) {
+        Objects.requireNonNull(worktreePath, "worktreePath must not be null");
+        if (isNull(gitWorktreeService)) {
             return "";
         }
-        if (isNull(baseCommit) || baseCommit.isBlank()) {
+        if (baseCommit.isBlank()) {
             throw new IllegalStateException("Cannot compute diff in Git worktree without a resolved baseCommit: " + worktreePath);
         }
         return Objects.requireNonNullElse(gitWorktreeService.computeDiffAgainstBase(worktreePath, baseCommit), "");
     }
 
     public String captureCandidateSnapshot(Path worktreePath, String baseCommit) {
-        if (isNull(gitWorktreeService) || isNull(worktreePath)) {
+        Objects.requireNonNull(worktreePath, "worktreePath must not be null");
+        if (isNull(gitWorktreeService)) {
             return Objects.requireNonNullElse(baseCommit, "HEAD");
         }
         try {

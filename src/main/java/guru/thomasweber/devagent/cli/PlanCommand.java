@@ -25,7 +25,6 @@ import java.util.Optional;
 import java.util.concurrent.Callable;
 
 import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 @Dependent
 @Unremovable
@@ -93,7 +92,7 @@ public class PlanCommand extends BaseAgentCommand implements Callable<Integer> {
         }
         Path repoRoot = getWorkspaceRoot();
         DevAgentConfig config = configLoader.loadForWorkspace(repoRoot);
-        if (offline && nonNull(config) && nonNull(config.models()) && nonNull(config.models().planner())) {
+        if (offline) {
             Optional<String> providerOpt = config.models().planner().provider();
             if (providerOpt.isPresent() && !isLocalProvider(providerOpt.get())) {
                 getErr().println(
@@ -103,12 +102,11 @@ public class PlanCommand extends BaseAgentCommand implements Callable<Integer> {
             }
         }
         CognitiveContext ctx = contextLoader.get().load(repoRoot, repoRoot, story, config);
-        ImplementationPlan plan = cognitivePlanner.get().draftPlan("plan", story, ctx);
-        if (nonNull(plan)) {
+        Optional.ofNullable(cognitivePlanner.get().draftPlan("plan", story, ctx)).ifPresent(plan -> {
             renderPlan(out, plan);
             emitInfo("Plan drafted: " + plan.summary());
             confirmInteractive(out);
-        }
+        });
         return 0;
     }
 

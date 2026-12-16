@@ -25,7 +25,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 
-import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 /**
@@ -79,6 +78,7 @@ public class CognitiveTddPipeline {
         public PipelineRequest {
             Objects.requireNonNull(taskId, "taskId must not be null");
             context = Objects.requireNonNullElseGet(context, CognitiveContext::empty);
+            planApprovalHandler = Objects.requireNonNullElseGet(planApprovalHandler, () -> _ -> false);
         }
     }
 
@@ -161,10 +161,13 @@ public class CognitiveTddPipeline {
                 return progress.succeeded("Cognitive TDD pipeline completed cleanly");
             }
 
-            GateVerdict verdict = architectGatekeeper.evaluate(diff, request.context().adrs());
-            if (isNull(verdict) || verdict.approved()) {
+            GateVerdict verdict = Objects.requireNonNullElseGet(
+                architectGatekeeper.evaluate(diff, request.context().adrs()),
+                () -> GateVerdict.builder().approved(true).summary("Approved by ArchitectGatekeeper").build()
+            );
+            if (verdict.approved()) {
                 circuitBreaker.recordSuccess(taskId);
-                return progress.succeeded(resolveApprovalSummary(verdict));
+                return progress.succeeded(Objects.requireNonNullElse(verdict.summary(), "Approved by ArchitectGatekeeper"));
             }
 
             String rejectionDetail = formatRejectionDetail(verdict);
@@ -248,21 +251,8 @@ public class CognitiveTddPipeline {
         }
     }
 
-    private static String resolveApprovalSummary(GateVerdict verdict) {
-        if (nonNull(verdict)) {
-            return verdict.summary();
-        }
-        return "Approved by ArchitectGatekeeper";
-    }
-
     private static boolean confirmPlanIfApproved(PipelineRequest request, ImplementationPlan plan) {
-        if (request.autoApprove()) {
-            return true;
-        }
-        if (nonNull(request.planApprovalHandler())) {
-            return request.planApprovalHandler().test(plan);
-        }
-        return false;
+        return request.autoApprove() || request.planApprovalHandler().test(plan);
     }
 
     private static List<String> resolveExecutionSteps(ImplementationPlan plan, String instruction) {
@@ -290,7 +280,7 @@ public class CognitiveTddPipeline {
         } else if (action == LoopAction.ROLLBACK_AND_PIVOT) {
             sb.append("\nROLLBACK & PIVOT: Oscillating loop rolled back; choose a fundamentally different strategy.");
         }
-        if (nonNull(errorDetail) && !errorDetail.isBlank()) {
+        if (!errorDetail.isBlank()) {
             sb.append("\nDiagnostic output:\n").append(errorDetail);
         }
         return sb.toString();
@@ -349,10 +339,7 @@ public class CognitiveTddPipeline {
         }
 
         private static int resolveMaxRetries(DevAgentConfig config) {
-            if (nonNull(config) && nonNull(config.budget())) {
-                return Math.max(0, config.budget().maxSelfHealingRetries());
-            }
-            return DEFAULT_MAX_RETRIES;
+            return Math.max(0, config.budget().maxSelfHealingRetries());
         }
     }
 }

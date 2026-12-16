@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -168,7 +169,7 @@ class WorkspaceContextResolverTest {
         assertThat(WorkspaceContextResolver.resolveEffectiveRoot(".", parentDir.toString()))
             .isEqualTo(parentDir.toAbsolutePath().normalize());
 
-        assertThat(WorkspaceContextResolver.resolveEffectiveRoot(null, parentDir.toString()))
+        assertThat(WorkspaceContextResolver.resolveEffectiveRoot("", parentDir.toString()))
             .isEqualTo(parentDir.toAbsolutePath().normalize());
 
         assertThat(WorkspaceContextResolver.resolveEffectiveRoot(".", "."))
@@ -177,13 +178,13 @@ class WorkspaceContextResolverTest {
         assertThat(WorkspaceContextResolver.resolveEffectiveRoot("   ", "   "))
             .isEqualTo(Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize());
 
-        assertThat(WorkspaceContextResolver.resolveEffectiveRoot(null, null))
+        assertThat(WorkspaceContextResolver.resolveEffectiveRoot("", ""))
             .isEqualTo(Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize());
 
         assertThat(WorkspaceContextResolver.resolveEffectiveRoot("   ", parentDir.toString()))
             .isEqualTo(parentDir.toAbsolutePath().normalize());
 
-        assertThat(WorkspaceContextResolver.resolveEffectiveRoot(".", null))
+        assertThat(WorkspaceContextResolver.resolveEffectiveRoot(".", ""))
             .isEqualTo(Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize());
     }
 
@@ -220,15 +221,16 @@ class WorkspaceContextResolverTest {
     @DisplayName("Given null, unresolvable instance, or null project root - when resolveBackendBuildSystem called - then returns empty")
     @SuppressWarnings("unchecked")
     void testResolveBackendBuildSystemUnresolvable() {
-        WorkspaceContextResolver resolverNull = new WorkspaceContextResolver(tempDir, null);
-        assertThat(resolverNull.resolveBackendBuildSystem()).isEmpty();
+        assertThatThrownBy(() -> new WorkspaceContextResolver(tempDir, null))
+            .isInstanceOf(NullPointerException.class);
 
         Instance<BackendBuildSystem> unsatisfied = mock(Instance.class);
         when(unsatisfied.isUnsatisfied()).thenReturn(true);
 
         WorkspaceContextResolver resolverUnsatisfied = new WorkspaceContextResolver(tempDir, unsatisfied);
         assertThat(resolverUnsatisfied.resolveBackendBuildSystem()).isEmpty();
-        assertThat(resolverUnsatisfied.resolveBackendBuildSystem(null)).isEmpty();
+        assertThatThrownBy(() -> resolverUnsatisfied.resolveBackendBuildSystem(null))
+            .isInstanceOf(NullPointerException.class);
     }
 
     @Test
@@ -316,10 +318,13 @@ class WorkspaceContextResolverTest {
         when(conventions.isUnsatisfied()).thenReturn(false);
         when(conventions.stream()).thenAnswer(_ -> Stream.of(low, high));
 
-        WorkspaceContextResolver resolver = new WorkspaceContextResolver(tempDir, null, conventions);
+        Instance<BackendBuildSystem> emptyBuilds = mock(Instance.class);
+        when(emptyBuilds.isUnsatisfied()).thenReturn(true);
+        WorkspaceContextResolver resolver = new WorkspaceContextResolver(tempDir, emptyBuilds, conventions);
         assertThat(resolver.resolveBackendFrameworkConvention(tempDir)).contains(high);
-        assertThat(resolver.resolveBackendFrameworkConvention(null)).isEmpty();
+        assertThatThrownBy(() -> resolver.resolveBackendFrameworkConvention(null))
+            .isInstanceOf(NullPointerException.class);
         assertThat(resolver.resolveBackendFrameworkConvention()).contains(high);
-        assertThat(new WorkspaceContextResolver((Instance<BackendBuildSystem>) null, conventions).hasRegisteredBackendFrameworkConventions()).isTrue();
+        assertThat(new WorkspaceContextResolver(emptyBuilds, conventions).hasRegisteredBackendFrameworkConventions()).isTrue();
     }
 }

@@ -1,7 +1,6 @@
 package guru.thomasweber.devagent.workspace;
 
 import guru.thomasweber.devagent.config.DevAgentConfig;
-import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.model.DependencyCoordinate;
 import guru.thomasweber.devagent.model.DiagnosticLevel;
 import guru.thomasweber.devagent.model.SecretScanFinding;
@@ -75,8 +74,7 @@ public class PreCommitGateService {
                 .summary("Pre-commit gate passed (empty diff)")
                 .build();
         }
-        DevAgentConfig effectiveConfig = Objects.requireNonNullElseGet(config, () -> new DevAgentConfigLoader().loadFromYaml(""));
-        DevAgentConfig.PreCommitConfig preCommitConfig = effectiveConfig.preCommit();
+        DevAgentConfig.PreCommitConfig preCommitConfig = config.preCommit();
 
         if (preCommitConfig.secretScan().enabled()) {
             List<SecretScanFinding> secrets = secretScanner.scanDiff(unifiedDiff);
@@ -123,7 +121,7 @@ public class PreCommitGateService {
         if (offline || isNull(buildService) || isNull(vulnerabilityPorts) || vulnerabilityPorts.isUnsatisfied()) {
             return List.of();
         }
-        if (nonNull(preCommitConfig) && !preCommitConfig.osv().enabled()) {
+        if (!preCommitConfig.osv().enabled()) {
             return List.of();
         }
         List<DependencyCoordinate> coords = buildService.extractChangedDependencies(worktreePath, unifiedDiff);
@@ -134,7 +132,7 @@ public class PreCommitGateService {
             DependencyVulnerabilityPort port = vulnerabilityPorts.get();
             return port.auditDependencies(coords, preCommitConfig, offline);
         } catch (RuntimeException e) {
-            if (nonNull(preCommitConfig) && preCommitConfig.osv().failOnNetworkError()) {
+            if (preCommitConfig.osv().failOnNetworkError()) {
                 throw e;
             }
             emitDiagnostic(taskId, DiagnosticLevel.WARN, "OSV.dev audit skipped due to transport error: " + e.getMessage());

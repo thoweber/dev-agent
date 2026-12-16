@@ -17,6 +17,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.Optional;
 
 import static java.util.Objects.isNull;
 
@@ -131,10 +132,11 @@ public class GitHubJobLogDownloader {
             }
             return str.substring(0, MAX_LOG_DOWNLOAD_BYTES) + "\n... [truncated at 10 MB]";
         }
-        try (InputStream in = unwrapStream(response, entity)) {
-            if (isNull(in)) {
-                return "";
-            }
+        Optional<InputStream> streamOpt = unwrapStream(response, entity);
+        if (streamOpt.isEmpty()) {
+            return "";
+        }
+        try (InputStream in = streamOpt.get()) {
             return readBoundedStream(in);
         } catch (IOException | RuntimeException _) {
             return "";
@@ -149,18 +151,22 @@ public class GitHubJobLogDownloader {
         return new String(bytes, StandardCharsets.UTF_8);
     }
 
-    private static InputStream unwrapStream(Response response, Object entity) {
+    private static Optional<InputStream> unwrapStream(Response response, Object entity) {
         if (entity instanceof InputStream stream) {
-            return stream;
+            return Optional.of(stream);
         }
         if (entity instanceof byte[] bytes) {
-            return new ByteArrayInputStream(bytes);
+            return Optional.of(new ByteArrayInputStream(bytes));
         }
-        return response.readEntity(InputStream.class);
+        try {
+            return Optional.ofNullable(response.readEntity(InputStream.class));
+        } catch (RuntimeException _) {
+            return Optional.empty();
+        }
     }
 
     private String redact(String raw) {
-        if (isNull(raw) || raw.isBlank()) {
+        if (raw.isBlank()) {
             return "";
         }
         return secretFilter.sanitize(raw).value();

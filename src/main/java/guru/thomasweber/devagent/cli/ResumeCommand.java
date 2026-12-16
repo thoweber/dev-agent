@@ -214,11 +214,12 @@ public class ResumeCommand extends BaseTaskCommand implements Callable<Integer> 
     }
 
     private Optional<String> validateTaskEligibility(Path repoRoot, TaskRun task, String targetTaskId) {
-        if (nonNull(task.status()) && task.status().isTerminal()) {
+        if (task.status().isTerminal()) {
             return Optional.of("Task has already completed with status " + task.status());
         }
-        if (isProcessStillRunning(repoRoot, targetTaskId, task.pid())) {
-            return Optional.of("Process (PID " + task.pid() + ") is still actively running.");
+        long pid = Objects.requireNonNullElse(task.pid(), 0L);
+        if (isProcessStillRunning(repoRoot, targetTaskId, pid)) {
+            return Optional.of("Process (PID " + pid + ") is still actively running.");
         }
         Path worktreeDir = resolveEffectiveWorktreeDir(repoRoot, targetTaskId);
         if (Files.isDirectory(worktreeDir)) {
@@ -227,12 +228,12 @@ public class ResumeCommand extends BaseTaskCommand implements Callable<Integer> 
         return Optional.of("Worktree directory .git/dev-agent-worktrees/" + targetTaskId + " is missing.");
     }
 
-    private boolean isProcessStillRunning(Path repoRoot, String targetTaskId, Long pid) {
-        if (isNull(pid) || pid <= 0) {
+    private boolean isProcessStillRunning(Path repoRoot, String targetTaskId, long pid) {
+        if (pid <= 0) {
             return false;
         }
         Optional<WorktreeState> socketOpt = socketService.readState(repoRoot, targetTaskId);
-        if (socketOpt.isPresent() && nonNull(socketOpt.get().pidStartedAt())) {
+        if (socketOpt.isPresent()) {
             return WorkerProcess.from(pid, socketOpt.get().pidStartedAt())
                 .map(WorkerProcess::isAlive)
                 .orElse(false);

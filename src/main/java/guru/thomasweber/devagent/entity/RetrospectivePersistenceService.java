@@ -38,7 +38,7 @@ public class RetrospectivePersistenceService {
 
     @Transactional
     public LessonRetrospective saveRetrospective(LessonRetrospective retrospective) {
-        if (isNull(retrospective) || isNull(retrospective.taskRunId())) {
+        if (isNull(retrospective) || isNull(retrospective.taskRunId()) || retrospective.taskRunId() <= 0) {
             return retrospective;
         }
         try {
@@ -81,7 +81,7 @@ public class RetrospectivePersistenceService {
 
     @Transactional
     public MetricLog saveMetricLog(MetricLog metricLog) {
-        if (isNull(metricLog) || isNull(metricLog.taskRunId())) {
+        if (isNull(metricLog) || isNull(metricLog.taskRunId()) || metricLog.taskRunId() <= 0) {
             return metricLog;
         }
         try {

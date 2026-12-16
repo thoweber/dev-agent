@@ -80,9 +80,9 @@ class WorktreeVerificationServiceTest {
         assertThat(noServices.captureCandidateSnapshot(tempDir, "base-sha")).isEqualTo("base-sha");
 
         WorktreeVerificationService service = new WorktreeVerificationService(null, preCommit, gitService, null);
-        assertThat(service.computeDiff(null, "base")).isEmpty();
-        assertThat(service.captureCandidateSnapshot(null, "base-sha")).isEqualTo("base-sha");
-        assertThatThrownBy(() -> service.computeDiff(tempDir, null)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> service.computeDiff(null, "base")).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> service.captureCandidateSnapshot(null, "base-sha")).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> service.computeDiff(tempDir, "")).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> service.computeDiff(tempDir, "  ")).isInstanceOf(IllegalStateException.class);
 
         when(gitService.computeDiffAgainstBase(tempDir, "base-sha")).thenReturn(null).thenReturn("+ line");

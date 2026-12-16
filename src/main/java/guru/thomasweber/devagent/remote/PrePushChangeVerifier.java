@@ -16,7 +16,6 @@ import java.nio.file.Path;
 import java.util.Objects;
 import java.util.Optional;
 
-import static java.util.Objects.nonNull;
 
 /**
  * Verifies local worktree modifications via the active {@link BackendBuildService} SPI
@@ -69,25 +68,25 @@ public class PrePushChangeVerifier {
         if (buildService.isEmpty() || !buildService.get().hasApplicableBuildSystem(worktreePath)) {
             return true;
         }
-        SanitizedLog compileLog = buildService.get().compile(worktreePath, "", targetDir);
-        if (nonNull(compileLog) && (compileLog.exitCode() != 0 || compileLog.hasErrors())) {
-            LOG.warnf("Local compile verification failed before remote push (exit=%d)", compileLog.exitCode());
+        Optional<SanitizedLog> compileLog = Optional.ofNullable(buildService.get().compile(worktreePath, "", targetDir));
+        if (compileLog.isPresent() && (compileLog.get().exitCode() != 0 || compileLog.get().hasErrors())) {
+            LOG.warnf("Local compile verification failed before remote push (exit=%d)", compileLog.get().exitCode());
             return false;
         }
-        SanitizedLog testLog = buildService.get().test(worktreePath, "", "*Test", targetDir);
-        if (nonNull(testLog) && (testLog.exitCode() != 0 || testLog.hasErrors())) {
-            LOG.warnf("Local test verification failed before remote push (exit=%d)", testLog.exitCode());
+        Optional<SanitizedLog> testLog = Optional.ofNullable(buildService.get().test(worktreePath, "", "*Test", targetDir));
+        if (testLog.isPresent() && (testLog.get().exitCode() != 0 || testLog.get().hasErrors())) {
+            LOG.warnf("Local test verification failed before remote push (exit=%d)", testLog.get().exitCode());
             return false;
         }
         return true;
     }
 
     private boolean verifyArchitectGate(Path worktreePath, String diffBaseRef, String retrievedAdrs) {
-        if (Objects.isNull(diffBaseRef) || diffBaseRef.isBlank()) {
+        if (diffBaseRef.isBlank()) {
             return true;
         }
-        String diff = gitWorktreeService.computeDiffAgainstBase(worktreePath, diffBaseRef);
-        if (Objects.isNull(diff) || diff.isBlank()) {
+        String diff = Objects.requireNonNullElse(gitWorktreeService.computeDiffAgainstBase(worktreePath, diffBaseRef), "");
+        if (diff.isBlank()) {
             return true;
         }
         if (hasProtectedPathModification(diff)) {
@@ -97,9 +96,11 @@ public class PrePushChangeVerifier {
         if (architectGatekeeper.isEmpty()) {
             return true;
         }
-        GateVerdict verdict = architectGatekeeper.get().evaluate(diff, Objects.requireNonNullElse(retrievedAdrs, ""));
-        if (nonNull(verdict) && !verdict.approved()) {
-            LOG.warnf("ArchitectGatekeeper rejected remediation diff: %s", secretFilter.sanitize(verdict.summary()).value());
+        Optional<GateVerdict> verdictOpt = Optional.ofNullable(
+            architectGatekeeper.get().evaluate(diff, retrievedAdrs)
+        );
+        if (verdictOpt.isPresent() && !verdictOpt.get().approved()) {
+            LOG.warnf("ArchitectGatekeeper rejected remediation diff: %s", secretFilter.sanitize(verdictOpt.get().summary()).value());
             return false;
         }
         return true;

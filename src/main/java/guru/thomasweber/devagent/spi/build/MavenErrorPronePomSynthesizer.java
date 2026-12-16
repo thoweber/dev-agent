@@ -49,7 +49,7 @@ final class MavenErrorPronePomSynthesizer {
     }
 
     static Optional<Path> synthesize(Path moduleDir, String targetDir, ErrorProneSpec spec) {
-        if (isNull(moduleDir) || isNull(spec) || !spec.enabled()) {
+        if (!spec.enabled()) {
             return Optional.empty();
         }
         Path pomFile = moduleDir.resolve(MavenBuildSystem.POM_XML);

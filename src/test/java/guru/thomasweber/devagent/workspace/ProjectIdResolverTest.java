@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ProjectIdResolverTest {
 
@@ -75,7 +76,7 @@ class ProjectIdResolverTest {
     @DisplayName("Given null or blank remote - returns unknown")
     void testNormalizeNullAndBlank() {
         ProjectIdResolver resolver = new ProjectIdResolver();
-        assertThat(resolver.normalizeRemote(null)).isEqualTo("unknown");
+        assertThat(resolver.normalizeRemote("")).isEqualTo("unknown");
         assertThat(resolver.normalizeRemote("   ")).isEqualTo("unknown");
     }
 
@@ -142,7 +143,8 @@ class ProjectIdResolverTest {
             .isEqualTo("[::1]/org/repo");
         assertThat(resolver.normalizeRemote("C:\\repos\\myrepo"))
             .doesNotStartWith("c/");
-        assertThat(resolver.resolveCoordinate(null)).isEqualTo("unknown");
+        assertThatThrownBy(() -> resolver.resolveCoordinate(null))
+            .isInstanceOf(NullPointerException.class);
         assertThat(resolver.normalizeRemote("https://gitlab.example.com/team/service")).isEqualTo("gitlab.example.com/team/service");
         assertThat(resolver.normalizeRemote("https://github.com:8443/org/repo.git")).isEqualTo("github.com/org/repo");
         assertThat(resolver.normalizeRemote("D:/repos/myrepo")).isEqualTo("D:/repos/myrepo");

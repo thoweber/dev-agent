@@ -606,7 +606,7 @@ class CognitiveTddPipelineTest {
             JacksonTestFixture.objectMapper()
         );
         CognitiveExecutionResult nullExtrasResult = minimalPipeline.execute(
-            baseRequest("TASK-112", null, null).baseCommit(null).offline(true).build()
+            baseRequest("TASK-112", worktreeDir, configLoader.loadFromYaml("")).baseCommit("").offline(true).build()
         );
         assertThat(nullExtrasResult.succeeded()).isTrue();
 

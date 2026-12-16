@@ -4,9 +4,8 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.Objects;
 import java.util.Optional;
-
-import static java.util.Objects.isNull;
 
 /**
  * Formats outbound HTTP Authorization headers for GitHub Bearer and SonarCloud Basic tokens (ADR-015).
@@ -17,14 +16,16 @@ public final class RemoteAuthHeaders {
     private RemoteAuthHeaders() {}
 
     public static Optional<String> formatBearerAuth(String token) {
-        if (isNull(token) || token.isBlank()) {
+        Objects.requireNonNull(token, "token must not be null");
+        if (token.isBlank()) {
             return Optional.empty();
         }
         return Optional.of("Bearer " + token.trim());
     }
 
     public static Optional<String> formatSonarBasicAuth(String token) {
-        if (isNull(token) || token.isBlank()) {
+        Objects.requireNonNull(token, "token must not be null");
+        if (token.isBlank()) {
             return Optional.empty();
         }
         String raw = token.trim() + ":";
