@@ -72,7 +72,7 @@ public class RemoteLogSanitizer {
     }
 
     public String formatForPrompt(String rawLog) {
-        Objects.requireNonNull(rawLog, "rawLog must not be null");
+        Objects.requireNonNull(rawLog, RAW_LOG_REQUIRED);
         if (rawLog.isBlank()) {
             return "";
         }
@@ -80,7 +80,7 @@ public class RemoteLogSanitizer {
     }
 
     public String formatForPrompt(Path projectRoot, String rawLog) {
-        Objects.requireNonNull(rawLog, "rawLog must not be null");
+        Objects.requireNonNull(rawLog, RAW_LOG_REQUIRED);
         if (rawLog.isBlank()) {
             return "";
         }

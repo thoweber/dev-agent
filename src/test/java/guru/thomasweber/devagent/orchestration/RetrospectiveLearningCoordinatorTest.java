@@ -194,14 +194,17 @@ class RetrospectiveLearningCoordinatorTest {
             .thenReturn(RetrospectiveDistillationService.DistillationOutcome.builder().llmInvoked(false).retrospective(nullRunIdRetro).build())
             .thenReturn(RetrospectiveDistillationService.DistillationOutcome.builder().llmInvoked(true).retrospective(proposed).build());
 
+        DevAgentConfig.LearningConfig learningConfig = configLoader.loadFromYaml("").learning();
         RetrospectiveLearningCoordinator noDbCoordinator = new RetrospectiveLearningCoordinator(distillation, null, uiEvents);
         assertThat(noDbCoordinator.recordAndDistill(
-            RetrospectiveDistillationService.DistillationRequest.builder().repoRoot(tempDir).projectId("p").taskId("T-NODB").build()
+            RetrospectiveDistillationService.DistillationRequest.builder()
+                .repoRoot(tempDir).projectId("p").taskId("T-NODB").config(learningConfig).build()
         ).taskRunId()).isZero();
 
         RetrospectiveLearningCoordinator dbCoordinator = new RetrospectiveLearningCoordinator(distillation, persistence, uiEvents);
         assertThat(dbCoordinator.recordAndDistill(
-            RetrospectiveDistillationService.DistillationRequest.builder().repoRoot(tempDir).projectId("p").taskId("T-NULLID").build()
+            RetrospectiveDistillationService.DistillationRequest.builder()
+                .repoRoot(tempDir).projectId("p").taskId("T-NULLID").config(learningConfig).build()
         ).taskRunId()).isZero();
     }
 
@@ -218,7 +221,8 @@ class RetrospectiveLearningCoordinatorTest {
             distillation, persistence, uiEvents
         );
         assertThat(coordinator.recordAndDistill(
-            RetrospectiveDistillationService.DistillationRequest.builder().repoRoot(tempDir).projectId("p").taskId("T-NULLRETRO").build()
+            RetrospectiveDistillationService.DistillationRequest.builder()
+                .repoRoot(tempDir).projectId("p").taskId("T-NULLRETRO").config(configLoader.loadFromYaml("").learning()).build()
         ).taskRunId()).isZero();
     }
 
@@ -255,6 +259,7 @@ class RetrospectiveLearningCoordinatorTest {
             .repoRoot(tempDir)
             .projectId("proj-1")
             .taskId("TASK-DEFAULT-META")
+            .config(configLoader.loadFromYaml("").learning())
             .build();
 
         coordinator.recordAndDistill(req);
