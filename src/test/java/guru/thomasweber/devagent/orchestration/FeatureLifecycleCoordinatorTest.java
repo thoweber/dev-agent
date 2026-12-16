@@ -44,8 +44,10 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -152,7 +154,7 @@ class FeatureLifecycleCoordinatorTest {
 
         assertThat(result.status()).isEqualTo(TaskStatus.FAILED);
         assertThat(result.lastMessage().value()).isEqualTo("Remote CI failed");
-        verify(worktreeService, never()).removeWorktree(any(), anyString(), eq(false), anyString());
+        verify(worktreeService, never()).removeWorktree(any(), any(TaskId.class), eq(false), anyString());
     }
 
     @Test
@@ -226,7 +228,8 @@ class FeatureLifecycleCoordinatorTest {
                 .summaryMessage("PR #55 ready")
                 .build()
         );
-        when(persistenceService.findByProjectAndTask("proj-cog", "TASK-COG-1")).thenReturn(Optional.empty());
+        when(persistenceService.findByProjectAndTask(ProjectId.fromCoordinate("proj-cog").idString(), "TASK-COG-1"))
+            .thenReturn(Optional.empty());
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> {
             TaskRun run = inv.getArgument(0);
             return run.toBuilder().id(88L).build();
@@ -337,8 +340,13 @@ class FeatureLifecycleCoordinatorTest {
                 .build()
         );
         when(worktreeService.resolveCurrentCommit(worktreeDir)).thenReturn("sha-committed");
-        when(persistenceService.findByProjectAndTask("proj-cog", "TASK-COG-OFF"))
-            .thenReturn(Optional.of(TaskRunMother.builder("TASK-COG-OFF").baseCommit(null).checkpointStash(null).build()));
+        TaskRun existingRun = TaskRunMother.builder("TASK-COG-OFF")
+            .id(99L)
+            .baseCommit("")
+            .checkpointStash("")
+            .build();
+        when(persistenceService.findByProjectAndTask(ProjectId.fromCoordinate("proj-cog").idString(), "TASK-COG-OFF"))
+            .thenReturn(Optional.of(existingRun));
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
         when(retrospectiveCoordinator.recordAndDistill(any())).thenThrow(new IllegalStateException("retro disk full"));
 
@@ -377,6 +385,9 @@ class FeatureLifecycleCoordinatorTest {
 
         assertThat(result.status()).isEqualTo(TaskStatus.COMPLETED);
         verify(worktreeService).commitChanges(eq(worktreeDir), any(String.class));
+        verify(persistenceService, atLeastOnce()).saveTask(argThat(run ->
+            Long.valueOf(99L).equals(run.id()) && "b1".equals(run.baseCommit()) && "s1".equals(run.checkpointStash())
+        ));
     }
 
     @Test

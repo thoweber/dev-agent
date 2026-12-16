@@ -92,13 +92,14 @@ public class StatusCommand extends BaseAgentCommand {
 
         for (WorktreeState state : tasks) {
             String liveness = resolveLivenessLabel(state);
+            String stage = state.lastMessage().isBlank() ? state.status().name() : state.lastMessage().value();
             String formattedCost = state.modelCost().usd().toPlainString();
             out.printf(
                 "[dev-agent] %s | %s (%s) | phase=%s | tokens=%d | cost=$%s | branch=%s%n",
                 state.taskId(),
                 state.status(),
                 liveness,
-                state.status().name(),
+                stage,
                 state.modelCost().tokens(),
                 formattedCost,
                 state.branch()

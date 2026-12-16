@@ -214,12 +214,14 @@ public class RemoteCiHealingService {
 
         int maxTurns = Math.max(0, request.budgetConfig().maxSelfHealingRetries());
         VerifiedBranchPublisher.VerificationOutcome commitOutcome = branchPublisher.verifyCommitAndPush(
-            request.worktreePath(),
-            TargetDir.of(request.targetDir()),
-            CommitSha.of(currentSha),
-            formattedAdrs,
-            CommitMessage.of("fix(ci): resolve remote build failure (attempt " + attemptNumber + ")"),
-            BranchName.of(request.branch())
+            VerifiedBranchPublisher.PublishRequest.builder()
+                .worktreePath(request.worktreePath())
+                .targetDir(TargetDir.of(request.targetDir()))
+                .currentSha(CommitSha.of(currentSha))
+                .formattedAdrs(formattedAdrs)
+                .commitMessage(CommitMessage.of("fix(ci): resolve remote build failure (attempt " + attemptNumber + ")"))
+                .branch(BranchName.of(request.branch()))
+                .build()
         );
         if (commitOutcome == VerifiedBranchPublisher.VerificationOutcome.REJECTED_ROLLED_BACK) {
             if (attemptNumber >= maxTurns) {

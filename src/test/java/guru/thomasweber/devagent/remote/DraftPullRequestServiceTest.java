@@ -61,12 +61,14 @@ class DraftPullRequestServiceTest {
 
         DraftPullRequestService service = new DraftPullRequestService(factory, new SecretRedactionFilter());
         PullRequestRef pr = service.ensureDraftPullRequest(
-            coord,
-            "tok",
-            "feature/TASK-1-demo",
-            config.delivery().github(),
-            "TASK-1",
-            "Add health endpoint with token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234"
+            DraftPullRequestService.DraftPrRequest.builder()
+                .coord(coord)
+                .token("tok")
+                .headBranch("feature/TASK-1-demo")
+                .githubConfig(config.delivery().github())
+                .taskId("TASK-1")
+                .story("Add health endpoint with token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234")
+                .build()
         );
 
         assertThat(pr.number()).isEqualTo(42L);
@@ -106,12 +108,14 @@ class DraftPullRequestServiceTest {
         DevAgentConfig config = configLoader.loadFromYaml("");
         DraftPullRequestService service = new DraftPullRequestService(factory, new SecretRedactionFilter());
         PullRequestRef pr = service.ensureDraftPullRequest(
-            GitHubCoordinateMother.githubCom(),
-            "tok",
-            "feature/TASK-1-demo",
-            config.delivery().github(),
-            "TASK-1",
-            "Demo"
+            DraftPullRequestService.DraftPrRequest.builder()
+                .coord(GitHubCoordinateMother.githubCom())
+                .token("tok")
+                .headBranch("feature/TASK-1-demo")
+                .githubConfig(config.delivery().github())
+                .taskId("TASK-1")
+                .story("Demo")
+                .build()
         );
 
         assertThat(pr.number()).isEqualTo(7L);
@@ -143,7 +147,14 @@ class DraftPullRequestServiceTest {
             """);
         DraftPullRequestService service = new DraftPullRequestService(factory, new SecretRedactionFilter());
         PullRequestRef pr = service.ensureDraftPullRequest(
-            GitHubCoordinateMother.githubCom(), "tok", "feature/TASK-11", config.delivery().github(), "TASK-11", "Demo"
+            DraftPullRequestService.DraftPrRequest.builder()
+                .coord(GitHubCoordinateMother.githubCom())
+                .token("tok")
+                .headBranch("feature/TASK-11")
+                .githubConfig(config.delivery().github())
+                .taskId("TASK-11")
+                .story("Demo")
+                .build()
         );
 
         assertThat(pr.number()).isEqualTo(11L);
@@ -197,7 +208,14 @@ class DraftPullRequestServiceTest {
 
         DraftPullRequestService service = new DraftPullRequestService(factory, new SecretRedactionFilter());
         PullRequestRef pr = service.ensureDraftPullRequest(
-            GitHubCoordinateMother.githubCom(), "tok", "feature/TASK-50", configLoader.loadFromYaml("").delivery().github(), "TASK-50", "A".repeat(120)
+            DraftPullRequestService.DraftPrRequest.builder()
+                .coord(GitHubCoordinateMother.githubCom())
+                .token("tok")
+                .headBranch("feature/TASK-50")
+                .githubConfig(configLoader.loadFromYaml("").delivery().github())
+                .taskId("TASK-50")
+                .story("A".repeat(120))
+                .build()
         );
         assertThat(pr.headBranch()).isEqualTo("feature/TASK-50");
         assertThat(pr.baseBranch()).isEqualTo("main");
@@ -210,7 +228,14 @@ class DraftPullRequestServiceTest {
                   labels: []
             """);
         PullRequestRef nonDraft = service.ensureDraftPullRequest(
-            GitHubCoordinateMother.githubCom(), "tok", "feature/TASK-51", emptyLabels.delivery().github(), "TASK-51", ""
+            DraftPullRequestService.DraftPrRequest.builder()
+                .coord(GitHubCoordinateMother.githubCom())
+                .token("tok")
+                .headBranch("feature/TASK-51")
+                .githubConfig(emptyLabels.delivery().github())
+                .taskId("TASK-51")
+                .story("")
+                .build()
         );
         assertThat(nonDraft.headBranch()).isEqualTo("feature/TASK-51");
         assertThat(nonDraft.draft()).isFalse();

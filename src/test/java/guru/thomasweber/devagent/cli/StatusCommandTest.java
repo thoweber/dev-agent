@@ -2,9 +2,11 @@ package guru.thomasweber.devagent.cli;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import guru.thomasweber.devagent.model.StatusPayload;
 import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.ChatMessage;
 import guru.thomasweber.devagent.model.ModelCost;
+import guru.thomasweber.devagent.model.StatusPayload;
+import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
@@ -299,5 +301,30 @@ class StatusCommandTest {
         } catch (Exception e) {
             throw new IOException(e);
         }
+    }
+
+    @Test
+    @DisplayName("Given active socket with remote stage message - when status runs - then displays progress message in phase")
+    void givenActiveSocketWithRemoteStageMessage_whenRun_thenDisplaysProgressMessageInPhase() throws IOException {
+        Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-STAGE-1"));
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
+        socketService.writeHeartbeat(
+            tempDir,
+            WorktreeStateMother.builder("TASK-STAGE-1")
+                .status(TaskStatus.CI_POLLING)
+                .lastMessage(ChatMessage.of("SONAR_REMEDIATION: polling quality gate"))
+                .worktreePath(worktreeDir)
+                .build()
+        );
+
+        StatusCommand command = newStatusCommand();
+        CommandLine cmd = new CommandLine(command);
+        StringWriter sw = new StringWriter();
+        cmd.setOut(new PrintWriter(sw));
+
+        int exitCode = cmd.execute("--dir=" + tempDir);
+
+        assertThat(exitCode).isZero();
+        assertThat(sw.toString()).contains("phase=SONAR_REMEDIATION: polling quality gate");
     }
 }

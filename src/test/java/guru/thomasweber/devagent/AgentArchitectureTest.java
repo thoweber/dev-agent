@@ -617,7 +617,7 @@ public class AgentArchitectureTest {
             .as("WorktreeState must use strongly-typed domain value objects instead of raw primitives/Strings");
 
     @ArchTest
-    public static final ArchRule publicServiceMethodsMustNotExceedSixParameters =
+    public static final ArchRule publicServiceMethodsMustNotExceedFiveParameters =
         methods()
             .that().areDeclaredInClassesThat().resideInAnyPackage(
                 "..workspace..", "..cognitive..", "..remote..", "..orchestration.."
@@ -625,14 +625,14 @@ public class AgentArchitectureTest {
             .and().areDeclaredInClassesThat().haveNameNotMatching(".*(Test|IT|Mother|Fixture|Assert)(\\$.*)?$")
             .and().areDeclaredInClassesThat().areNotInterfaces()
             .and().arePublic()
-            .should(new ArchCondition<>("declare at most 6 parameters") {
+            .should(new ArchCondition<>("declare at most 5 parameters") {
                 @Override
                 public void check(JavaMethod method, ConditionEvents events) {
-                    if (method.getRawParameterTypes().size() > 6) {
+                    if (method.getRawParameterTypes().size() > 5) {
                         events.add(SimpleConditionEvent.violated(
                             method,
                             String.format(
-                                "Public method %s has %d parameters (> 6); group related inputs into a request or value record",
+                                "Public method %s has %d parameters (> 5); group related inputs into a request or value record",
                                 method.getFullName(),
                                 method.getRawParameterTypes().size()
                             )
@@ -640,5 +640,5 @@ public class AgentArchitectureTest {
                     }
                 }
             })
-            .as("Public service methods must not exceed 6 parameters (group co-occurring arguments into domain/request records)");
+            .as("Public service methods must not exceed 5 parameters (group co-occurring arguments into domain/request records)");
 }

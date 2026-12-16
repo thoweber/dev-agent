@@ -276,12 +276,14 @@ public class CodeRabbitTriageService {
             remediationAiService.applyReviewFix(threadContext, request.rulesContext(), formattedAdrs)
         );
         VerifiedBranchPublisher.VerificationOutcome commitOutcome = branchPublisher.verifyCommitAndPush(
-            request.worktreePath(),
-            TargetDir.of(request.targetDir()),
-            CommitSha.of(runState.currentSha),
-            formattedAdrs,
-            CommitMessage.of(buildReviewCommitMessage(thread)),
-            BranchName.of(request.branch())
+            VerifiedBranchPublisher.PublishRequest.builder()
+                .worktreePath(request.worktreePath())
+                .targetDir(TargetDir.of(request.targetDir()))
+                .currentSha(CommitSha.of(runState.currentSha))
+                .formattedAdrs(formattedAdrs)
+                .commitMessage(CommitMessage.of(buildReviewCommitMessage(thread)))
+                .branch(BranchName.of(request.branch()))
+                .build()
         );
         if (commitOutcome == VerifiedBranchPublisher.VerificationOutcome.COMMITTED_AND_PUSHED) {
             runState.currentSha = branchPublisher.resolveCurrentCommit(request.worktreePath()).value();

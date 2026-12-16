@@ -8,6 +8,7 @@ import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import lombok.Builder;
 import org.jboss.logging.Logger;
 
 import java.util.List;
@@ -48,14 +49,24 @@ public class DraftPullRequestService {
         this(new RemoteClientFactory(), new SecretRedactionFilter());
     }
 
-    public PullRequestRef ensureDraftPullRequest(
+    @RegisterForReflection
+    @Builder(toBuilder = true)
+    public record DraftPrRequest(
         GitHubCoordinate coord,
         String token,
         String headBranch,
         DevAgentConfig.DeliveryConfig.GithubConfig githubConfig,
         String taskId,
         String story
-    ) {
+    ) {}
+
+    public PullRequestRef ensureDraftPullRequest(DraftPrRequest request) {
+        GitHubCoordinate coord = request.coord();
+        String token = request.token();
+        String headBranch = request.headBranch();
+        DevAgentConfig.DeliveryConfig.GithubConfig githubConfig = request.githubConfig();
+        String taskId = request.taskId();
+        String story = request.story();
         GitHubRestClient restClient = clientFactory.createGitHubRestClient(coord.apiBaseUrl());
         String authHeader = RemoteAuthHeaders.formatBearerAuth(token).orElse("");
         String headQuery = coord.owner() + ":" + headBranch;

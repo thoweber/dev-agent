@@ -8,6 +8,7 @@ import guru.thomasweber.devagent.workspace.TargetDir;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import lombok.Builder;
 
 import java.nio.file.Path;
 
@@ -42,23 +43,32 @@ public class VerifiedBranchPublisher {
         this.changeVerifier = new PrePushChangeVerifier(this.gitWorktreeService);
     }
 
-    public VerificationOutcome verifyCommitAndPush(
+    @RegisterForReflection
+    @Builder(toBuilder = true)
+    public record PublishRequest(
         Path worktreePath,
         TargetDir targetDir,
         CommitSha currentSha,
         String formattedAdrs,
         CommitMessage commitMessage,
         BranchName branch
-    ) {
-        if (!changeVerifier.verifyChanges(worktreePath, targetDir, currentSha.value(), formattedAdrs)) {
-            rollbackSafely(worktreePath, currentSha, targetDir);
+    ) {}
+
+    public VerificationOutcome verifyCommitAndPush(PublishRequest request) {
+        if (!changeVerifier.verifyChanges(
+            request.worktreePath(),
+            request.targetDir(),
+            request.currentSha().value(),
+            request.formattedAdrs()
+        )) {
+            rollbackSafely(request.worktreePath(), request.currentSha(), request.targetDir());
             return VerificationOutcome.REJECTED_ROLLED_BACK;
         }
-        boolean committed = gitWorktreeService.commitChanges(worktreePath, commitMessage.value());
+        boolean committed = gitWorktreeService.commitChanges(request.worktreePath(), request.commitMessage().value());
         if (!committed) {
             return VerificationOutcome.NO_CHANGES;
         }
-        gitWorktreeService.pushBranch(worktreePath, branch.value());
+        gitWorktreeService.pushBranch(request.worktreePath(), request.branch().value());
         return VerificationOutcome.COMMITTED_AND_PUSHED;
     }
 
