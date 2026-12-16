@@ -4,7 +4,6 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.Objects;
 
 /**
  * Sealed typed UI event contract decoupling cognitive orchestration from CLI/TUI presentation (ADR-016).
@@ -69,7 +68,7 @@ public sealed interface UiEvent permits TokenDeltaEvent, ToolStartedEvent, DiffA
             .modelName(modelName)
             .promptTokens(promptTokens)
             .completionTokens(completionTokens)
-            .costUsd(Objects.requireNonNullElse(costUsd, BigDecimal.ZERO))
+            .costUsd(costUsd)
             .cacheHit(cacheHit)
             .timestamp(Instant.now())
             .build();

@@ -13,7 +13,6 @@ import guru.thomasweber.devagent.model.ReviewThread;
 import guru.thomasweber.devagent.model.ReviewTriageAction;
 import guru.thomasweber.devagent.model.ReviewTriageDecision;
 import guru.thomasweber.devagent.tool.CodeWorkspaceTools;
-import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -101,16 +100,13 @@ public class CodeRabbitTriageService {
         SecretRedactionFilter secretFilter,
         PollingBackoff pollingBackoff
     ) {
-        this.gateway = Objects.requireNonNullElseGet(gateway, CodeRabbitGraphQlGateway::new);
+        this.gateway = gateway;
         this.triageAiService = triageAiService;
         this.remediationAiService = remediationAiService;
-        this.adrRetriever = Objects.requireNonNullElseGet(adrRetriever, AdrContextRetriever::new);
-        this.branchPublisher = Objects.requireNonNullElseGet(
-            branchPublisher,
-            () -> new VerifiedBranchPublisher(new GitWorktreeService())
-        );
-        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
-        this.pollingBackoff = Objects.requireNonNullElseGet(pollingBackoff, PollingBackoff::systemDefault);
+        this.adrRetriever = adrRetriever;
+        this.branchPublisher = branchPublisher;
+        this.secretFilter = secretFilter;
+        this.pollingBackoff = pollingBackoff;
     }
 
     @RegisterForReflection
@@ -139,6 +135,10 @@ public class CodeRabbitTriageService {
         String headSha,
         String summary
     ) {
+        public static class CodeRabbitTriageResultBuilder {
+            private String headSha = "";
+            private String summary = "";
+        }
     }
 
     private static final class TriageRunState {

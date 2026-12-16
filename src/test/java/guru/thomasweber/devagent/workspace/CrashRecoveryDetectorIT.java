@@ -222,15 +222,15 @@ class CrashRecoveryDetectorIT {
     }
 
     @Test
-    @DisplayName("Given crashed task with null pid - when findResumableTask called - returns task")
-    void testCrashedTaskWithNullPid() throws IOException {
+    @DisplayName("Given crashed task with zero pid - when findResumableTask called - returns task")
+    void testCrashedTaskWithZeroPid() throws IOException {
         createWorktree("TASK-NULL-PID");
 
         TaskRun task = TaskRunMother.builder("TASK-NULL-PID")
             .projectId("null-pid-project")
             .status(TaskStatus.VERIFYING)
             .currentPhase("VERIFYING")
-            .pid(null)
+            .pid(0L)
             .build();
         persistenceService.saveTask(task);
 

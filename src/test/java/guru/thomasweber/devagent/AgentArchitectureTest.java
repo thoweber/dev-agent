@@ -11,6 +11,8 @@ import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaConstructor;
 import com.tngtech.archunit.core.domain.JavaConstructorCall;
+import com.tngtech.archunit.core.domain.JavaField;
+import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.core.domain.properties.HasName;
 import com.tngtech.archunit.junit.AnalyzeClasses;
@@ -50,6 +52,7 @@ import jakarta.persistence.Entity;
 import jakarta.transaction.Transactional;
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -67,6 +70,7 @@ import java.util.Optional;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.codeUnits;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.constructors;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
@@ -538,4 +542,49 @@ public class AgentArchitectureTest {
                 }
             })
             .as("Production methods and constructors must never accept Optional<T> as a parameter");
+
+    @ArchTest
+    public static final ArchRule nonPrivateMethodsMustNotReturnNullable =
+        methods()
+            .that().areDeclaredInClassesThat().resideInAPackage("guru.thomasweber.devagent..")
+            .and().areDeclaredInClassesThat().haveNameNotMatching(".*(Test|IT|Mother|Fixture|Assert)(\\$.*)?$")
+            .and().areDeclaredInClassesThat().resideOutsideOfPackage("..testutil..")
+            .and().areNotPrivate()
+            .should(new ArchCondition<>("not declare @Nullable return types") {
+                @Override
+                public void check(JavaMethod method, ConditionEvents events) {
+                    if (method.reflect().getAnnotatedReturnType().isAnnotationPresent(Nullable.class)) {
+                        events.add(SimpleConditionEvent.violated(
+                            method,
+                            String.format(
+                                "Non-private method %s declares a @Nullable return type; return Optional<T> or a non-null value instead",
+                                method.getFullName()
+                            )
+                        ));
+                    }
+                }
+            })
+            .as("Public, protected, and package-private accessors and methods must never return @Nullable");
+
+    @ArchTest
+    public static final ArchRule fieldsMustNotBeOfTypeOptional =
+        fields()
+            .that().areDeclaredInClassesThat().resideInAPackage("guru.thomasweber.devagent..")
+            .and().areDeclaredInClassesThat().haveNameNotMatching(".*(Test|IT|Mother|Fixture|Assert)(\\$.*)?$")
+            .and().areDeclaredInClassesThat().resideOutsideOfPackage("..testutil..")
+            .should(new ArchCondition<>("not be of type java.util.Optional") {
+                @Override
+                public void check(JavaField field, ConditionEvents events) {
+                    if (field.getRawType().isEquivalentTo(Optional.class)) {
+                        events.add(SimpleConditionEvent.violated(
+                            field,
+                            String.format(
+                                "Field %s declares type Optional; store an internal @Nullable field and wrap at accessors instead",
+                                field.getFullName()
+                            )
+                        ));
+                    }
+                }
+            })
+            .as("Fields must not be of type Optional<T> (@Nullable internally is preferred so null never escapes)");
 }

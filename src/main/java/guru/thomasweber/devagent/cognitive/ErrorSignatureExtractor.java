@@ -4,7 +4,6 @@ import guru.thomasweber.devagent.workspace.DigestUtils;
 import jakarta.enterprise.context.ApplicationScoped;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 
 
@@ -52,7 +51,6 @@ public class ErrorSignatureExtractor {
         );
 
         public String normalize(String rawTrace) {
-            Objects.requireNonNull(rawTrace, "rawTrace must not be null");
             if (rawTrace.isBlank()) {
                 return "";
             }

@@ -53,7 +53,6 @@ class RemotePhaseTrackerTest {
 
         RemotePhaseTracker noPersistenceTracker = new RemotePhaseTracker(
             JacksonTestFixture.stateSocketService(),
-            null,
             new SecretRedactionFilter()
         );
         noPersistenceTracker.emitPhase(tempDir, state, "CI_POLLING", "No persistence heartbeat");

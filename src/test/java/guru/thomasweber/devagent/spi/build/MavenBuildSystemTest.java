@@ -83,7 +83,7 @@ class MavenBuildSystemTest {
     @Test
     @DisplayName("Given single-module project - when buildCompileCommand called - then generates batch test-compile with target-agent and no -pl")
     void givenSingleModuleProject_whenBuildCompileCommandCalled_thenGeneratesBatchTestCompileWithTargetAgentAndNoPl(@TempDir Path tempDir) {
-        List<String> command = buildSystem.buildCompileCommand(tempDir, null, null);
+        List<String> command = buildSystem.buildCompileCommand(tempDir, "", "");
 
         assertThat(command)
             .contains("mvn", "-B", "-Dproject.build.directory=target-agent", "test-compile")
@@ -107,9 +107,9 @@ class MavenBuildSystemTest {
     }
 
     @Test
-    @DisplayName("Given null parser - when instantiated - then falls back to default parser")
-    void givenNullParser_whenInstantiated_thenFallsBackToDefaultParser() {
-        MavenBuildSystem custom = new MavenBuildSystem(null);
+    @DisplayName("Given default constructor - when instantiated - then uses default parser")
+    void givenDefaultConstructor_whenInstantiated_thenUsesDefaultParser() {
+        MavenBuildSystem custom = new MavenBuildSystem();
         assertThat(custom.sanitizeOutput("clean", "").cleanStdout()).isEqualTo("clean");
     }
 
@@ -130,7 +130,7 @@ class MavenBuildSystemTest {
     @Test
     @DisplayName("Given single-module with testPattern - when buildTestCommand called - then injects test goal, pattern, and Surefire memory args")
     void givenSingleModuleWithTestPattern_whenBuildTestCommandCalled_thenInjectsTestGoalPatternAndSurefireMemoryArgs(@TempDir Path tempDir) {
-        List<String> command = buildSystem.buildTestCommand(tempDir, null, "MyServiceTest", "target-agent");
+        List<String> command = buildSystem.buildTestCommand(tempDir, "", "MyServiceTest", "target-agent");
 
         assertThat(command)
             .contains(
@@ -165,7 +165,7 @@ class MavenBuildSystemTest {
     @Test
     @DisplayName("Given blank testPattern - when buildTestCommand called - then omits -Dtest flag")
     void givenBlankTestPattern_whenBuildTestCommandCalled_thenOmitsDtestFlag(@TempDir Path tempDir) {
-        List<String> command = buildSystem.buildTestCommand(tempDir, null, "  ", null);
+        List<String> command = buildSystem.buildTestCommand(tempDir, "", "  ", "");
 
         assertThat(command)
             .contains("mvn", "-B", "-Dproject.build.directory=target-agent", "test")
@@ -270,14 +270,14 @@ class MavenBuildSystemTest {
     }
 
     @Test
-    @DisplayName("Given null or empty logs - when sanitizeOutput called - then handles gracefully without exception")
-    void givenNullOrEmptyLogs_whenSanitizeOutputCalled_thenHandlesGracefullyWithoutException() {
-        SanitizedLog logNull = buildSystem.sanitizeOutput(null, null);
-        assertThat(logNull.hasErrors()).isFalse();
-        assertThat(logNull.errorCount()).isZero();
-        assertThat(logNull.errorLines()).isEmpty();
-        assertThat(logNull.cleanStdout()).isEmpty();
-        assertThat(logNull.cleanStderr()).isEmpty();
+    @DisplayName("Given empty or blank logs - when sanitizeOutput called - then handles gracefully without exception")
+    void givenEmptyOrBlankLogs_whenSanitizeOutputCalled_thenHandlesGracefullyWithoutException() {
+        SanitizedLog logEmpty = buildSystem.sanitizeOutput("", "");
+        assertThat(logEmpty.hasErrors()).isFalse();
+        assertThat(logEmpty.errorCount()).isZero();
+        assertThat(logEmpty.errorLines()).isEmpty();
+        assertThat(logEmpty.cleanStdout()).isEmpty();
+        assertThat(logEmpty.cleanStderr()).isEmpty();
 
         SanitizedLog logBlank = buildSystem.sanitizeOutput("   ", "   ");
         assertThat(logBlank.hasErrors()).isFalse();
@@ -384,8 +384,8 @@ class MavenBuildSystemTest {
     @Test
     @DisplayName("Given blank targetDir - when buildCompileCommand and buildTestCommand called - then falls back to DEFAULT_TARGET_DIR")
     void givenBlankTargetDir_whenCommandsBuilt_thenFallsBackToDefaultTargetDir(@TempDir Path tempDir) {
-        List<String> compileCmd = buildSystem.buildCompileCommand(tempDir, null, "   ");
-        List<String> testCmd = buildSystem.buildTestCommand(tempDir, null, null, "   ");
+        List<String> compileCmd = buildSystem.buildCompileCommand(tempDir, "", "   ");
+        List<String> testCmd = buildSystem.buildTestCommand(tempDir, "", "", "   ");
 
         assertThat(compileCmd).contains("-Dproject.build.directory=target-agent");
         assertThat(testCmd).contains("-Dproject.build.directory=target-agent");
@@ -405,19 +405,19 @@ class MavenBuildSystemTest {
 
         assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, "sub/../escape", "*Test", "target-agent"))
             .isInstanceOf(SecurityException.class);
-        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, null, "FooTest && id", "target-agent"))
+        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, "", "FooTest && id", "target-agent"))
             .isInstanceOf(SecurityException.class);
-        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, null, "-Dexec=calc", "target-agent"))
+        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, "", "-Dexec=calc", "target-agent"))
             .isInstanceOf(SecurityException.class);
-        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, null, "FooTest%PATH%", "target-agent"))
+        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, "", "FooTest%PATH%", "target-agent"))
             .isInstanceOf(SecurityException.class);
-        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, null, "${env.SECRET}", "target-agent"))
+        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, "", "${env.SECRET}", "target-agent"))
             .isInstanceOf(SecurityException.class);
-        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, null, "$(id)", "target-agent"))
+        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, "", "$(id)", "target-agent"))
             .isInstanceOf(SecurityException.class);
-        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, null, "Foo..BarTest", "target-agent"))
+        assertThatThrownBy(() -> buildSystem.buildTestCommand(tempDir, "", "Foo..BarTest", "target-agent"))
             .isInstanceOf(SecurityException.class);
-        assertThat(BackendBuildSystem.normalizeModulePath(null, "sub/mod/"))
+        assertThat(BackendBuildSystem.normalizeModulePath(tempDir, "sub/mod/"))
             .contains("sub/mod");
         assertThatThrownBy(() -> BackendBuildSystem.normalizeModulePath(tempDir, "C:\\evil"))
             .isInstanceOf(SecurityException.class);
@@ -511,10 +511,10 @@ class MavenBuildSystemTest {
             .compilerArgs(List.of("-Xplugin:ErrorProne"))
             .build();
 
-        assertThat(buildSystem.buildCompileCommand(tempDir, null, "target-agent", spec))
+        assertThat(buildSystem.buildCompileCommand(tempDir, "", "target-agent", spec))
             .contains("test-compile")
             .doesNotContain("-f");
-        assertThat(buildSystem.buildCompileCommand(tempDir, null, "target-agent", spec.toBuilder().enabled(false).build()))
+        assertThat(buildSystem.buildCompileCommand(tempDir, "", "target-agent", spec.toBuilder().enabled(false).build()))
             .contains("test-compile")
             .doesNotContain("-f");
     }
@@ -559,7 +559,7 @@ class MavenBuildSystemTest {
             .compilerArgs(List.of("-Xplugin:ErrorProne"))
             .build();
 
-        List<String> cmd = buildSystem.buildCompileCommand(tempDir, null, "target-ep", spec);
+        List<String> cmd = buildSystem.buildCompileCommand(tempDir, "", "target-ep", spec);
 
         assertThat(cmd)
             .contains("-f", tempDir.resolve("target-ep/errorprone-pom.xml").toString(), "test-compile")

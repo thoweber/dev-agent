@@ -71,7 +71,6 @@ public final class JacksonTestFixture {
             secretFilter,
             persistenceService,
             new MarkdownParserService(),
-            null,
             stateSocketService(secretFilter, workspaceResolver)
         );
     }

@@ -2,8 +2,6 @@ package guru.thomasweber.devagent.cli;
 
 import java.util.Arrays;
 
-import static java.util.Objects.isNull;
-
 /**
  * Supported archetype project profiles for dev-agent init.
  */
@@ -24,7 +22,7 @@ public enum ArchetypeType {
     }
 
     public static ArchetypeType fromString(String value) {
-        if (isNull(value) || value.isBlank()) {
+        if (value.isBlank()) {
             return REST_PANACHE;
         }
         for (ArchetypeType type : values()) {

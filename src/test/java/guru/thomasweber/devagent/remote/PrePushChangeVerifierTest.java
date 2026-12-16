@@ -74,7 +74,7 @@ class PrePushChangeVerifierTest {
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
         when(worktreeService.computeDiffAgainstBase(tempDir, "sha-1")).thenReturn("+diff");
         when(worktreeService.computeDiffAgainstBase(tempDir, "sha-blank")).thenReturn("   ");
-        when(gatekeeper.evaluate("+diff", "")).thenReturn(null);
+        when(gatekeeper.evaluate("+diff", "")).thenReturn(GateVerdictMother.approved("ok"));
 
         PrePushChangeVerifier verifier = new PrePushChangeVerifier(
             buildService, gatekeeper, worktreeService, new SecretRedactionFilter()
@@ -101,7 +101,7 @@ class PrePushChangeVerifierTest {
         assertThat(PathGuard.isProtectedAutomationPath("  ")).isFalse();
         assertThat(PathGuard.isProtectedAutomationPath("./mvnw")).isTrue();
 
-        PrePushChangeVerifier minimal = new PrePushChangeVerifier(null, null, worktreeService, null);
+        PrePushChangeVerifier minimal = new PrePushChangeVerifier(worktreeService);
         assertThat(minimal.verifyChanges(tempDir, "target-agent", "sha-1", "adrs")).isTrue();
     }
 }

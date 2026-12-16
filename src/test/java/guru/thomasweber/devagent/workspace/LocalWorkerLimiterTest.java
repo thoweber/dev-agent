@@ -141,7 +141,7 @@ class LocalWorkerLimiterTest {
         })).isInstanceOf(WorkspaceException.class);
 
         assertThat(gate.availablePermits()).isEqualTo(1);
-        assertThat(limiter.openGateForWorkspace(null).maxPermits()).isEqualTo(2);
+        assertThat(limiter.openGateForWorkspace(tempDir.resolve("no-config")).maxPermits()).isEqualTo(2);
         assertThat(gate.executeBatch(tempDir, List.of())).isEmpty();
 
         List<LocalWorkerLimiter.QueuedTask<String>> failingBatch = List.of(

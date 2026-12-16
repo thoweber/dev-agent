@@ -236,7 +236,7 @@ class AbortCommandTest {
         TaskRun persisted = TaskRunMother.builder("TASK-PERSIST-ONLY")
             .status(TaskStatus.GREEN_PATCH)
             .branch("feature/TASK-PERSIST-ONLY-demo")
-            .pid(null)
+            .pid(0L)
             .build();
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         TaskPersistenceService persistenceService = mock(TaskPersistenceService.class);

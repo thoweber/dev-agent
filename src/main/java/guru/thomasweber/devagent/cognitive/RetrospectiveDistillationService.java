@@ -47,8 +47,8 @@ public class RetrospectiveDistillationService {
         RetrospectiveArtifactStore artifactStore
     ) {
         this.architectGatekeeper = architectGatekeeper;
-        this.gitWorktreeService = Objects.requireNonNullElseGet(gitWorktreeService, GitWorktreeService::new);
-        this.artifactStore = Objects.requireNonNullElseGet(artifactStore, RetrospectiveArtifactStore::new);
+        this.gitWorktreeService = gitWorktreeService;
+        this.artifactStore = artifactStore;
     }
 
     public RetrospectiveDistillationService(
@@ -77,10 +77,8 @@ public class RetrospectiveDistillationService {
         DevAgentConfig.LearningConfig config
     ) {
         public DistillationRequest {
-            Objects.requireNonNull(repoRoot, "repoRoot must not be null");
-            Objects.requireNonNull(config, "config must not be null");
-            triggerSources = List.copyOf(Objects.requireNonNullElse(triggerSources, List.of()));
-            remediationNotes = List.copyOf(Objects.requireNonNullElse(remediationNotes, List.of()));
+            triggerSources = List.copyOf(triggerSources);
+            remediationNotes = List.copyOf(remediationNotes);
         }
     }
 
@@ -95,27 +93,30 @@ public class RetrospectiveDistillationService {
         BigDecimal costUsd
     ) {
         public DistillationOutcome {
-            retrospective = Objects.requireNonNullElseGet(retrospective, () -> LessonRetrospective.builder().build());
-            modelName = Objects.requireNonNullElse(modelName, "");
             if (modelName.isBlank()) {
                 modelName = DEFAULT_MODEL_NAME;
             }
-            costUsd = Objects.requireNonNullElse(costUsd, BigDecimal.ZERO);
+        }
+
+        public static class DistillationOutcomeBuilder {
+            private LessonRetrospective retrospective = LessonRetrospective.builder().build();
+            private String modelName = DEFAULT_MODEL_NAME;
+            private BigDecimal costUsd = BigDecimal.ZERO;
         }
     }
 
     public DistillationOutcome distill(DistillationRequest request) {
         DevAgentConfigLoader.validateWorkspaceLearningPolicy(request.config());
         Instant now = Instant.now();
-        String firstSha = Objects.requireNonNullElse(request.firstCandidateSha(), "");
+        String firstSha = request.firstCandidateSha();
         if (firstSha.isBlank()) {
             firstSha = "HEAD";
         }
-        String initialPrSha = Objects.requireNonNullElse(request.initialPrSha(), "");
+        String initialPrSha = request.initialPrSha();
         if (initialPrSha.isBlank()) {
             initialPrSha = firstSha;
         }
-        String finalSha = Objects.requireNonNullElse(request.finalCommitSha(), "");
+        String finalSha = request.finalCommitSha();
         if (finalSha.isBlank()) {
             finalSha = initialPrSha;
         }
@@ -127,7 +128,7 @@ public class RetrospectiveDistillationService {
             return buildSkippedOutcome(request, firstSha, initialPrSha, finalSha, now);
         }
 
-        Path diffRoot = Objects.requireNonNullElse(request.worktreePath(), request.repoRoot());
+        Path diffRoot = request.worktreePath();
         String diff = gitWorktreeService.computeDiffBetween(diffRoot, firstSha, finalSha);
         List<String> changedFiles = gitWorktreeService.listChangedFilesBetween(diffRoot, firstSha, finalSha);
         String dossier = buildDossier(request, changedFiles);
@@ -171,7 +172,7 @@ public class RetrospectiveDistillationService {
             .internalReviewTurns(request.internalReviewTurns())
             .remoteRemediationTurns(request.remoteRemediationTurns())
             .generalizable(verdict.generalizable())
-            .rootCauseCategory(Objects.requireNonNullElse(verdict.rootCauseCategory(), DEFAULT_ROOT_CAUSE))
+            .rootCauseCategory(verdict.rootCauseCategory())
             .triggerSource(String.join(",", request.triggerSources()))
             .affectedPaths(String.join(",", changedFiles))
             .ruleOutcome(effectiveOutcome)
@@ -182,7 +183,7 @@ public class RetrospectiveDistillationService {
             .build();
 
         LlmTelemetryRecorder.TokenTelemetry telemetry = telemetryOpt.orElse(
-            new LlmTelemetryRecorder.TokenTelemetry("architect-gate", 0, 0)
+            new LlmTelemetryRecorder.TokenTelemetry(DEFAULT_MODEL_NAME, 0, 0)
         );
         return buildCompletedOutcome(retro, telemetry);
     }
@@ -411,7 +412,6 @@ public class RetrospectiveDistillationService {
     }
 
     static String sanitizeYamlScalar(String raw) {
-        Objects.requireNonNull(raw, "raw must not be null");
         StringBuilder sb = new StringBuilder(raw.length());
         for (int i = 0; i < raw.length(); i++) {
             char ch = raw.charAt(i);

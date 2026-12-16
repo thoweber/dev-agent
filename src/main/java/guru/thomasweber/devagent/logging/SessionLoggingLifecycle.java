@@ -30,8 +30,8 @@ public class SessionLoggingLifecycle {
 
     @Inject
     public SessionLoggingLifecycle(SessionLoggingService loggingService, DevAgentConfigLoader configLoader) {
-        this.loggingService = Objects.requireNonNullElseGet(loggingService, SessionLoggingService::new);
-        this.configLoader = Objects.requireNonNullElseGet(configLoader, DevAgentConfigLoader::new);
+        this.loggingService = loggingService;
+        this.configLoader = configLoader;
     }
 
     public SessionLoggingLifecycle() {
@@ -90,7 +90,7 @@ public class SessionLoggingLifecycle {
         }
         Object rootObj = parseResult.commandSpec().root().userObject();
         if (rootObj instanceof DevAgentCommand devAgentCommand) {
-            Path rawDir = Path.of(Objects.requireNonNullElse(devAgentCommand.getDir(), "."));
+            Path rawDir = Path.of(devAgentCommand.getDir());
             return new WorkspaceContextResolver(rawDir).resolveRepoRoot();
         }
         return new WorkspaceContextResolver(Path.of(".")).resolveRepoRoot();

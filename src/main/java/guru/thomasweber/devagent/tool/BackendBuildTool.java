@@ -7,6 +7,8 @@ import guru.thomasweber.devagent.workspace.BackendBuildService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
+import java.util.Objects;
+
 /**
  * Driving adapter exposing backend build and test capabilities as LangChain4j tools.
  * Exposes clean, high-level intent APIs to AI personas while delegating orchestration
@@ -32,7 +34,7 @@ public class BackendBuildTool {
     public SanitizedLog compileBackend(
         @P("Relative submodule path within multi-module reactor, or empty/null for root module") String modulePath
     ) {
-        return buildService.compile(modulePath);
+        return buildService.compile(Objects.requireNonNullElse(modulePath, ""));
     }
 
     /**
@@ -47,6 +49,9 @@ public class BackendBuildTool {
         @P("Test pattern or class name to execute, e.g. 'OrderServiceTest' or '*Test'") String testPattern,
         @P("Relative submodule path within multi-module reactor, or empty/null for root module") String modulePath
     ) {
-        return buildService.test(testPattern, modulePath);
+        return buildService.test(
+            Objects.requireNonNullElse(testPattern, ""),
+            Objects.requireNonNullElse(modulePath, "")
+        );
     }
 }

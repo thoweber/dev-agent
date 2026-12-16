@@ -23,14 +23,9 @@ class CrashRecoveryDetectorTest {
     Path tempDir;
 
     @Test
-    @DisplayName("Given null or terminal tasks - isTaskResumable returns false")
-    void testNonResumableTerminalOrNull() {
+    @DisplayName("Given terminal tasks - isTaskResumable returns false")
+    void testNonResumableTerminal() {
         CrashRecoveryDetector detector = new CrashRecoveryDetector();
-
-        assertThat(detector.isTaskResumable(null)).isFalse();
-
-        TaskRun nullStatus = TaskRunMother.builder("TASK-1").status(null).build();
-        assertThat(detector.isTaskResumable(nullStatus)).isFalse();
 
         for (TaskStatus terminalStatus : List.of(TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.ABORTED)) {
             TaskRun terminalTask = TaskRunMother.builder("TASK-1").status(terminalStatus).build();
@@ -122,8 +117,8 @@ class CrashRecoveryDetectorTest {
     }
 
     @Test
-    @DisplayName("Given task with null pid but existing worktree - isTaskResumable returns true")
-    void testTaskWithNullPidAndWorktreeIsResumable() throws IOException {
+    @DisplayName("Given task with zero pid but existing worktree - isTaskResumable returns true")
+    void testTaskWithZeroPidAndWorktreeIsResumable() throws IOException {
         WorkspaceContextResolver workspace = new WorkspaceContextResolver(tempDir);
         CrashRecoveryDetector detector = new CrashRecoveryDetector(new ProjectIdResolver(workspace), new TaskPersistenceService(), workspace);
 
@@ -131,7 +126,7 @@ class CrashRecoveryDetectorTest {
 
         TaskRun task = TaskRunMother.builder("TASK-NULL-PID")
             .status(TaskStatus.PLANNING)
-            .pid(null)
+            .pid(0L)
             .build();
 
         assertThat(detector.isTaskResumable(task)).isTrue();

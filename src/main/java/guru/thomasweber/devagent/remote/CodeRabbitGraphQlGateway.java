@@ -128,8 +128,8 @@ public class CodeRabbitGraphQlGateway {
 
     @Inject
     public CodeRabbitGraphQlGateway(RemoteClientFactory clientFactory, SecretRedactionFilter secretFilter) {
-        this.clientFactory = Objects.requireNonNullElseGet(clientFactory, RemoteClientFactory::new);
-        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
+        this.clientFactory = clientFactory;
+        this.secretFilter = secretFilter;
     }
 
     public CodeRabbitGraphQlGateway() {

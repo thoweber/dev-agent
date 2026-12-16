@@ -28,7 +28,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 
-import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 @Dependent
@@ -68,7 +67,7 @@ public class ResumeCommand extends BaseTaskCommand implements Callable<Integer> 
         this.persistenceService = persistenceService;
         this.workspaceResolver = workspaceResolver;
         this.workerLauncher = workerLauncher;
-        this.socketService = Objects.requireNonNull(socketService, "socketService must not be null");
+        this.socketService = socketService;
     }
 
     @Override
@@ -81,7 +80,7 @@ public class ResumeCommand extends BaseTaskCommand implements Callable<Integer> 
         PrintWriter out = getOut();
         PrintWriter err = getErr();
 
-        if (isNull(taskId) || taskId.isBlank()) {
+        if (taskId.isBlank()) {
             return handleAutoResume(out);
         }
         return handleExplicitResume(out, err, taskId.trim());
@@ -105,7 +104,7 @@ public class ResumeCommand extends BaseTaskCommand implements Callable<Integer> 
     }
 
     private Integer promptSingleCandidate(PrintWriter out, TaskRun task) {
-        String phase = Objects.requireNonNullElseGet(task.currentPhase(), () -> task.status().name());
+        String phase = task.currentPhase().isBlank() ? task.status().name() : task.currentPhase();
         out.println("[dev-agent] Found interrupted task " + task.taskId() + " in phase [" + phase + "].");
 
         if (!isInteractive()) {
@@ -189,14 +188,19 @@ public class ResumeCommand extends BaseTaskCommand implements Callable<Integer> 
                 : workerLauncher.launchWorker(repoRoot, targetTaskId, story);
             WorkerProcess workerProcess = WorkerProcess.of(pid);
             WorktreeState resumedState = socketService.readState(repoRoot, targetTaskId)
-                .map(existing -> existing.toBuilder().pid(workerProcess.pid()).pidStartedAt(workerProcess.startedAt()).updatedAt(Instant.now()).lastMessage("Resumed detached worker").build())
+                .map(existing -> existing.toBuilder()
+                    .pid(workerProcess.pid())
+                    .pidStartedAt(workerProcess.startedAt().orElse(Instant.EPOCH))
+                    .updatedAt(Instant.now())
+                    .lastMessage("Resumed detached worker")
+                    .build())
                 .orElseGet(() -> WorktreeState.builder()
                     .taskId(targetTaskId)
                     .projectId(task.projectId())
                     .status(task.status())
                     .phase(task.currentPhase())
                     .pid(workerProcess.pid())
-                    .pidStartedAt(workerProcess.startedAt())
+                    .pidStartedAt(workerProcess.startedAt().orElse(Instant.EPOCH))
                     .branch(task.branch())
                     .worktreePath(resolveEffectiveWorktreeDir(repoRoot, targetTaskId).toString())
                     .startedAt(task.createdAt())
@@ -217,7 +221,7 @@ public class ResumeCommand extends BaseTaskCommand implements Callable<Integer> 
         if (task.status().isTerminal()) {
             return Optional.of("Task has already completed with status " + task.status());
         }
-        long pid = Objects.requireNonNullElse(task.pid(), 0L);
+        long pid = task.pid();
         if (isProcessStillRunning(repoRoot, targetTaskId, pid)) {
             return Optional.of("Process (PID " + pid + ") is still actively running.");
         }
@@ -234,7 +238,7 @@ public class ResumeCommand extends BaseTaskCommand implements Callable<Integer> 
         }
         Optional<WorktreeState> socketOpt = socketService.readState(repoRoot, targetTaskId);
         if (socketOpt.isPresent()) {
-            return WorkerProcess.from(pid, socketOpt.get().pidStartedAt())
+            return WorkerProcess.fromState(socketOpt.get())
                 .map(WorkerProcess::isAlive)
                 .orElse(false);
         }
@@ -242,9 +246,8 @@ public class ResumeCommand extends BaseTaskCommand implements Callable<Integer> 
     }
 
     private boolean hasExplicitDirOverride() {
-        boolean localOverride = nonNull(dir) && !".".equals(dir.trim());
+        boolean localOverride = !".".equals(dir.trim());
         boolean parentOverride = nonNull(parentCommand)
-            && nonNull(parentCommand.getDir())
             && !".".equals(parentCommand.getDir().trim());
         return localOverride || parentOverride;
     }

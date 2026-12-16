@@ -17,7 +17,7 @@ class RemoteDeliveryOutcomeTest {
         RemoteDeliveryOutcome outcome = RemoteDeliveryOutcome.builder()
             .executed(true)
             .skipped(false)
-            .skipReason(null)
+            .skipReason("")
             .pullRequest(pr)
             .deliverySucceeded(true)
             .promotedReady(true)

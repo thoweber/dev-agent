@@ -7,9 +7,6 @@ import org.jboss.logmanager.LogContext;
 import java.util.Locale;
 import java.util.logging.Level;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
-
 /**
  * Strongly-typed opt-in logging verbosity tiers separating {@code dev-agent} categories from third-party libraries.
  */
@@ -75,7 +72,7 @@ public enum LogVerbosity {
     }
 
     public static LogVerbosity parse(String rawLevel) {
-        if (isNull(rawLevel) || rawLevel.isBlank()) {
+        if (rawLevel.isBlank()) {
             throw new IllegalArgumentException("Log verbosity level must not be null or blank");
         }
         String normalized = rawLevel.strip().toUpperCase(Locale.ROOT);
@@ -93,7 +90,7 @@ public enum LogVerbosity {
         if (cliVerbosityCount > 0) {
             return fromVerbosityCount(cliVerbosityCount);
         }
-        if (nonNull(loggingConfig) && loggingConfig.enabled()) {
+        if (loggingConfig.enabled()) {
             return parse(loggingConfig.level());
         }
         return OFF;

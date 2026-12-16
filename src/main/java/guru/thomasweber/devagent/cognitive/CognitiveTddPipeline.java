@@ -25,8 +25,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 
-import static java.util.Objects.nonNull;
-
 /**
  * Coordinates the multi-stage cognitive loop inside an isolated worktree:
  * inner TDD synthesis, pre-commit gating delegation, candidate snapshotting,
@@ -52,11 +50,11 @@ public class CognitiveTddPipeline {
         WorktreeVerificationService verificationService,
         Event<UiEvent> uiEvents
     ) {
-        this.cognitivePlanner = Objects.requireNonNull(cognitivePlanner, "cognitivePlanner must not be null");
-        this.codeStepRunner = Objects.requireNonNull(codeStepRunner, "codeStepRunner must not be null");
+        this.cognitivePlanner = cognitivePlanner;
+        this.codeStepRunner = codeStepRunner;
         this.architectGatekeeper = architectGatekeeper;
         this.circuitBreaker = circuitBreaker;
-        this.verificationService = Objects.requireNonNull(verificationService, "verificationService must not be null");
+        this.verificationService = verificationService;
         this.uiEvents = uiEvents;
     }
 
@@ -75,11 +73,6 @@ public class CognitiveTddPipeline {
         Predicate<ImplementationPlan> planApprovalHandler,
         DevAgentConfig config
     ) {
-        public PipelineRequest {
-            Objects.requireNonNull(taskId, "taskId must not be null");
-            context = Objects.requireNonNullElseGet(context, CognitiveContext::empty);
-            planApprovalHandler = Objects.requireNonNullElseGet(planApprovalHandler, () -> _ -> false);
-        }
     }
 
     public CognitiveExecutionResult execute(PipelineRequest request) {
@@ -167,7 +160,7 @@ public class CognitiveTddPipeline {
             );
             if (verdict.approved()) {
                 circuitBreaker.recordSuccess(taskId);
-                return progress.succeeded(Objects.requireNonNullElse(verdict.summary(), "Approved by ArchitectGatekeeper"));
+                return progress.succeeded(verdict.summary());
             }
 
             String rejectionDetail = formatRejectionDetail(verdict);
@@ -246,9 +239,7 @@ public class CognitiveTddPipeline {
     }
 
     private void emitGatekeeperWarning(String taskId, String detail) {
-        if (nonNull(uiEvents)) {
-            uiEvents.fire(UiEvent.warn(taskId, CognitivePhase.GATEKEEPER.name(), detail));
-        }
+        uiEvents.fire(UiEvent.warn(taskId, CognitivePhase.GATEKEEPER.name(), detail));
     }
 
     private static boolean confirmPlanIfApproved(PipelineRequest request, ImplementationPlan plan) {
@@ -263,7 +254,7 @@ public class CognitiveTddPipeline {
     }
 
     private static String formatRejectionDetail(GateVerdict verdict) {
-        StringBuilder sb = new StringBuilder(Objects.requireNonNullElse(verdict.summary(), "Rejected"));
+        StringBuilder sb = new StringBuilder(verdict.summary());
         if (!verdict.violations().isEmpty()) {
             sb.append(" Violations: ").append(String.join("; ", verdict.violations()));
         }

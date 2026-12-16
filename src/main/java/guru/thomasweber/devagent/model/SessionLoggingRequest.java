@@ -5,7 +5,7 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import lombok.Builder;
 
 import java.nio.file.Path;
-import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -20,12 +20,42 @@ public record SessionLoggingRequest(
     SessionId sessionId,
     String commandName
 ) {
-    public SessionLoggingRequest {
-        workspaceRoot = Objects.requireNonNullElseGet(workspaceRoot, () -> Path.of("."));
-        sessionId = Objects.requireNonNullElseGet(
-            sessionId,
-            () -> SessionId.of("sess-" + UUID.randomUUID().toString().substring(0, 12))
-        );
-        commandName = Objects.requireNonNullElse(commandName, "dev-agent");
+    private static final LoggingConfig DEFAULT_LOGGING_CONFIG = new LoggingConfig() {
+        @Override
+        public boolean enabled() {
+            return false;
+        }
+
+        @Override
+        public String level() {
+            return "WARN";
+        }
+
+        @Override
+        public boolean fileEnabled() {
+            return true;
+        }
+
+        @Override
+        public boolean consoleEnabled() {
+            return false;
+        }
+
+        @Override
+        public Optional<String> dir() {
+            return Optional.empty();
+        }
+
+        @Override
+        public int maxFiles() {
+            return 50;
+        }
+    };
+
+    public static class SessionLoggingRequestBuilder {
+        private Path workspaceRoot = Path.of(".");
+        private LoggingConfig loggingConfig = DEFAULT_LOGGING_CONFIG;
+        private SessionId sessionId = SessionId.of("sess-" + UUID.randomUUID().toString().substring(0, 12));
+        private String commandName = "dev-agent";
     }
 }

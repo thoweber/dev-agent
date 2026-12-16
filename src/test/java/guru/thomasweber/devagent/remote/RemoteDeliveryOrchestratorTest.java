@@ -40,15 +40,14 @@ class RemoteDeliveryOrchestratorTest {
     private final DevAgentConfigLoader configLoader = new DevAgentConfigLoader();
 
     @Test
-    @DisplayName("Given null or offline request - when deliver called - then skips cleanly")
-    void givenNullOrOffline_whenDeliver_thenSkips() {
+    @DisplayName("Given offline request - when deliver called - then skips cleanly")
+    void givenOffline_whenDeliver_thenSkips() {
         RemoteDeliveryOrchestrator orchestrator = createOrchestrator(
             mock(GitWorktreeService.class), mock(GitHubRemoteResolver.class),
             mock(DraftPullRequestService.class), mock(RemoteCiHealingService.class),
             mock(SonarCloudRemediationService.class), mock(CodeRabbitTriageService.class)
         );
 
-        assertThat(orchestrator.deliver(null).skipped()).isTrue();
         RemoteDeliveryOutcome offline = orchestrator.deliver(createRequest(true, ""));
         assertThat(offline.skipped()).isTrue();
         assertThat(offline.deliverySucceeded()).isTrue();
@@ -157,7 +156,7 @@ class RemoteDeliveryOrchestratorTest {
         );
         SonarCloudRemediationService sonarService = mock(SonarCloudRemediationService.class);
         when(sonarService.remediateIfNeeded(any())).thenReturn(
-            SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).headSha(null).build()
+            SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).headSha("").build()
         );
         CodeRabbitTriageService crService = mock(CodeRabbitTriageService.class);
         when(crService.triageReviews(any())).thenReturn(

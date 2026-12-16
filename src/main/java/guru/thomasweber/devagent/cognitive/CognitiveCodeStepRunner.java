@@ -9,6 +9,7 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Event;
 import jakarta.inject.Inject;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 import java.util.Optional;
@@ -24,7 +25,7 @@ import static java.util.Objects.nonNull;
 public class CognitiveCodeStepRunner {
 
     private final FullStackCodeSynthesizerAiService coderAiService;
-    private final Event<UiEvent> uiEvents;
+    private final @Nullable Event<UiEvent> uiEvents;
     private final SecretRedactionFilter secretFilter = new SecretRedactionFilter();
 
     @Inject
@@ -36,9 +37,12 @@ public class CognitiveCodeStepRunner {
         this.uiEvents = uiEvents;
     }
 
+    public CognitiveCodeStepRunner(FullStackCodeSynthesizerAiService coderAiService) {
+        this.coderAiService = coderAiService;
+        this.uiEvents = null;
+    }
+
     public void executeStep(TaskId taskId, String prompt, CognitiveContext context) {
-        Objects.requireNonNull(taskId, "taskId must not be null");
-        CognitiveContext effectiveContext = Objects.requireNonNullElseGet(context, CognitiveContext::empty);
         String phase = CognitivePhase.CODER.name();
         String taskIdValue = taskId.value();
 
@@ -50,9 +54,9 @@ public class CognitiveCodeStepRunner {
             output = coderAiService.executeImplementationStep(
                 taskIdValue,
                 ArchitectGatekeeper.sanitizeXmlPromptData(prompt, secretFilter),
-                ArchitectGatekeeper.sanitizeXmlPromptData(effectiveContext.rulesContext(), secretFilter),
-                ArchitectGatekeeper.sanitizeXmlPromptData(effectiveContext.formattedAdrs(), secretFilter),
-                ArchitectGatekeeper.sanitizeXmlPromptData(effectiveContext.frameworkGuidance(), secretFilter)
+                ArchitectGatekeeper.sanitizeXmlPromptData(context.rulesContext(), secretFilter),
+                ArchitectGatekeeper.sanitizeXmlPromptData(context.formattedAdrs(), secretFilter),
+                ArchitectGatekeeper.sanitizeXmlPromptData(context.frameworkGuidance(), secretFilter)
             );
             telemetryOpt = LlmTelemetryRecorder.consumeCapture();
         } finally {

@@ -194,7 +194,7 @@ class PlanCommandTest {
         cmd.setOut(new PrintWriter(new StringWriter()));
         assertThat(cmd.execute("--dir=" + tempDir, "Empty plan")).isZero();
 
-        PlanCommand partialWired = new PlanCommand(newCognitivePlanner(planner, null), null, null, null);
+        PlanCommand partialWired = new PlanCommand(newCognitivePlanner(planner, null), null, new DevAgentConfigLoader(), null);
         CommandLine partialCmd = new CommandLine(partialWired);
         partialCmd.setOut(new PrintWriter(new StringWriter()));
         assertThat(partialCmd.execute("--dir=" + tempDir, "Partial")).isZero();
@@ -209,7 +209,7 @@ class PlanCommandTest {
         when(planner.draftPlan("Minimal story", "Use AssertJ", "- [ADR-001]", "Quarkus"))
             .thenReturn(ImplementationPlan.builder().summary("Minimal").phases(List.of("Step 1")).build());
 
-        PlanCommand command = new PlanCommand(newCognitivePlanner(planner, null), contextLoader, null, null);
+        PlanCommand command = new PlanCommand(newCognitivePlanner(planner, null), contextLoader, new DevAgentConfigLoader(), null);
         StringWriter out = new StringWriter();
         CommandLine cmd = new CommandLine(command);
         cmd.setOut(new PrintWriter(out));
@@ -228,7 +228,7 @@ class PlanCommandTest {
         when(planner.draftPlan("Interactive story", "Use AssertJ", "- [ADR-001]", "Quarkus"))
             .thenReturn(ImplementationPlanMother.simple());
 
-        PlanCommand command = new PlanCommand(newCognitivePlanner(planner, null), contextLoader, null, null);
+        PlanCommand command = new PlanCommand(newCognitivePlanner(planner, null), contextLoader, new DevAgentConfigLoader(), null);
         String inputText = reply.isEmpty() ? "" : reply + "\n";
         command.setIn(new BufferedReader(new StringReader(inputText)));
         StringWriter out = new StringWriter();

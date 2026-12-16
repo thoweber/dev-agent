@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.logging;
 
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
+import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import org.jboss.logmanager.ExtLogRecord;
 import org.jboss.logmanager.ExtLogRecord.FormatStyle;
 import org.jboss.logmanager.Level;
@@ -43,9 +44,10 @@ class SecretRedactingFormatterTest {
         String output = formatter.format(logRecord);
 
         assertThat(output).contains("INFO", "Starting session sess-001");
+        SecretRedactionFilter filter = new SecretRedactionFilter();
         assertThat(formatter.format(null)).isEmpty();
-        assertThat(new SecretRedactingFormatter(null, "  ").format(logRecord)).contains("Starting session sess-001");
-        assertThat(new SecretRedactingFormatter(null, null).format(logRecord)).contains("Starting session sess-001");
-        assertThat(new SecretRedactingFormatter(null, "%-5p %s%n").format(logRecord)).isEqualTo("INFO  Starting session sess-001\n");
+        assertThat(new SecretRedactingFormatter(filter, "  ").format(logRecord)).contains("Starting session sess-001");
+        assertThat(new SecretRedactingFormatter(filter, "").format(logRecord)).contains("Starting session sess-001");
+        assertThat(new SecretRedactingFormatter(filter, "%-5p %s%n").format(logRecord)).isEqualTo("INFO  Starting session sess-001\n");
     }
 }

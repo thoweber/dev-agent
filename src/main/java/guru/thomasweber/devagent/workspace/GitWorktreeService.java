@@ -52,7 +52,6 @@ public class GitWorktreeService {
     }
 
     public boolean isGitRepository(Path dir) {
-        Objects.requireNonNull(dir, "dir must not be null");
         if (!Files.isDirectory(dir)) {
             return false;
         }
@@ -110,7 +109,7 @@ public class GitWorktreeService {
             .branch(branchName)
             .worktreePath(worktreeDir)
             .baseCommit(baseCommit)
-            .checkpointStash(stashOpt.orElse(null))
+            .checkpointStash(stashOpt.orElse(""))
             .hydrated(stashOpt.isPresent())
             .build();
     }
@@ -211,8 +210,7 @@ public class GitWorktreeService {
     }
 
     public boolean hasRemote(Path repoRoot, String remoteName) {
-        Objects.requireNonNull(repoRoot, "repoRoot must not be null");
-        String safeRemote = Objects.toString(remoteName, "").trim();
+        String safeRemote = remoteName.trim();
         if (safeRemote.isEmpty() || safeRemote.startsWith("-")) {
             throw new SecurityException("Invalid or unsafe git remote name: " + remoteName);
         }
@@ -246,13 +244,10 @@ public class GitWorktreeService {
 
     public String createCandidateSnapshot(Path worktreePath) {
         String head = resolveHeadCommit(worktreePath);
-        ProcessResult status = Objects.requireNonNullElseGet(
-            subprocessExecutor.execute(
-                List.of("git", GIT_STATUS, GIT_PORCELAIN),
-                worktreePath,
-                GIT_TIMEOUT
-            ),
-            GitWorktreeService::emptyFailureResult
+        ProcessResult status = subprocessExecutor.execute(
+            List.of("git", GIT_STATUS, GIT_PORCELAIN),
+            worktreePath,
+            GIT_TIMEOUT
         );
         if (!status.isSuccess() || status.stdOut().isBlank()) {
             return head;
@@ -320,13 +315,10 @@ public class GitWorktreeService {
     }
 
     private Optional<Path> resolveSnapshotIndexPath(Path worktreePath) {
-        ProcessResult gitDirResult = Objects.requireNonNullElseGet(
-            subprocessExecutor.execute(
-                List.of("git", GIT_REV_PARSE, "--git-dir"),
-                worktreePath,
-                GIT_TIMEOUT
-            ),
-            GitWorktreeService::emptyFailureResult
+        ProcessResult gitDirResult = subprocessExecutor.execute(
+            List.of("git", GIT_REV_PARSE, "--git-dir"),
+            worktreePath,
+            GIT_TIMEOUT
         );
         if (!gitDirResult.isSuccess() || gitDirResult.stdOut().isBlank()) {
             return Optional.empty();
@@ -370,14 +362,14 @@ public class GitWorktreeService {
     }
 
     private static void validateCommitRef(String ref, String label) {
-        String trimmed = Objects.toString(ref, "").trim();
+        String trimmed = ref.trim();
         if (trimmed.isEmpty() || trimmed.startsWith("-")) {
             throw new SecurityException("Invalid or unsafe git " + label + " ref: " + ref);
         }
     }
 
     public String computeDiffAgainstBase(Path worktreePath, String baseRef) {
-        String trimmed = Objects.toString(baseRef, "").trim();
+        String trimmed = baseRef.trim();
         if (trimmed.isEmpty() || trimmed.startsWith("-")) {
             throw new SecurityException("Invalid or unsafe git diff base ref: " + baseRef);
         }
@@ -395,13 +387,10 @@ public class GitWorktreeService {
     }
 
     private void appendUntrackedDiffs(Path worktreePath, StringBuilder diff) {
-        ProcessResult untracked = Objects.requireNonNullElseGet(
-            subprocessExecutor.execute(
-                List.of("git", "ls-files", "--others", "--exclude-standard"),
-                worktreePath,
-                GIT_TIMEOUT
-            ),
-            GitWorktreeService::emptyFailureResult
+        ProcessResult untracked = subprocessExecutor.execute(
+            List.of("git", "ls-files", "--others", "--exclude-standard"),
+            worktreePath,
+            GIT_TIMEOUT
         );
         if (!untracked.isSuccess() || untracked.stdOut().isBlank()) {
             return;
@@ -429,10 +418,6 @@ public class GitWorktreeService {
                 diff.append(noIndex.stdOut());
             }
         }
-    }
-
-    private static ProcessResult emptyFailureResult() {
-        return ProcessResult.builder().exitCode(-1).build();
     }
 
     private static boolean isDiffableUntrackedPath(String relative) {

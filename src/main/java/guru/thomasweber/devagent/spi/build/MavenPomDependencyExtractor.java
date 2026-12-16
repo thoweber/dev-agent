@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.spi.build;
 
 import guru.thomasweber.devagent.model.DependencyCoordinate;
 import guru.thomasweber.devagent.workspace.PathGuard;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -14,10 +15,13 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import static java.util.Objects.isNull;
 
 
 /**
@@ -181,7 +185,7 @@ final class MavenPomDependencyExtractor {
             state.selectTargetPath(targetPath.get());
             return;
         }
-        if (state.current.isEmpty()) {
+        if (isNull(state.current)) {
             return;
         }
         Matcher hunkMatcher = HUNK_HEADER_PATTERN.matcher(line);
@@ -210,7 +214,7 @@ final class MavenPomDependencyExtractor {
 
     private static final class DiffScanState {
         private final Map<String, PomDiffChunk> chunks;
-        private Optional<PomDiffChunk> current = Optional.empty();
+        private @Nullable PomDiffChunk current;
         private int currentNewLine = -1;
 
         private DiffScanState(Map<String, PomDiffChunk> chunks) {
@@ -218,22 +222,22 @@ final class MavenPomDependencyExtractor {
         }
 
         private void resetChunk() {
-            this.current = Optional.empty();
+            this.current = null;
             this.currentNewLine = -1;
         }
 
         private void selectTargetPath(String path) {
             boolean safeRel = !path.startsWith("/") && !path.contains("..");
             if (safeRel && (path.equals(MavenBuildSystem.POM_XML) || path.endsWith("/" + MavenBuildSystem.POM_XML))) {
-                this.current = Optional.of(chunks.computeIfAbsent(path, _ -> new PomDiffChunk()));
+                this.current = chunks.computeIfAbsent(path, _ -> new PomDiffChunk());
             } else {
-                this.current = Optional.empty();
+                this.current = null;
             }
             this.currentNewLine = -1;
         }
 
         private void recordAddedLine(String content) {
-            PomDiffChunk chunk = current.orElseThrow();
+            PomDiffChunk chunk = Objects.requireNonNull(current, "current diff chunk must be selected");
             chunk.addedLines().append(content).append('\n');
             if (currentNewLine > 0) {
                 chunk.changedNewLines().add(currentNewLine);

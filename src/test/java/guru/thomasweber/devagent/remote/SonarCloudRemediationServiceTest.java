@@ -96,7 +96,7 @@ class SonarCloudRemediationServiceTest {
         SonarCloudRestClient sonarClient = mock(SonarCloudRestClient.class);
         when(factory.createSonarCloudRestClient("https://sonarcloud.io")).thenReturn(sonarClient);
 
-        when(sonarClient.getQualityGateStatus(any(), eq("thoweber_dev-agent"), eq(15L), eq(null)))
+        when(sonarClient.getPullRequestQualityGateStatus(any(), eq("thoweber_dev-agent"), eq(15L)))
             .thenReturn(new SonarCloudDtos.SonarQualityGateResponse(new SonarCloudDtos.ProjectStatusDto("NONE")))
             .thenReturn(new SonarCloudDtos.SonarQualityGateResponse(new SonarCloudDtos.ProjectStatusDto("ERROR")))
             .thenReturn(new SonarCloudDtos.SonarQualityGateResponse(new SonarCloudDtos.ProjectStatusDto("OK")));
@@ -109,7 +109,7 @@ class SonarCloudRemediationServiceTest {
             .line(12)
             .message("Remove unused private method")
             .build();
-        when(sonarClient.searchIssues(any(), eq("thoweber_dev-agent"), eq(15L), eq("false"), eq(100), eq(1)))
+        when(sonarClient.searchPullRequestIssues(any(), eq("thoweber_dev-agent"), eq(15L), eq("false"), eq(100), eq(1)))
             .thenReturn(SonarCloudDtos.SonarIssuesSearchResponse.builder()
                 .total(1)
                 .p(1)
@@ -182,9 +182,9 @@ class SonarCloudRemediationServiceTest {
         RemoteClientFactory factory = mock(RemoteClientFactory.class);
         SonarCloudRestClient sonarClient = mock(SonarCloudRestClient.class);
         when(factory.createSonarCloudRestClient("https://sonarcloud.io")).thenReturn(sonarClient);
-        when(sonarClient.getQualityGateStatus(any(), eq("my_key"), eq(15L), eq(null)))
+        when(sonarClient.getPullRequestQualityGateStatus(any(), eq("my_key"), eq(15L)))
             .thenReturn(new SonarCloudDtos.SonarQualityGateResponse(new SonarCloudDtos.ProjectStatusDto("ERROR")));
-        when(sonarClient.searchIssues(any(), eq("my_key"), eq(15L), eq("false"), eq(100), eq(1)))
+        when(sonarClient.searchPullRequestIssues(any(), eq("my_key"), eq(15L), eq("false"), eq(100), eq(1)))
             .thenReturn(SonarCloudDtos.SonarIssuesSearchResponse.builder().total(0).p(1).ps(100).issues(List.of()).build());
 
         SonarCloudRemediationService service = new SonarCloudRemediationService(
@@ -206,7 +206,7 @@ class SonarCloudRemediationServiceTest {
         RemoteClientFactory factory = mock(RemoteClientFactory.class);
         SonarCloudRestClient sonarClient = mock(SonarCloudRestClient.class);
         when(factory.createSonarCloudRestClient("https://sonarcloud.io")).thenReturn(sonarClient);
-        when(sonarClient.getQualityGateStatus(any(), eq("my_key"), eq(2L), eq(null)))
+        when(sonarClient.getPullRequestQualityGateStatus(any(), eq("my_key"), eq(2L)))
             .thenReturn(null)
             .thenReturn(new SonarCloudDtos.SonarQualityGateResponse(new SonarCloudDtos.ProjectStatusDto("ERROR")));
 
@@ -219,9 +219,9 @@ class SonarCloudRemediationServiceTest {
         SonarCloudDtos.SonarIssueItem i4 = SonarCloudDtos.SonarIssueItem.builder()
             .key("K4").rule("java:S4").severity("MINOR").component("c").line(4).message("m4").build();
 
-        when(sonarClient.searchIssues(any(), eq("my_key"), eq(2L), eq("false"), eq(100), eq(1)))
+        when(sonarClient.searchPullRequestIssues(any(), eq("my_key"), eq(2L), eq("false"), eq(100), eq(1)))
             .thenReturn(SonarCloudDtos.SonarIssuesSearchResponse.builder().total(4).p(1).ps(100).issues(List.of(i1, i2)).build());
-        when(sonarClient.searchIssues(any(), eq("my_key"), eq(2L), eq("false"), eq(100), eq(2)))
+        when(sonarClient.searchPullRequestIssues(any(), eq("my_key"), eq(2L), eq("false"), eq(100), eq(2)))
             .thenReturn(SonarCloudDtos.SonarIssuesSearchResponse.builder().total(4).p(2).ps(100).issues(List.of(i3, i4)).build());
 
         AdrContextRetriever adrRetriever = mock(AdrContextRetriever.class);
@@ -256,7 +256,7 @@ class SonarCloudRemediationServiceTest {
         SonarCloudRestClient sonarClient = mock(SonarCloudRestClient.class);
         when(factory.createSonarCloudRestClient("https://sonarcloud.io")).thenReturn(sonarClient);
 
-        when(sonarClient.getQualityGateStatus(any(), eq("my_key"), eq(3L), eq(null)))
+        when(sonarClient.getPullRequestQualityGateStatus(any(), eq("my_key"), eq(3L)))
             .thenReturn(new SonarCloudDtos.SonarQualityGateResponse(new SonarCloudDtos.ProjectStatusDto("ERROR")));
         SonarCloudRemediationService zeroService = new SonarCloudRemediationService(
             factory, mock(BackendBuildService.class), mock(RemoteRemediationAiService.class),
@@ -266,10 +266,10 @@ class SonarCloudRemediationServiceTest {
             createRequest(sonarConfigWithRetries(0), PullRequestRefMother.draft(3L))
         ).passed()).isFalse();
 
-        when(sonarClient.getQualityGateStatus(any(), eq("my_key"), eq(4L), eq(null)))
+        when(sonarClient.getPullRequestQualityGateStatus(any(), eq("my_key"), eq(4L)))
             .thenReturn(new SonarCloudDtos.SonarQualityGateResponse(null))
             .thenReturn(new SonarCloudDtos.SonarQualityGateResponse(new SonarCloudDtos.ProjectStatusDto("OK")));
-        when(sonarClient.searchIssues(any(), eq("my_key"), eq(4L), eq("false"), eq(100), eq(1)))
+        when(sonarClient.searchPullRequestIssues(any(), eq("my_key"), eq(4L), eq("false"), eq(100), eq(1)))
             .thenReturn(SonarCloudDtos.SonarIssuesSearchResponse.builder().total(1).p(1).ps(100).issues(List.of(
                 SonarCloudDtos.SonarIssueItem.builder().key("KB").rule("  ").severity("INFO").component("c").line(null).message("msg").build()
             )).build());
@@ -319,14 +319,14 @@ class SonarCloudRemediationServiceTest {
         RemoteClientFactory factory = mock(RemoteClientFactory.class);
         SonarCloudRestClient sonarClient = mock(SonarCloudRestClient.class);
         when(factory.createSonarCloudRestClient("https://sonarcloud.io")).thenReturn(sonarClient);
-        when(sonarClient.getQualityGateStatus(any(), eq("my_key"), eq(5L), eq(null)))
+        when(sonarClient.getPullRequestQualityGateStatus(any(), eq("my_key"), eq(5L)))
             .thenReturn(new SonarCloudDtos.SonarQualityGateResponse(new SonarCloudDtos.ProjectStatusDto("ERROR")));
 
         List<SonarCloudDtos.SonarIssueItem> manyIssues = IntStream.rangeClosed(1, 28)
             .mapToObj(i -> SonarCloudDtos.SonarIssueItem.builder()
                 .key("M-" + i).rule("java:S100" + i).severity("MINOR").component("A.java").line(i).message("msg").build())
             .toList();
-        when(sonarClient.searchIssues(any(), eq("my_key"), eq(5L), eq("false"), eq(100), eq(1)))
+        when(sonarClient.searchPullRequestIssues(any(), eq("my_key"), eq(5L), eq("false"), eq(100), eq(1)))
             .thenReturn(SonarCloudDtos.SonarIssuesSearchResponse.builder().total(28).p(1).ps(100).issues(manyIssues).build());
 
         AdrContextRetriever adrRetriever = mock(AdrContextRetriever.class);
@@ -391,7 +391,7 @@ class SonarCloudRemediationServiceTest {
         when(factory.createSonarCloudRestClient("https://sonarcloud.io")).thenReturn(sonarClient);
 
         // 6 NONE polls exceed MAX_PENDING_POLLS(5) and exhaust safely
-        when(sonarClient.getQualityGateStatus(any(), eq("my_key"), eq(6L), eq(null)))
+        when(sonarClient.getPullRequestQualityGateStatus(any(), eq("my_key"), eq(6L)))
             .thenReturn(new SonarCloudDtos.SonarQualityGateResponse(new SonarCloudDtos.ProjectStatusDto("NONE")));
 
         SonarCloudRemediationService noBuildService = new SonarCloudRemediationService(
@@ -410,10 +410,10 @@ class SonarCloudRemediationServiceTest {
         ).passed()).isFalse();
 
         // Successful push when CI is disabled (uses sleeper path) + null rule in issues
-        when(sonarClient.getQualityGateStatus(any(), eq("my_key"), eq(7L), eq(null)))
+        when(sonarClient.getPullRequestQualityGateStatus(any(), eq("my_key"), eq(7L)))
             .thenReturn(new SonarCloudDtos.SonarQualityGateResponse(new SonarCloudDtos.ProjectStatusDto("ERROR")))
             .thenReturn(new SonarCloudDtos.SonarQualityGateResponse(new SonarCloudDtos.ProjectStatusDto("OK")));
-        when(sonarClient.searchIssues(any(), eq("my_key"), eq(7L), eq("false"), eq(100), eq(1)))
+        when(sonarClient.searchPullRequestIssues(any(), eq("my_key"), eq(7L), eq("false"), eq(100), eq(1)))
             .thenReturn(SonarCloudDtos.SonarIssuesSearchResponse.builder().total(1).p(1).ps(100).issues(List.of(
                 SonarCloudDtos.SonarIssueItem.builder().key("N1").rule(null).severity("MINOR").component("A.java").line(1).message("m").build()
             )).build());
@@ -432,15 +432,15 @@ class SonarCloudRemediationServiceTest {
             adrRetriever, new VerifiedBranchPublisher(verifier, worktreeService), new SecretRedactionFilter(), d -> {}
         );
         SonarCloudRemediationService.SonarRemediationResult sleeperPass = sleeperService.remediateIfNeeded(
-            createRequest(sonarConfigWithRetries(2), PullRequestRefMother.draft(7L)).toBuilder().taskId(null).build()
+            createRequest(sonarConfigWithRetries(2), PullRequestRefMother.draft(7L)).toBuilder().taskId("").build()
         );
         assertThat(sleeperPass.passed()).isTrue();
         assertThat(sleeperPass.headSha()).isEqualTo("sha-8");
 
         assertThat(new SonarCloudRemediationService(
             new SonarCloudGateway(), null, mock(RemoteRemediationAiService.class),
-            new AdrContextRetriever(), null, mock(RemoteCiHealingService.class),
-            mock(LoopCircuitBreaker.class), new SecretRedactionFilter()
+            new AdrContextRetriever(), new VerifiedBranchPublisher(new GitWorktreeService()),
+            mock(RemoteCiHealingService.class), mock(LoopCircuitBreaker.class), new SecretRedactionFilter()
         )).isNotNull();
     }
 

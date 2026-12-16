@@ -171,7 +171,7 @@ class InitCommandTest {
         assertThat(ArchetypeType.FULLSTACK_ANGULAR.getId()).isEqualTo("fullstack-angular");
         assertThat(ArchetypeType.MODULITH.getId()).isEqualTo("modulith");
 
-        assertThat(ArchetypeType.fromString(null)).isEqualTo(ArchetypeType.REST_PANACHE);
+        assertThat(ArchetypeType.fromString("")).isEqualTo(ArchetypeType.REST_PANACHE);
         assertThat(ArchetypeType.fromString("   ")).isEqualTo(ArchetypeType.REST_PANACHE);
         assertThat(ArchetypeType.fromString("modulith")).isEqualTo(ArchetypeType.MODULITH);
         assertThat(ArchetypeType.fromString("MODULITH")).isEqualTo(ArchetypeType.MODULITH);

@@ -199,13 +199,13 @@ class DesktopAlertServiceTest {
             """);
         service.notifyTaskOutcome(tempDir, WorktreeStateMother.completed("TASK-606"));
         service.notifyTaskOutcome(tempDir, WorktreeStateMother.active("TASK-607", 123L));
-        service.notifyTaskOutcome(tempDir, null);
         verifyNoInteractions(executor);
 
-        // Verify failure alert still fires when on-success=false and on-failure=true, and null repoRoot/blank message works
+        // Verify failure alert still fires when on-success=false and on-failure=true, and repoRoot without config/blank message works
+        Path unconfiguredRoot = tempDir.resolve("no-config-root");
         when(executor.execute(any(), any(), any(Duration.class))).thenReturn(ProcessResultMother.success(""));
-        service.notifyTaskOutcome(null, WorktreeStateMother.builder("TASK-608").status(TaskStatus.FAILED).lastMessage("  ").build());
-        verify(executor).execute(any(), eq(null), eq(Duration.ofSeconds(3)));
+        service.notifyTaskOutcome(unconfiguredRoot, WorktreeStateMother.builder("TASK-608").status(TaskStatus.FAILED).lastMessage("  ").build());
+        verify(executor).execute(any(), eq(unconfiguredRoot), eq(Duration.ofSeconds(3)));
 
         DesktopAlertService defaultService = new DesktopAlertService();
         assertThat(defaultService).isNotNull();

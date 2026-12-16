@@ -95,8 +95,8 @@ class CognitivePlannerTest {
         CognitivePlanner planner = new CognitivePlanner(plannerAi, failingMapper, uiEvents);
         CognitivePlanner.PlanDraftResult result = planner.draftAndSerialize(
             TaskId.of("TASK-PLAN-2"),
-            null,
-            null
+            "",
+            CognitiveContext.empty()
         );
 
         assertThat(result.plan()).isNotNull();
@@ -106,9 +106,9 @@ class CognitivePlannerTest {
             .map(CostUpdatedEvent.class::cast)
             .anyMatch(c -> "planner".equals(c.modelName()));
 
-        CognitivePlanner headless = new CognitivePlanner(plannerAi, JacksonTestFixture.objectMapper(), null);
+        CognitivePlanner headless = new CognitivePlanner(plannerAi, JacksonTestFixture.objectMapper());
         when(plannerAi.draftPlan(anyString(), anyString(), anyString(), anyString())).thenReturn(ImplementationPlanMother.simple());
-        assertThat(headless.draftPlan("TASK-PLAN-3", "Quick", null).summary())
+        assertThat(headless.draftPlan("TASK-PLAN-3", "Quick", CognitiveContext.empty()).summary())
             .isEqualTo("Implement health check endpoint");
 
         when(plannerAi.draftPlan(anyString(), anyString(), anyString(), anyString()))

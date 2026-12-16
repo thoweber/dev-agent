@@ -1,5 +1,6 @@
 package guru.thomasweber.devagent.workspace;
 
+import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -28,7 +29,6 @@ class WorkspaceRulesLoaderTest {
         WorkspaceRulesLoader loader = new WorkspaceRulesLoader();
 
         assertThat(loader.loadRulesContext(tempDir)).contains("Always use AssertJ.");
-        assertThatThrownBy(() -> loader.loadRulesContext(null)).isInstanceOf(NullPointerException.class);
         assertThat(loader.loadRulesContext(tempDir.resolve("missing"))).isEmpty();
         assertThat(loader.loadRulesContext(rulesDir.resolve("01-rules.md"))).isEmpty();
     }
@@ -109,7 +109,7 @@ class WorkspaceRulesLoaderTest {
         when(scanner.findFiles(any(), any(), any(), any()))
             .thenReturn(List.of(RepoPath.of(missingRule, edgeDir)));
         WorkspaceRulesLoader mockScannerLoader = new WorkspaceRulesLoader(
-            null, scanner, new SecretRedactionFilter()
+            new DevAgentConfigLoader(), scanner, new SecretRedactionFilter()
         );
         assertThat(mockScannerLoader.loadRulesContext(edgeDir)).isEmpty();
     }

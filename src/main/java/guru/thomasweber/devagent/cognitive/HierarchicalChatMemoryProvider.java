@@ -27,7 +27,6 @@ public class HierarchicalChatMemoryProvider implements ChatMemoryProvider {
     }
 
     public HierarchicalMemoryStore get(SessionId sessionId) {
-        Objects.requireNonNull(sessionId, "sessionId cannot be null");
         return stores.computeIfAbsent(sessionId, HierarchicalMemoryStore::new);
     }
 
@@ -39,9 +38,6 @@ public class HierarchicalChatMemoryProvider implements ChatMemoryProvider {
     }
 
     public boolean evict(SessionId sessionId) {
-        if (isNull(sessionId)) {
-            return false;
-        }
         return nonNull(stores.remove(sessionId));
     }
 

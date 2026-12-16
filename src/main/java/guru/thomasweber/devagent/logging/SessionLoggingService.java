@@ -34,7 +34,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
-import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.logging.Formatter;
 import java.util.logging.Handler;
@@ -94,10 +94,10 @@ public class SessionLoggingService implements AutoCloseable {
         Path defaultLogDir,
         Clock clock
     ) {
-        this.logContext = Objects.requireNonNullElseGet(logContext, LogContext::getLogContext);
-        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
-        this.defaultLogDir = Objects.requireNonNullElseGet(defaultLogDir, SessionLoggingService::defaultUserLogDir);
-        this.clock = Objects.requireNonNullElseGet(clock, Clock::systemDefaultZone);
+        this.logContext = logContext;
+        this.secretFilter = secretFilter;
+        this.defaultLogDir = defaultLogDir;
+        this.clock = clock;
     }
 
     private static Path defaultUserLogDir() {
@@ -107,10 +107,9 @@ public class SessionLoggingService implements AutoCloseable {
     public synchronized SessionLoggingHandle configureSession(SessionLoggingRequest request) {
         close();
 
-        SessionLoggingRequest effective = Objects.requireNonNull(request, "request must not be null");
-        SessionId sessionId = resolveSafeSessionId(effective.sessionId());
-        LoggingConfig loggingConfig = effective.loggingConfig();
-        LogVerbosity verbosity = LogVerbosity.resolveEffective(effective.cliVerbosityCount(), loggingConfig);
+        SessionId sessionId = resolveSafeSessionId(request.sessionId());
+        LoggingConfig loggingConfig = request.loggingConfig();
+        LogVerbosity verbosity = LogVerbosity.resolveEffective(request.cliVerbosityCount(), loggingConfig);
 
         Logger rootLogger = logContext.getLogger("");
         Logger appLogger = logContext.getLogger(DEV_AGENT_PACKAGE);
@@ -121,7 +120,6 @@ public class SessionLoggingService implements AutoCloseable {
             activeHandle = SessionLoggingHandle.builder()
                 .sessionId(sessionId)
                 .verbosity(LogVerbosity.OFF)
-                .sessionLogFile(null)
                 .consoleEnabled(false)
                 .build();
             return activeHandle;
@@ -130,25 +128,27 @@ public class SessionLoggingService implements AutoCloseable {
         boolean fileEnabled = loggingConfig.fileEnabled();
         boolean consoleEnabled = loggingConfig.consoleEnabled();
         Formatter formatter = new SecretRedactingFormatter(secretFilter);
-        Path sessionLogFile = null;
+        Optional<Path> sessionLogFile = Optional.empty();
 
         if (fileEnabled) {
-            Path logDir = resolveAndValidateLogDir(effective.workspaceRoot(), loggingConfig);
-            sessionLogFile = openSessionFileHandler(rootLogger, logDir, sessionId, loggingConfig.maxFiles(), formatter);
+            Path logDir = resolveAndValidateLogDir(request.workspaceRoot(), loggingConfig);
+            sessionLogFile = Optional.of(
+                openSessionFileHandler(rootLogger, logDir, sessionId, loggingConfig.maxFiles(), formatter)
+            );
         }
 
         if (consoleEnabled) {
             openConsoleHandler(rootLogger, formatter);
         }
 
-        activeHandle = SessionLoggingHandle.builder()
+        SessionLoggingHandle.Builder handleBuilder = SessionLoggingHandle.builder()
             .sessionId(sessionId)
             .verbosity(verbosity)
-            .sessionLogFile(sessionLogFile)
-            .consoleEnabled(consoleEnabled)
-            .build();
+            .consoleEnabled(consoleEnabled);
+        sessionLogFile.ifPresent(handleBuilder::sessionLogFile);
+        activeHandle = handleBuilder.build();
 
-        if (effective.commandName().isBlank()) {
+        if (request.commandName().isBlank()) {
             appLogger.log(
                 Level.INFO,
                 String.format("Starting dev-agent session %s (command=%s, verbosity=%s)", sessionId.value(), "dev-agent", verbosity)
@@ -156,12 +156,16 @@ public class SessionLoggingService implements AutoCloseable {
         } else {
             appLogger.log(
                 Level.INFO,
-                String.format("Starting dev-agent session %s (command=%s, verbosity=%s)", sessionId.value(), effective.commandName().strip(), verbosity)
+                String.format("Starting dev-agent session %s (command=%s, verbosity=%s)", sessionId.value(), request.commandName().strip(), verbosity)
             );
         }
         appLogger.log(
             Level.DEBUG,
-            String.format("Session logging sinks configured (file=%s, stderr=%s)", sessionLogFile, consoleEnabled)
+            String.format(
+                "Session logging sinks configured (file=%s, stderr=%s)",
+                sessionLogFile.map(Path::toString).orElse("none"),
+                consoleEnabled
+            )
         );
         return activeHandle;
     }
@@ -173,8 +177,8 @@ public class SessionLoggingService implements AutoCloseable {
         return activeHandle.verbosity().verbosityCount();
     }
 
-    public synchronized @Nullable SessionLoggingHandle currentHandle() {
-        return activeHandle;
+    public synchronized Optional<SessionLoggingHandle> currentHandle() {
+        return Optional.ofNullable(activeHandle);
     }
 
     @PreDestroy

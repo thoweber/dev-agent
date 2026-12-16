@@ -64,12 +64,9 @@ public class StatusCommand extends BaseAgentCommand {
         MarkdownParserService markdownParserService,
         ObjectMapper objectMapper
     ) {
-        this.socketService = Objects.requireNonNull(socketService, "socketService must not be null");
-        this.markdownParserService = Objects.requireNonNull(
-            markdownParserService,
-            "markdownParserService must not be null"
-        );
-        this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper must not be null");
+        this.socketService = socketService;
+        this.markdownParserService = markdownParserService;
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -101,7 +98,7 @@ public class StatusCommand extends BaseAgentCommand {
                 state.phase(),
                 state.tokens(),
                 formattedCost,
-                Objects.requireNonNullElse(state.branch(), "unassigned")
+                state.branch().isBlank() ? "unassigned" : state.branch()
             );
         }
     }
@@ -154,7 +151,7 @@ public class StatusCommand extends BaseAgentCommand {
             }
             String branch = sanitizeMeta(firstMeta(meta, "branch").orElse(""));
             String projectId = firstMeta(meta, "project_id").orElse("");
-            Instant updatedAt = parseInstant(firstMeta(meta, "updated_at").orElse("")).orElse(null);
+            Instant updatedAt = parseInstant(firstMeta(meta, "updated_at").orElse("")).orElse(Instant.EPOCH);
             return Optional.of(WorktreeState.builder()
                 .taskId(taskIdOpt.get())
                 .projectId(projectId)
@@ -179,7 +176,7 @@ public class StatusCommand extends BaseAgentCommand {
     private Optional<String> firstMeta(Map<String, List<String>> meta, String key) {
         List<String> values = meta.get(key);
         if (nonNull(values) && !values.isEmpty()) {
-            return Optional.ofNullable(values.getFirst());
+            return Optional.of(values.getFirst());
         }
         return Optional.empty();
     }

@@ -30,7 +30,7 @@ IMPORTANT: Do NOT modify any production or test source files. Only create/write 
 Audit scope & process:
 1. Inspect the branch changes against `{base}` (`git log {base}..HEAD --stat`, `git diff {base}...HEAD`, and `git status`).
 2. Check relevant architecture docs, implementation plans, ADRs under `docs/adr/`, `SERVICE.md` (if present), `.agents/rules/`, and architectural fitness rules (`AgentArchitectureTest`).
-3. Review all changes in the current branch against the implementation plan, ADRs, `AGENTS.md`, `SERVICE.md`, and architectural fitness rules. Focus on implementation gaps, security mistakes, and clean code/SOLID violations. Verify line numbers and file paths directly from the files you read.
+3. Review all changes in the current branch against the implementation plan, ADRs, `AGENTS.md`, `SERVICE.md`, `.agents/rules/02-coding-standards.md`, and architectural fitness rules (`AgentArchitectureTest` + NullAway already check package `@NullMarked`, `Optional<T>` fields/params, and non-private `@Nullable` returns). Focus on implementation gaps, security mistakes, SOLID violations, and judgment-based nullability hygiene—specifically flagging redundant `Objects.requireNonNull*`/`isNull`/`nonNull` checks on non-nullable `@NullMarked` parameters, records, or CDI collaborators, compact-constructor `null` coalescing where `<Record>Builder` defaults belong, and unjustified `@Nullable` parameters on non-private APIs outside genuine external boundaries (JDK `@Nullable`, `*Dtos`, `@Entity`/Panache, LangChain4j AI/Tool, Picocli, security jail, or `private @Nullable` state). Verify line numbers and file paths directly from the files you read.
 4. Initialize `review.md` in the repository root from `.agents/templates/local-branch-review-template.md`:
    - Set `- **Branch:** {branch}`
    - Set `- **Base:** {base}`
@@ -54,7 +54,7 @@ IMPORTANT: Do NOT modify any production or test source files. Only update `revie
 
 Audit scope & process:
 1. Inspect all new and modified branch tests and production changes (`git diff {base}...HEAD --stat`, `git diff {base}...HEAD`) as well as any `ARCH-NNN` findings recorded in Section 1 of `review.md`.
-2. Audit branch tests and test coverage (including coverage for any `ARCH-NNN` findings) for blind spots, missed edge cases, shallow assertions, test isolation/flakiness, and compliance with `.agents/rules/05-testing-standards.md` and `AGENTS.md` (e.g., no `@Transactional` on tests, builder/Mother usage for 4+ field records, no reflection hacks, JaCoCo gate awareness, ArchUnit/IT coverage).
+2. Audit branch tests and test coverage (including coverage for any `ARCH-NNN` findings) for blind spots, missed edge cases, shallow assertions, test isolation/flakiness, and compliance with `.agents/rules/05-testing-standards.md` and `AGENTS.md` (e.g., no `@Transactional` on tests, builder/Mother usage for 4+ field records, no `null` arguments or `.thenReturn(null)` stubs on `@NullMarked` non-null collaborators outside explicit external-boundary tests, no reflection hacks, JaCoCo gate awareness, ArchUnit/IT coverage).
 3. Update `review.md` in the repository root:
    - Keep `Architect Review: Complete` and Section 1 (`## 1. Architecture & Design Findings`) completely unchanged.
    - Set `- **Test Review:** Complete`.

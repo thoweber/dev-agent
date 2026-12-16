@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -34,7 +33,7 @@ public class PreCommitSecretScanner {
 
     @Inject
     public PreCommitSecretScanner(SecretRedactionFilter secretFilter) {
-        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
+        this.secretFilter = secretFilter;
     }
 
     public PreCommitSecretScanner() {
@@ -42,7 +41,6 @@ public class PreCommitSecretScanner {
     }
 
     public List<SecretScanFinding> scanDiff(String unifiedDiff) {
-        Objects.requireNonNull(unifiedDiff, "unifiedDiff must not be null");
         if (unifiedDiff.isBlank()) {
             return List.of();
         }
@@ -161,7 +159,6 @@ public class PreCommitSecretScanner {
     }
 
     static double shannonEntropy(String input) {
-        Objects.requireNonNull(input, "input must not be null");
         if (input.isEmpty()) {
             return 0.0;
         }

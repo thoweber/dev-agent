@@ -5,7 +5,6 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import lombok.Builder;
 
 import java.util.List;
-import java.util.Objects;
 
 /**
  * Immutable representation of an architectural decision record or declarative rule document.
@@ -22,6 +21,6 @@ public record ArchitecturalRecord(
     String content
 ) {
     public ArchitecturalRecord {
-        tags = List.copyOf(Objects.requireNonNullElse(tags, List.of()));
+        tags = List.copyOf(tags);
     }
 }

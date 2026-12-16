@@ -15,7 +15,6 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -218,19 +217,15 @@ class WorkspaceContextResolverTest {
     }
 
     @Test
-    @DisplayName("Given null, unresolvable instance, or null project root - when resolveBackendBuildSystem called - then returns empty")
+    @DisplayName("Given unresolvable instance - when resolveBackendBuildSystem called - then returns empty")
     @SuppressWarnings("unchecked")
     void testResolveBackendBuildSystemUnresolvable() {
-        assertThatThrownBy(() -> new WorkspaceContextResolver(tempDir, null))
-            .isInstanceOf(NullPointerException.class);
-
         Instance<BackendBuildSystem> unsatisfied = mock(Instance.class);
         when(unsatisfied.isUnsatisfied()).thenReturn(true);
 
         WorkspaceContextResolver resolverUnsatisfied = new WorkspaceContextResolver(tempDir, unsatisfied);
         assertThat(resolverUnsatisfied.resolveBackendBuildSystem()).isEmpty();
-        assertThatThrownBy(() -> resolverUnsatisfied.resolveBackendBuildSystem(null))
-            .isInstanceOf(NullPointerException.class);
+        assertThat(resolverUnsatisfied.resolveBackendBuildSystem(tempDir)).isEmpty();
     }
 
     @Test
@@ -322,8 +317,6 @@ class WorkspaceContextResolverTest {
         when(emptyBuilds.isUnsatisfied()).thenReturn(true);
         WorkspaceContextResolver resolver = new WorkspaceContextResolver(tempDir, emptyBuilds, conventions);
         assertThat(resolver.resolveBackendFrameworkConvention(tempDir)).contains(high);
-        assertThatThrownBy(() -> resolver.resolveBackendFrameworkConvention(null))
-            .isInstanceOf(NullPointerException.class);
         assertThat(resolver.resolveBackendFrameworkConvention()).contains(high);
         assertThat(new WorkspaceContextResolver(emptyBuilds, conventions).hasRegisteredBackendFrameworkConventions()).isTrue();
     }

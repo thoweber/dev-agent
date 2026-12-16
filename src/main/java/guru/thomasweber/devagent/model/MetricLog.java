@@ -5,7 +5,6 @@ import lombok.Builder;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.Objects;
 
 /**
  * Immutable domain model mirroring {@code metric_logs} records (ADR-012, ADR-017).
@@ -25,7 +24,14 @@ public record MetricLog(
     String retrievedAdrs,
     Instant createdAt
 ) {
-    public MetricLog {
-        taskRunId = Objects.requireNonNullElse(taskRunId, 0L);
+    public static class MetricLogBuilder {
+        private Long id = 0L;
+        private Long taskRunId = 0L;
+        private String phaseName = "";
+        private CognitivePhase cognitivePhase = CognitivePhase.PLANNING;
+        private String modelName = "";
+        private BigDecimal costUsd = BigDecimal.ZERO;
+        private String retrievedAdrs = "";
+        private Instant createdAt = Instant.EPOCH;
     }
 }

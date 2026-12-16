@@ -58,7 +58,6 @@ class LogVerbosityTest {
         assertThat(LogVerbosity.parse("trace")).isEqualTo(LogVerbosity.ALL);
         assertThat(LogVerbosity.parse("ALL")).isEqualTo(LogVerbosity.ALL);
 
-        assertThatThrownBy(() -> LogVerbosity.parse(null)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> LogVerbosity.parse("  ")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> LogVerbosity.parse("VERBOSE")).isInstanceOf(IllegalArgumentException.class);
     }
@@ -75,7 +74,6 @@ class LogVerbosityTest {
                 level: DEBUG
             """);
 
-        assertThat(LogVerbosity.resolveEffective(0, null)).isEqualTo(LogVerbosity.OFF);
         assertThat(LogVerbosity.resolveEffective(0, disabledConfig.logging())).isEqualTo(LogVerbosity.OFF);
         assertThat(LogVerbosity.resolveEffective(0, enabledDebugConfig.logging())).isEqualTo(LogVerbosity.DEBUG);
         assertThat(LogVerbosity.resolveEffective(1, enabledDebugConfig.logging())).isEqualTo(LogVerbosity.WARN);

@@ -29,11 +29,10 @@ class DeliveryDurationTest {
     }
 
     @Test
-    @DisplayName("Given null or blank duration - when parsed - then returns fallback Duration")
-    void givenNullOrBlank_whenParsed_thenReturnsFallback() {
+    @DisplayName("Given blank duration - when parsed - then returns fallback Duration")
+    void givenBlank_whenParsed_thenReturnsFallback() {
         Duration fallback = Duration.ofSeconds(25);
 
-        assertThat(DeliveryDuration.parse(null, fallback)).isEqualTo(fallback);
         assertThat(DeliveryDuration.parse("   ", fallback)).isEqualTo(fallback);
     }
 

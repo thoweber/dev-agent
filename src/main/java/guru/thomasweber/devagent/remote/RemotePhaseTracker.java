@@ -10,10 +10,10 @@ import guru.thomasweber.devagent.workspace.StateSocketService;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.time.Instant;
-import java.util.Objects;
 
 import static java.util.Objects.nonNull;
 
@@ -26,7 +26,7 @@ import static java.util.Objects.nonNull;
 public class RemotePhaseTracker {
 
     private final StateSocketService socketService;
-    private final TaskPersistenceService persistenceService;
+    private final @Nullable TaskPersistenceService persistenceService;
     private final SecretRedactionFilter secretFilter;
 
     @Inject
@@ -35,9 +35,15 @@ public class RemotePhaseTracker {
         TaskPersistenceService persistenceService,
         SecretRedactionFilter secretFilter
     ) {
-        this.socketService = Objects.requireNonNull(socketService, "socketService must not be null");
+        this.socketService = socketService;
         this.persistenceService = persistenceService;
-        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
+        this.secretFilter = secretFilter;
+    }
+
+    public RemotePhaseTracker(StateSocketService socketService, SecretRedactionFilter secretFilter) {
+        this.socketService = socketService;
+        this.persistenceService = null;
+        this.secretFilter = secretFilter;
     }
 
     public void emitPhase(Path repoRoot, WorktreeState state, String phase, String message) {

@@ -18,12 +18,13 @@ class GraphQlErrorValidatorTest {
         ObjectNode okNode = mapper.createObjectNode();
         okNode.putObject("data");
 
-        GraphQlErrorValidator.validateNoGraphQlErrors(okNode, "ok", new SecretRedactionFilter());
-        GraphQlErrorValidator.validateNoGraphQlErrors(null, "null", null);
+        SecretRedactionFilter secretFilter = new SecretRedactionFilter();
+        GraphQlErrorValidator.validateNoGraphQlErrors(okNode, "ok", secretFilter);
+        GraphQlErrorValidator.validateNoGraphQlErrors(null, "null", secretFilter);
 
         ObjectNode errNode = mapper.createObjectNode();
         errNode.putArray("errors").addObject().put("message", "token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234");
-        assertThatThrownBy(() -> GraphQlErrorValidator.validateNoGraphQlErrors(errNode, "query", null))
+        assertThatThrownBy(() -> GraphQlErrorValidator.validateNoGraphQlErrors(errNode, "query", secretFilter))
             .isInstanceOf(RemoteException.class)
             .hasMessageNotContaining("ghp_1234567890");
     }

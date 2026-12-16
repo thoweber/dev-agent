@@ -71,7 +71,7 @@ class SessionLoggingServiceTest {
         SessionLoggingHandle handle = service.configureSession(request);
 
         assertThat(handle.verbosity()).isEqualTo(LogVerbosity.OFF);
-        assertThat(handle.sessionLogFile()).isNull();
+        assertThat(handle.sessionLogFile()).isEmpty();
         assertThat(handle.consoleEnabled()).isFalse();
         assertThat(service.activeVerbosityCount()).isZero();
         assertThat(Files.exists(defaultLogDir)).isFalse();
@@ -93,8 +93,20 @@ class SessionLoggingServiceTest {
         SessionLoggingHandle handle = service.configureSession(request);
 
         assertThat(handle.verbosity()).isEqualTo(LogVerbosity.DEBUG);
-        assertThat(handle.sessionLogFile()).isNotNull();
-        assertThat(handle.sessionLogFile().getFileName().toString())
+        assertThat(handle.sessionLogFile()).isPresent();
+        SessionLoggingHandle clearedCopy = handle.toBuilder().withoutSessionLogFile().build();
+        assertThat(clearedCopy.sessionLogFile()).isEmpty();
+        assertThat(handle)
+            .isEqualTo(handle)
+            .isEqualTo(handle.toBuilder().build())
+            .hasSameHashCodeAs(handle.toBuilder().build())
+            .isNotEqualTo(clearedCopy)
+            .isNotEqualTo(handle.toBuilder().consoleEnabled(!handle.consoleEnabled()).build())
+            .isNotEqualTo(handle.toBuilder().sessionId(SessionId.of("other-sess")).build())
+            .isNotEqualTo(handle.toBuilder().verbosity(LogVerbosity.WARN).build())
+            .isNotEqualTo("not-a-handle");
+        assertThat(handle.toString()).contains("sess-debug-1");
+        assertThat(handle.sessionLogFile().orElseThrow().getFileName().toString())
             .startsWith("20261117-004512123-sess-debug-1")
             .endsWith(".log");
         assertThat(service.activeVerbosityCount()).isEqualTo(3);
@@ -109,7 +121,7 @@ class SessionLoggingServiceTest {
 
         service.close();
 
-        String content = Files.readString(handle.sessionLogFile(), StandardCharsets.UTF_8);
+        String content = Files.readString(handle.sessionLogFile().orElseThrow(), StandardCharsets.UTF_8);
         assertThat(content)
             .contains("Starting dev-agent session sess-debug-1", "App debug with token=***REDACTED_CREDENTIAL***", "Framework info should be recorded")
             .doesNotContain("ghp_123456789012345678901234567890123456", "App trace should be filtered", "Framework debug should be filtered");
@@ -138,7 +150,7 @@ class SessionLoggingServiceTest {
 
         service.close();
 
-        String content = Files.readString(handle.sessionLogFile(), StandardCharsets.UTF_8);
+        String content = Files.readString(handle.sessionLogFile().orElseThrow(), StandardCharsets.UTF_8);
         assertThat(content)
             .contains("Deep trace inside dev-agent", "Framework debug captured at -vvvv")
             .doesNotContain("Framework trace still filtered at -vvvv");
@@ -172,8 +184,8 @@ class SessionLoggingServiceTest {
 
         assertThat(first.sessionId()).isNotEqualTo(second.sessionId());
         assertThat(first.sessionLogFile()).isNotEqualTo(second.sessionLogFile());
-        assertThat(Files.readString(first.sessionLogFile())).contains("First session warning").doesNotContain("Second session warning");
-        assertThat(Files.readString(second.sessionLogFile())).contains("Second session warning").doesNotContain("First session warning");
+        assertThat(Files.readString(first.sessionLogFile().orElseThrow())).contains("First session warning").doesNotContain("Second session warning");
+        assertThat(Files.readString(second.sessionLogFile().orElseThrow())).contains("Second session warning").doesNotContain("First session warning");
     }
 
     @Test
@@ -199,7 +211,7 @@ class SessionLoggingServiceTest {
         );
 
         assertThat(handle.verbosity()).isEqualTo(LogVerbosity.INFO);
-        assertThat(handle.sessionLogFile()).isNull();
+        assertThat(handle.sessionLogFile()).isEmpty();
         assertThat(handle.consoleEnabled()).isTrue();
         Handler[] attached = logContext.getLogger("").getHandlers();
         assertThat(Arrays.stream(attached))
@@ -247,7 +259,7 @@ class SessionLoggingServiceTest {
         assertThat(Files.exists(old2)).isTrue();
         assertThat(Files.exists(unrelatedAppLog)).isTrue();
         assertThat(Files.exists(unrelatedWorkerLog)).isTrue();
-        assertThat(Files.exists(handle.sessionLogFile())).isTrue();
+        assertThat(Files.exists(handle.sessionLogFile().orElseThrow())).isTrue();
         try (Stream<Path> files = Files.list(workspaceLogs)) {
             List<Path> remaining = files.toList();
             assertThat(remaining).hasSize(4);
@@ -366,12 +378,11 @@ class SessionLoggingServiceTest {
                 .build()
         );
         assertThat(secondCollision.sessionLogFile()).isNotEqualTo(firstCollision.sessionLogFile());
-        assertThat(secondCollision.sessionLogFile().getFileName().toString()).endsWith("-same-id-1.log");
+        assertThat(secondCollision.sessionLogFile().orElseThrow().getFileName().toString()).endsWith("-same-id-1.log");
 
         Path absDir = tempDir.resolve("abs-logs");
         SessionLoggingHandle absHandle = service.configureSession(
             SessionLoggingRequest.builder()
-                .workspaceRoot(null)
                 .cliVerbosityCount(1)
                 .loggingConfig(
                     configLoader.loadFromYaml(
@@ -381,7 +392,7 @@ class SessionLoggingServiceTest {
                 .sessionId(SessionId.of("abs-1"))
                 .build()
         );
-        assertThat(absHandle.sessionLogFile()).hasParentRaw(absDir);
+        assertThat(absHandle.sessionLogFile().orElseThrow()).hasParentRaw(absDir);
 
         SessionLoggingHandle noSinksHandle = service.configureSession(
             SessionLoggingRequest.builder()
@@ -394,7 +405,7 @@ class SessionLoggingServiceTest {
                 .build()
         );
         assertThat(noSinksHandle.verbosity()).isEqualTo(LogVerbosity.WARN);
-        assertThat(noSinksHandle.sessionLogFile()).isNull();
+        assertThat(noSinksHandle.sessionLogFile()).isEmpty();
         assertThat(noSinksHandle.consoleEnabled()).isFalse();
 
         String originalUserHome = System.getProperty("user.home");
@@ -408,7 +419,7 @@ class SessionLoggingServiceTest {
                     .sessionId(SessionId.of("tilde-1"))
                     .build()
             );
-            assertThat(tildeHandle.sessionLogFile()).hasParentRaw(fakeHome.resolve("tilde-logs"));
+            assertThat(tildeHandle.sessionLogFile().orElseThrow()).hasParentRaw(fakeHome.resolve("tilde-logs"));
 
             SessionLoggingHandle tildeRootHandle = service.configureSession(
                 SessionLoggingRequest.builder()
@@ -417,7 +428,7 @@ class SessionLoggingServiceTest {
                     .sessionId(SessionId.of("tilde-root"))
                     .build()
             );
-            assertThat(tildeRootHandle.sessionLogFile()).hasParentRaw(fakeHome);
+            assertThat(tildeRootHandle.sessionLogFile().orElseThrow()).hasParentRaw(fakeHome);
 
             SessionLoggingHandle thirdCollision = service.configureSession(
                 SessionLoggingRequest.builder()
@@ -433,8 +444,8 @@ class SessionLoggingServiceTest {
                     .sessionId(SessionId.of("tilde-root"))
                     .build()
             );
-            assertThat(thirdCollision.sessionLogFile().getFileName().toString()).endsWith("-tilde-root-1.log");
-            assertThat(fourthCollision.sessionLogFile().getFileName().toString()).endsWith("-tilde-root-2.log");
+            assertThat(thirdCollision.sessionLogFile().orElseThrow().getFileName().toString()).endsWith("-tilde-root-1.log");
+            assertThat(fourthCollision.sessionLogFile().orElseThrow().getFileName().toString()).endsWith("-tilde-root-2.log");
 
             Path symTildeTarget = Files.createDirectories(tempDir.resolve("sym-tilde-target"));
             Files.createSymbolicLink(fakeHome.resolve("bad-link"), symTildeTarget);

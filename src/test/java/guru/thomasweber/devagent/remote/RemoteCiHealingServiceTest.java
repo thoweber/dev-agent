@@ -94,7 +94,8 @@ class RemoteCiHealingServiceTest {
 
         assertThat(new RemoteCiHealingService(
             new GitHubCiGateway(), mock(RemoteRemediationAiService.class),
-            new AdrContextRetriever(), null, mock(LoopCircuitBreaker.class)
+            new AdrContextRetriever(), new VerifiedBranchPublisher(new GitWorktreeService()),
+            mock(LoopCircuitBreaker.class)
         )).isNotNull();
     }
 
@@ -248,6 +249,7 @@ class RemoteCiHealingServiceTest {
 
         RemoteRemediationAiService aiService = mock(RemoteRemediationAiService.class);
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
+        when(worktreeService.computeDiffAgainstBase(any(), anyString())).thenReturn("");
         when(worktreeService.commitChanges(eq(tempDir), anyString())).thenReturn(true);
         when(worktreeService.resolveCurrentCommit(tempDir)).thenReturn("sha-2", "sha-3");
         when(restClient.listCheckRuns("Bearer tok", "thoweber", "dev-agent", "sha-2", 100, 1))
@@ -326,6 +328,7 @@ class RemoteCiHealingServiceTest {
         LoopCircuitBreaker breaker = mock(LoopCircuitBreaker.class);
         when(breaker.recordFailure(eq("TASK-CI-1"), anyString(), eq(tempDir))).thenReturn(LoopAction.CONTINUE);
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
+        when(worktreeService.computeDiffAgainstBase(any(), anyString())).thenReturn("");
         when(worktreeService.commitChanges(eq(tempDir), anyString())).thenReturn(false);
 
         RemoteCiHealingService service = createService(
@@ -392,6 +395,7 @@ class RemoteCiHealingServiceTest {
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
 
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
+        when(worktreeService.computeDiffAgainstBase(any(), anyString())).thenReturn("");
         when(worktreeService.commitChanges(eq(tempDir), anyString())).thenReturn(true);
         when(worktreeService.resolveCurrentCommit(tempDir)).thenReturn("sha-2");
 

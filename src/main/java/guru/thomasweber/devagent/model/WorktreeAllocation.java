@@ -2,12 +2,8 @@ package guru.thomasweber.devagent.model;
 
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import lombok.Builder;
-import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
-import java.util.Objects;
-
-import static java.util.Objects.nonNull;
 
 /**
  * Metadata describing an allocated isolated Git worktree for a task execution run.
@@ -19,16 +15,21 @@ public record WorktreeAllocation(
     String branch,
     Path worktreePath,
     String baseCommit,
-    @Nullable String checkpointStash,
+    String checkpointStash,
     boolean hydrated
 ) {
     public WorktreeAllocation {
-        if (nonNull(taskId)) {
-            TaskId.of(taskId);
-        }
-        if (nonNull(branch) && !branch.isBlank()) {
+        TaskId.of(taskId);
+        if (!branch.isBlank()) {
             BranchName.of(branch);
         }
-        baseCommit = Objects.requireNonNullElse(baseCommit, "");
+    }
+
+    public static class WorktreeAllocationBuilder {
+        private String taskId = "";
+        private String branch = "";
+        private Path worktreePath = Path.of(".");
+        private String baseCommit = "";
+        private String checkpointStash = "";
     }
 }

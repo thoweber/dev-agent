@@ -4,8 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 
-import java.util.Objects;
-
 import static java.util.Objects.nonNull;
 
 /**
@@ -25,9 +23,8 @@ public final class GraphQlErrorValidator {
         if (nonNull(response)) {
             JsonNode errors = response.path("errors");
             if (errors.isArray() && !errors.isEmpty()) {
-                SecretRedactionFilter effective = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
                 throw new RemoteException(
-                    "GraphQL error attempting to " + action + ": " + effective.sanitize(errors.toString()).value()
+                    "GraphQL error attempting to " + action + ": " + secretFilter.sanitize(errors.toString()).value()
                 );
             }
         }

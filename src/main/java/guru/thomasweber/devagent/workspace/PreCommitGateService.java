@@ -15,10 +15,7 @@ import lombok.Builder;
 
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Objects;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Orchestrates deterministic in-process pre-commit secret scanning and OSV.dev dependency auditing (ADR-018).
@@ -41,7 +38,7 @@ public class PreCommitGateService {
         Instance<DependencyVulnerabilityPort> vulnerabilityPorts,
         Event<UiEvent> uiEvents
     ) {
-        this.secretScanner = Objects.requireNonNullElseGet(secretScanner, PreCommitSecretScanner::new);
+        this.secretScanner = secretScanner;
         this.buildService = buildService;
         this.vulnerabilityPorts = vulnerabilityPorts;
         this.uiEvents = uiEvents;
@@ -56,8 +53,14 @@ public class PreCommitGateService {
         String summary
     ) {
         public PreCommitGateResult {
-            secretFindings = List.copyOf(Objects.requireNonNullElse(secretFindings, List.of()));
-            vulnerabilityFindings = List.copyOf(Objects.requireNonNullElse(vulnerabilityFindings, List.of()));
+            secretFindings = List.copyOf(secretFindings);
+            vulnerabilityFindings = List.copyOf(vulnerabilityFindings);
+        }
+
+        public static class PreCommitGateResultBuilder {
+            private List<SecretScanFinding> secretFindings = List.of();
+            private List<VulnerabilityFinding> vulnerabilityFindings = List.of();
+            private String summary = "";
         }
     }
 
@@ -68,7 +71,7 @@ public class PreCommitGateService {
         DevAgentConfig config,
         boolean offline
     ) {
-        if (isNull(unifiedDiff) || unifiedDiff.isBlank()) {
+        if (unifiedDiff.isBlank()) {
             return PreCommitGateResult.builder()
                 .passed(true)
                 .summary("Pre-commit gate passed (empty diff)")
@@ -118,7 +121,7 @@ public class PreCommitGateService {
         DevAgentConfig.PreCommitConfig preCommitConfig,
         boolean offline
     ) {
-        if (offline || isNull(buildService) || isNull(vulnerabilityPorts) || vulnerabilityPorts.isUnsatisfied()) {
+        if (offline || vulnerabilityPorts.isUnsatisfied()) {
             return List.of();
         }
         if (!preCommitConfig.osv().enabled()) {
@@ -141,8 +144,6 @@ public class PreCommitGateService {
     }
 
     private void emitDiagnostic(String taskId, DiagnosticLevel level, String message) {
-        if (nonNull(uiEvents)) {
-            uiEvents.fire(UiEvent.diagnostic(taskId, PHASE_PRE_COMMIT, level, message));
-        }
+        uiEvents.fire(UiEvent.diagnostic(taskId, PHASE_PRE_COMMIT, level, message));
     }
 }

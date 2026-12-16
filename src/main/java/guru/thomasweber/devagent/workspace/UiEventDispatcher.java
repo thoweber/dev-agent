@@ -12,7 +12,6 @@ import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
@@ -29,7 +28,7 @@ public class UiEventDispatcher {
 
     @Inject
     public UiEventDispatcher(SecretRedactionFilter secretFilter) {
-        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
+        this.secretFilter = secretFilter;
     }
 
     public UiEventDispatcher() {
@@ -37,7 +36,6 @@ public class UiEventDispatcher {
     }
 
     public void onUiEvent(@Observes UiEvent event) {
-        Objects.requireNonNull(event, "event must not be null");
         UiEvent sanitized = sanitize(event);
         for (Consumer<UiEvent> sink : sinks) {
             sink.accept(sanitized);
@@ -45,12 +43,10 @@ public class UiEventDispatcher {
     }
 
     public void registerSink(Consumer<UiEvent> sink) {
-        Objects.requireNonNull(sink, "sink must not be null");
         sinks.add(sink);
     }
 
     public void unregisterSink(Consumer<UiEvent> sink) {
-        Objects.requireNonNull(sink, "sink must not be null");
         sinks.remove(sink);
     }
 
@@ -73,6 +69,6 @@ public class UiEventDispatcher {
     }
 
     private String scrub(String raw) {
-        return secretFilter.sanitize(Objects.toString(raw, "")).value();
+        return secretFilter.sanitize(raw).value();
     }
 }

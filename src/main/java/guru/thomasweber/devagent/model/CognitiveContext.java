@@ -4,7 +4,6 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import lombok.Builder;
 
 import java.util.List;
-import java.util.Objects;
 
 /**
  * Immutable cognitive context payload bundling workspace rules, top BM25 ADRs,
@@ -19,13 +18,17 @@ public record CognitiveContext(
     String frameworkGuidance
 ) {
     public CognitiveContext {
-        adrs = List.copyOf(Objects.requireNonNullElse(adrs, List.of()));
-        rulesContext = Objects.requireNonNullElse(rulesContext, "");
-        formattedAdrs = Objects.requireNonNullElse(formattedAdrs, "");
-        frameworkGuidance = Objects.requireNonNullElse(frameworkGuidance, "");
+        adrs = List.copyOf(adrs);
     }
 
     public static CognitiveContext empty() {
         return CognitiveContext.builder().build();
+    }
+
+    public static class CognitiveContextBuilder {
+        private String rulesContext = "";
+        private List<ArchitecturalRecord> adrs = List.of();
+        private String formattedAdrs = "";
+        private String frameworkGuidance = "";
     }
 }

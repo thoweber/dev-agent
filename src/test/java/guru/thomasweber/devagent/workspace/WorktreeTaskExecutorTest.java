@@ -22,7 +22,6 @@ import java.nio.file.Path;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -51,8 +50,8 @@ class WorktreeTaskExecutorTest {
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
         TaskRun existing = TaskRunMother.builder("TASK-EX-1")
             .branch("feature/TASK-EX-1-demo")
-            .baseCommit(null)
-            .checkpointStash(null)
+            .baseCommit("")
+            .checkpointStash("")
             .userStory("Original story")
             .retryCount(3)
             .build();
@@ -191,7 +190,7 @@ class WorktreeTaskExecutorTest {
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
         when(buildService.compile(worktreeDir, "", TargetDir.DEFAULT_VALUE))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(1).build())
-            .thenReturn(null);
+            .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
 
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
             socketService,
@@ -239,7 +238,7 @@ class WorktreeTaskExecutorTest {
         when(persistenceService.findByProjectAndTask("proj-spi", "TASK-SPI-1"))
             .thenReturn(Optional.of(populatedExisting))
             .thenReturn(Optional.empty());
-        when(persistenceService.saveTask(any(TaskRun.class))).thenReturn(null);
+        when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
 
         WorktreeAllocation spiAllocation = WorktreeAllocation.builder()
             .taskId("TASK-SPI-1")
@@ -286,7 +285,7 @@ class WorktreeTaskExecutorTest {
 
         // request.baseCommit takes priority, then allocation.baseCommit, then persisted TaskRun, then Git HEAD
         assertThat(executor.resolveEffectiveBaseCommit(
-            WorktreeTaskExecutor.ExecutionRequest.builder().baseCommit("req-sha").build(), state, tempDir
+            WorktreeTaskExecutor.ExecutionRequest.builder().initialState(state).baseCommit("req-sha").build(), state, tempDir
         )).contains("req-sha");
         assertThat(executor.resolveEffectiveBaseCommit(
             WorktreeTaskExecutor.ExecutionRequest.builder().allocation(allocWithBase).build(), state, tempDir
@@ -297,7 +296,7 @@ class WorktreeTaskExecutorTest {
             .thenThrow(new IllegalStateException("db unavailable"))
             .thenReturn(Optional.empty());
         assertThat(executor.resolveEffectiveBaseCommit(
-            WorktreeTaskExecutor.ExecutionRequest.builder().baseCommit("  ").build(), state, tempDir
+            WorktreeTaskExecutor.ExecutionRequest.builder().initialState(state).baseCommit("  ").build(), state, tempDir
         )).contains("db-sha");
 
         when(gitService.isGitRepository(tempDir)).thenReturn(true);
@@ -307,10 +306,6 @@ class WorktreeTaskExecutorTest {
             .thenThrow(new IllegalStateException("git error"));
         assertThat(executor.resolveBaseCommit("proj-b", "TASK-BASE", tempDir)).contains("head-sha");
         assertThat(executor.resolveBaseCommit("proj-b", "TASK-BASE", tempDir)).isEmpty();
-        assertThatThrownBy(() -> executor.resolveBaseCommit(null, "TASK-BASE", tempDir))
-            .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> executor.resolveBaseCommit("proj-b", "TASK-BASE", null))
-            .isInstanceOf(NullPointerException.class);
         assertThat(executor.resolveCommitSafely(tempDir, "fallback-sha")).isEqualTo("fallback-sha");
 
         when(gitService.commitChanges(any(), any())).thenThrow(new IllegalStateException("nothing to commit"));

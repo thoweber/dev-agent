@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class WorktreeAllocationTest {
 
@@ -23,7 +24,8 @@ class WorktreeAllocationTest {
             .build();
 
         assertThat(allocation.taskId()).isEqualTo("TASK-402");
-        assertThat(WorktreeAllocation.builder().taskId(null).build().taskId()).isNull();
+        assertThatThrownBy(() -> WorktreeAllocation.builder().build()).isInstanceOf(SecurityException.class);
+        assertThat(WorktreeAllocation.builder().taskId("TASK-402").build().checkpointStash()).isEmpty();
         assertThat(allocation.branch()).isEqualTo("feature/TASK-402-cache");
         assertThat(allocation.worktreePath()).isEqualTo(worktreePath);
         assertThat(allocation.baseCommit()).isEqualTo("abc123def456");
@@ -32,9 +34,9 @@ class WorktreeAllocationTest {
 
         WorktreeAllocation nonHydrated = allocation.toBuilder()
             .hydrated(false)
-            .checkpointStash(null)
+            .checkpointStash("")
             .build();
         assertThat(nonHydrated.hydrated()).isFalse();
-        assertThat(nonHydrated.checkpointStash()).isNull();
+        assertThat(nonHydrated.checkpointStash()).isEmpty();
     }
 }

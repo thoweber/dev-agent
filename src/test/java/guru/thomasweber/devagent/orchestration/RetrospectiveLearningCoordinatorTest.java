@@ -36,6 +36,25 @@ class RetrospectiveLearningCoordinatorTest {
 
     private final DevAgentConfigLoader configLoader = new DevAgentConfigLoader();
 
+    private RetrospectiveDistillationService.DistillationRequest.DistillationRequestBuilder baseRequest(
+        String taskId,
+        DevAgentConfig.LearningConfig learningConfig
+    ) {
+        return RetrospectiveDistillationService.DistillationRequest.builder()
+            .repoRoot(tempDir)
+            .worktreePath(tempDir)
+            .projectId("proj-1")
+            .taskRunId(0L)
+            .taskId(taskId)
+            .prNumber(0)
+            .firstCandidateSha("")
+            .initialPrSha("")
+            .finalCommitSha("")
+            .triggerSources(List.of())
+            .remediationNotes(List.of())
+            .config(learningConfig);
+    }
+
     @Test
     @DisplayName("Given clean run outcome - when recordAndDistill called - then saves LessonRetrospective without logging RETROSPECTIVE MetricLog")
     void givenCleanRun_whenRecordAndDistill_thenSkipsRetrospectiveMetricLog() {
@@ -58,18 +77,13 @@ class RetrospectiveLearningCoordinatorTest {
         DevAgentConfig config = configLoader.loadFromYaml("");
 
         LessonRetrospective saved = coordinator.recordAndDistill(
-            RetrospectiveDistillationService.DistillationRequest.builder()
-                .repoRoot(tempDir)
-                .worktreePath(tempDir)
-                .projectId("proj-1")
+            baseRequest("TASK-CLEAN-1", config.learning())
                 .taskRunId(1L)
-                .taskId("TASK-CLEAN-1")
                 .firstCandidateSha("sha1")
                 .initialPrSha("sha1")
                 .finalCommitSha("sha1")
                 .internalReviewTurns(0)
                 .remoteRemediationTurns(0)
-                .config(config.learning())
                 .build()
         );
 
@@ -105,19 +119,14 @@ class RetrospectiveLearningCoordinatorTest {
         DevAgentConfig config = configLoader.loadFromYaml("");
 
         coordinator.recordAndDistill(
-            RetrospectiveDistillationService.DistillationRequest.builder()
-                .repoRoot(tempDir)
-                .worktreePath(tempDir)
-                .projectId("proj-1")
+            baseRequest("TASK-LEARN-2", config.learning())
                 .taskRunId(1L)
-                .taskId("TASK-LEARN-2")
                 .firstCandidateSha("sha1")
                 .initialPrSha("sha1")
                 .finalCommitSha("sha2")
                 .internalReviewTurns(1)
                 .remoteRemediationTurns(0)
                 .triggerSources(List.of("ARCHITECT_GATE"))
-                .config(config.learning())
                 .build()
         );
 
@@ -164,17 +173,12 @@ class RetrospectiveLearningCoordinatorTest {
         DevAgentConfig config = configLoader.loadFromYaml("");
 
         LessonRetrospective fallbackResult = coordinator.recordAndDistill(
-            RetrospectiveDistillationService.DistillationRequest.builder()
-                .repoRoot(tempDir)
-                .worktreePath(tempDir)
-                .projectId("proj-1")
+            baseRequest("TASK-LEARN-ERR", config.learning())
                 .taskRunId(1L)
-                .taskId("TASK-LEARN-ERR")
                 .firstCandidateSha("sha1")
                 .initialPrSha("sha1")
                 .finalCommitSha("sha2")
                 .internalReviewTurns(1)
-                .config(config.learning())
                 .build()
         );
         assertThat(fallbackResult).isNotNull();
@@ -188,41 +192,34 @@ class RetrospectiveLearningCoordinatorTest {
         RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
         when(persistence.saveRetrospective(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        LessonRetrospective proposed = LessonRetrospectiveMother.proposed("T-NULLID").toBuilder().taskRunId(null).build();
-        LessonRetrospective nullRunIdRetro = LessonRetrospectiveMother.cleanRun("T-NODB").toBuilder().taskRunId(null).build();
+        LessonRetrospective proposed = LessonRetrospectiveMother.proposed("T-NULLID").toBuilder().taskRunId(0L).build();
+        LessonRetrospective nullRunIdRetro = LessonRetrospectiveMother.cleanRun("T-NODB").toBuilder().taskRunId(0L).build();
         when(distillation.distill(any()))
             .thenReturn(RetrospectiveDistillationService.DistillationOutcome.builder().llmInvoked(false).retrospective(nullRunIdRetro).build())
             .thenReturn(RetrospectiveDistillationService.DistillationOutcome.builder().llmInvoked(true).retrospective(proposed).build());
 
         DevAgentConfig.LearningConfig learningConfig = configLoader.loadFromYaml("").learning();
-        RetrospectiveLearningCoordinator noDbCoordinator = new RetrospectiveLearningCoordinator(distillation, null, uiEvents);
-        assertThat(noDbCoordinator.recordAndDistill(
-            RetrospectiveDistillationService.DistillationRequest.builder()
-                .repoRoot(tempDir).projectId("p").taskId("T-NODB").config(learningConfig).build()
-        ).taskRunId()).isZero();
+        RetrospectiveLearningCoordinator noDbCoordinator = new RetrospectiveLearningCoordinator(distillation, uiEvents);
+        assertThat(noDbCoordinator.recordAndDistill(baseRequest("T-NODB", learningConfig).build()).taskRunId()).isZero();
 
         RetrospectiveLearningCoordinator dbCoordinator = new RetrospectiveLearningCoordinator(distillation, persistence, uiEvents);
-        assertThat(dbCoordinator.recordAndDistill(
-            RetrospectiveDistillationService.DistillationRequest.builder()
-                .repoRoot(tempDir).projectId("p").taskId("T-NULLID").config(learningConfig).build()
-        ).taskRunId()).isZero();
+        assertThat(dbCoordinator.recordAndDistill(baseRequest("T-NULLID", learningConfig).build()).taskRunId()).isZero();
     }
 
     @Test
-    @DisplayName("Given empty retrospective in outcome - when recordAndDistill called - then returns normalized default")
-    void givenNullRetrospectiveOutcome_whenRecordAndDistill_thenReturnsNull() {
+    @DisplayName("Given default retrospective in outcome - when recordAndDistill called - then returns normalized default")
+    void givenDefaultRetrospectiveOutcome_whenRecordAndDistill_thenReturnsDefault() {
         RetrospectiveDistillationService distillation = mock(RetrospectiveDistillationService.class);
         RetrospectivePersistenceService persistence = mock(RetrospectivePersistenceService.class);
         RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
         when(distillation.distill(any()))
-            .thenReturn(RetrospectiveDistillationService.DistillationOutcome.builder().llmInvoked(false).retrospective(null).build());
+            .thenReturn(RetrospectiveDistillationService.DistillationOutcome.builder().llmInvoked(false).build());
 
         RetrospectiveLearningCoordinator coordinator = new RetrospectiveLearningCoordinator(
             distillation, persistence, uiEvents
         );
         assertThat(coordinator.recordAndDistill(
-            RetrospectiveDistillationService.DistillationRequest.builder()
-                .repoRoot(tempDir).projectId("p").taskId("T-NULLRETRO").config(configLoader.loadFromYaml("").learning()).build()
+            baseRequest("T-NULLRETRO", configLoader.loadFromYaml("").learning()).build()
         ).taskRunId()).isZero();
     }
 
@@ -240,27 +237,20 @@ class RetrospectiveLearningCoordinatorTest {
                 .llmInvoked(true)
                 .retrospective(proposed)
                 .modelName("   ")
-                .costUsd(null)
                 .build())
             .thenReturn(RetrospectiveDistillationService.DistillationOutcome.builder()
                 .llmInvoked(true)
                 .retrospective(proposed)
-                .modelName(null)
-                .costUsd(null)
                 .build());
 
         RetrospectiveLearningCoordinator coordinator = new RetrospectiveLearningCoordinator(
             distillation, persistence, uiEvents
         );
         RetrospectiveLearningCoordinator noDbCoordinator = new RetrospectiveLearningCoordinator(
-            distillation, null, uiEvents
+            distillation, uiEvents
         );
-        RetrospectiveDistillationService.DistillationRequest req = RetrospectiveDistillationService.DistillationRequest.builder()
-            .repoRoot(tempDir)
-            .projectId("proj-1")
-            .taskId("TASK-DEFAULT-META")
-            .config(configLoader.loadFromYaml("").learning())
-            .build();
+        RetrospectiveDistillationService.DistillationRequest req =
+            baseRequest("TASK-DEFAULT-META", configLoader.loadFromYaml("").learning()).build();
 
         coordinator.recordAndDistill(req);
         coordinator.recordAndDistill(req);

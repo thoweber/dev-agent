@@ -4,7 +4,6 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import lombok.Builder;
 
 import java.util.List;
-import java.util.Objects;
 
 /**
  * Standard verdict emitted by the Architectural Invariant Gatekeeper.
@@ -18,7 +17,13 @@ public record GateVerdict(
     List<String> recommendations
 ) {
     public GateVerdict {
-        violations = List.copyOf(Objects.requireNonNullElse(violations, List.of()));
-        recommendations = List.copyOf(Objects.requireNonNullElse(recommendations, List.of()));
+        violations = List.copyOf(violations);
+        recommendations = List.copyOf(recommendations);
+    }
+
+    public static class GateVerdictBuilder {
+        private String summary = "";
+        private List<String> violations = List.of();
+        private List<String> recommendations = List.of();
     }
 }

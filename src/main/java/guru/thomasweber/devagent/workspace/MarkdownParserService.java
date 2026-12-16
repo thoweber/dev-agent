@@ -29,8 +29,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Thread-safe AST-based Markdown parser service utilizing commonmark-java.
@@ -58,7 +56,7 @@ public class MarkdownParserService {
      * @return structured parsed markdown containing metadata and atomic document sections
      */
     public ParsedMarkdown parse(String rawMarkdown) {
-        if (isNull(rawMarkdown) || rawMarkdown.isBlank()) {
+        if (rawMarkdown.isBlank()) {
             return new ParsedMarkdown(Map.of(), List.of());
         }
 
@@ -214,16 +212,8 @@ public class MarkdownParserService {
     @RegisterForReflection
     public record ParsedMarkdown(Map<String, List<String>> metadata, List<DocumentSection> sections) {
         public ParsedMarkdown {
-            if (nonNull(metadata)) {
-                metadata = Collections.unmodifiableMap(new LinkedHashMap<>(metadata));
-            } else {
-                metadata = Map.of();
-            }
-            if (nonNull(sections)) {
-                sections = List.copyOf(sections);
-            } else {
-                sections = List.of();
-            }
+            metadata = Collections.unmodifiableMap(new LinkedHashMap<>(metadata));
+            sections = List.copyOf(sections);
         }
     }
 }

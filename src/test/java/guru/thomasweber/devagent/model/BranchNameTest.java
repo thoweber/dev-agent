@@ -15,7 +15,7 @@ class BranchNameTest {
     void givenValidTemplates_whenRendered_thenProducesSafeBranchNames() throws Exception {
         TaskId taskId = TaskId.of("TASK-501");
 
-        BranchName rendered = BranchName.render(null, taskId, "Add User Auth & Rate Limiting!!!");
+        BranchName rendered = BranchName.render("", taskId, "Add User Auth & Rate Limiting!!!");
         assertThat(rendered.value()).isEqualTo("feature/TASK-501-add-user-auth-rate-limiting");
         assertThat(rendered).hasToString("feature/TASK-501-add-user-auth-rate-limiting");
 
@@ -50,7 +50,5 @@ class BranchNameTest {
         assertThatThrownBy(() -> BranchName.of("feature//a")).isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> BranchName.of("feature/@{0}")).isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> BranchName.of("feature/with space")).isInstanceOf(SecurityException.class);
-        assertThatThrownBy(() -> BranchName.forTask(null)).isInstanceOf(SecurityException.class);
-        assertThatThrownBy(() -> BranchName.render(BranchName.DEFAULT_TEMPLATE, null, "slug")).isInstanceOf(SecurityException.class);
     }
 }

@@ -11,23 +11,26 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-import static java.util.Objects.isNull;
-
 /**
  * Strongly-typed immutable identity and lifecycle handle for an OS worker process.
  * Guards against OS PID recycling via start-timestamp comparison and encapsulates
  * graceful-then-forcible process termination.
  */
 @RegisterForReflection
-public record WorkerProcess(long pid, @Nullable Instant startedAt) {
+public final class WorkerProcess {
 
     private static final long PID_START_TOLERANCE_SECONDS = 2L;
     private static final Duration DEFAULT_GRACE_PERIOD = Duration.ofMillis(100);
 
-    public WorkerProcess {
+    private final long pid;
+    private final @Nullable Instant startedAt;
+
+    private WorkerProcess(long pid, @Nullable Instant startedAt) {
         if (pid <= 0) {
             throw new IllegalArgumentException("PID must be positive: " + pid);
         }
+        this.pid = pid;
+        this.startedAt = startedAt;
     }
 
     public static WorkerProcess current() {
@@ -38,20 +41,40 @@ public record WorkerProcess(long pid, @Nullable Instant startedAt) {
         return new WorkerProcess(pid, resolveStartInstant(pid).orElse(null));
     }
 
-    public static WorkerProcess of(long pid, @Nullable Instant startedAt) {
-        return new WorkerProcess(pid, startedAt);
+    public static WorkerProcess of(long pid, Instant startedAt) {
+        return new WorkerProcess(pid, Objects.requireNonNull(startedAt, "startedAt must not be null"));
     }
 
-    public static Optional<WorkerProcess> from(@Nullable Long pid, @Nullable Instant startedAt) {
-        if (isNull(pid) || pid <= 0) {
+    public static WorkerProcess withUnknownStartTime(long pid) {
+        return new WorkerProcess(pid, null);
+    }
+
+    public static Optional<WorkerProcess> fromPid(long pid) {
+        if (pid <= 0) {
             return Optional.empty();
         }
-        return Optional.of(new WorkerProcess(pid, startedAt));
+        return Optional.of(new WorkerProcess(pid, null));
     }
 
     public static Optional<WorkerProcess> fromState(WorktreeState state) {
         Objects.requireNonNull(state, "state must not be null");
-        return from(state.pid(), state.pidStartedAt());
+        long statePid = state.pid();
+        if (statePid <= 0) {
+            return Optional.empty();
+        }
+        Instant stateStartedAt = state.pidStartedAt();
+        if (!Instant.EPOCH.equals(stateStartedAt)) {
+            return Optional.of(new WorkerProcess(statePid, stateStartedAt));
+        }
+        return Optional.of(new WorkerProcess(statePid, null));
+    }
+
+    public long pid() {
+        return pid;
+    }
+
+    public Optional<Instant> startedAt() {
+        return Optional.ofNullable(startedAt);
     }
 
     public boolean isAlive() {
@@ -63,7 +86,7 @@ public record WorkerProcess(long pid, @Nullable Instant startedAt) {
         if (!handle.isAlive() || handle.pid() != pid) {
             return false;
         }
-        if (isNull(startedAt)) {
+        if (Objects.isNull(startedAt)) {
             return true;
         }
         Optional<Instant> actualStart = handle.info().startInstant();
@@ -73,11 +96,16 @@ public record WorkerProcess(long pid, @Nullable Instant startedAt) {
         return Duration.between(startedAt, actualStart.get()).abs().toSeconds() <= PID_START_TOLERANCE_SECONDS;
     }
 
+    public void terminateGracefully() {
+        terminateGracefully(DEFAULT_GRACE_PERIOD);
+    }
+
     public void terminateGracefully(Duration gracePeriod) {
+        Objects.requireNonNull(gracePeriod, "gracePeriod must not be null");
         if (pid == ProcessHandle.current().pid()) {
             return;
         }
-        long waitMs = Math.max(1L, Objects.requireNonNullElse(gracePeriod, DEFAULT_GRACE_PERIOD).toMillis());
+        long waitMs = Math.max(1L, gracePeriod.toMillis());
         resolveAliveHandle().ifPresent(handle -> {
             handle.destroy();
             try {
@@ -91,6 +119,27 @@ public record WorkerProcess(long pid, @Nullable Instant startedAt) {
                 handle.destroyForcibly();
             }
         });
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof WorkerProcess other)) {
+            return false;
+        }
+        return pid == other.pid && Objects.equals(startedAt, other.startedAt);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(pid, startedAt);
+    }
+
+    @Override
+    public String toString() {
+        return "WorkerProcess[pid=" + pid + ", startedAt=" + Optional.ofNullable(startedAt) + "]";
     }
 
     private Optional<ProcessHandle> resolveAliveHandle() {

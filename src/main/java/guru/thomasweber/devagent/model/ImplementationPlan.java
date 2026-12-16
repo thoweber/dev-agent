@@ -4,7 +4,6 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import lombok.Builder;
 
 import java.util.List;
-import java.util.Objects;
 
 /**
  * Phased implementation plan emitted by the planner persona.
@@ -18,8 +17,15 @@ public record ImplementationPlan(
     List<String> verificationSteps
 ) {
     public ImplementationPlan {
-        phases = List.copyOf(Objects.requireNonNullElse(phases, List.of()));
-        targetFiles = List.copyOf(Objects.requireNonNullElse(targetFiles, List.of()));
-        verificationSteps = List.copyOf(Objects.requireNonNullElse(verificationSteps, List.of()));
+        phases = List.copyOf(phases);
+        targetFiles = List.copyOf(targetFiles);
+        verificationSteps = List.copyOf(verificationSteps);
+    }
+
+    public static class ImplementationPlanBuilder {
+        private String summary = "";
+        private List<String> phases = List.of();
+        private List<String> targetFiles = List.of();
+        private List<String> verificationSteps = List.of();
     }
 }

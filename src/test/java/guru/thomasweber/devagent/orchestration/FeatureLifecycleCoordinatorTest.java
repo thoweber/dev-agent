@@ -456,8 +456,8 @@ class FeatureLifecycleCoordinatorTest {
         );
         when(orchestrator.deliver(any()))
             .thenReturn(RemoteDeliveryOutcome.builder().executed(false).skipped(true).summaryMessage("No remote").build())
-            .thenReturn(RemoteDeliveryOutcome.builder().executed(true).skipped(false).deliverySucceeded(true).summaryMessage(null).build())
-            .thenReturn(null);
+            .thenReturn(RemoteDeliveryOutcome.builder().executed(true).skipped(false).deliverySucceeded(true).summaryMessage("").build())
+            .thenReturn(RemoteDeliveryOutcome.builder().skipped(true).build());
 
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
             JacksonTestFixture.stateSocketService(),
@@ -511,8 +511,10 @@ class FeatureLifecycleCoordinatorTest {
             mock(TaskPersistenceService.class),
             mock(GitWorktreeService.class)
         );
+        RemoteDeliveryOrchestrator deliveryOrchestrator = mock(RemoteDeliveryOrchestrator.class);
+        when(deliveryOrchestrator.deliver(any())).thenReturn(RemoteDeliveryOutcome.builder().skipped(true).build());
         FeatureLifecycleCoordinator coordinator = new FeatureLifecycleCoordinator(
-            executor, contextLoader, cognitivePipeline, mock(RemoteDeliveryOrchestrator.class),
+            executor, contextLoader, cognitivePipeline, deliveryOrchestrator,
             null, new DevAgentConfigLoader()
         );
 

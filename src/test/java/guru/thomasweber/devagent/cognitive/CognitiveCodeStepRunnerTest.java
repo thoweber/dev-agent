@@ -88,7 +88,7 @@ class CognitiveCodeStepRunnerTest {
             .thenReturn(null);
 
         CognitiveCodeStepRunner runner = new CognitiveCodeStepRunner(coder, uiEvents);
-        runner.executeStep(TaskId.of("TASK-CODE-2"), "Step 1", null);
+        runner.executeStep(TaskId.of("TASK-CODE-2"), "Step 1", CognitiveContext.empty());
         runner.executeStep(TaskId.of("TASK-CODE-2"), "Step 2", CognitiveContext.empty());
 
         assertThat(uiEvents.events())
@@ -99,7 +99,7 @@ class CognitiveCodeStepRunnerTest {
             .map(CostUpdatedEvent.class::cast)
             .anyMatch(c -> "coder".equals(c.modelName()));
 
-        CognitiveCodeStepRunner headless = new CognitiveCodeStepRunner(coder, null);
-        headless.executeStep(TaskId.of("TASK-CODE-3"), "Step 3", null);
+        CognitiveCodeStepRunner headless = new CognitiveCodeStepRunner(coder);
+        headless.executeStep(TaskId.of("TASK-CODE-3"), "Step 3", CognitiveContext.empty());
     }
 }

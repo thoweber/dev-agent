@@ -9,7 +9,6 @@ import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -68,13 +67,11 @@ public class GatekeeperCacheKeyGenerator implements CacheKeyGenerator {
 
     private static String formatRecordItem(Object item) {
         if (item instanceof ArchitecturalRecord rec) {
-            String summary = Objects.toString(rec.summary(), "").strip();
-            String content = Objects.toString(rec.content(), "").strip();
-            return frame(Objects.toString(rec.id(), ""))
-                + frame(Objects.toString(rec.title(), ""))
-                + frame(Objects.toString(rec.status(), ""))
-                + frame(summary)
-                + frame(content);
+            return frame(rec.id())
+                + frame(rec.title())
+                + frame(rec.status())
+                + frame(rec.summary().strip())
+                + frame(rec.content().strip());
         }
         return item.toString().strip();
     }

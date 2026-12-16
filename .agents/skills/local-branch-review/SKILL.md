@@ -13,13 +13,13 @@ Invoke `run_workflow` using [local_branch_review.py](./scripts/local_branch_revi
 
 1. **Subagent Step 1 — Architecture & Design Audit (`lead-architect`):**
    - Activates [lead-architect](../lead-architect/SKILL.md).
-   - Reviews all changes in the current branch against the implementation plan, ADRs, [AGENTS.md](../../../AGENTS.md), `SERVICE.md`, and architectural fitness rules. Focuses on implementation gaps, security mistakes, and clean code/SOLID violations.
+   - Reviews all changes in the current branch against the implementation plan, ADRs, [AGENTS.md](../../../AGENTS.md), `SERVICE.md`, [02-coding-standards.md](../../rules/02-coding-standards.md), and architectural fitness rules. Focuses on implementation gaps, security mistakes, clean code/SOLID violations, and judgment-based nullability hygiene (unnecessary null checks inside `@NullMarked` code or unjustified non-private `@Nullable` parameters).
    - Initializes `review.md` in the repository root following the standard review structure (`Branch`, `Base`, `Architect Review`, `Test Review`, `Summary & Merge Readiness`, Sections 1–3), populates the metadata header (`Architect Review: Complete`, `Test Review: Pending`), fills in Section 1 using sequential `[ARCH-001]` IDs, updates `Summary & Merge Readiness`, and leaves Section 2 untouched.
 
 2. **Subagent Step 2 — Test & Verification Audit (`test-manager`):**
    - Runs only after Subagent Step 1 finishes.
    - Activates [test-manager](../test-manager/SKILL.md).
-   - Reads `review.md` in the repository root, preserves Section 1 completely unchanged, and audits all new and modified branch tests (plus test coverage for any `ARCH-NNN` findings) for blind spots, missed edge cases, shallow assertions, and flakiness.
+   - Reads `review.md` in the repository root, preserves Section 1 completely unchanged, and audits all new and modified branch tests (plus test coverage for any `ARCH-NNN` findings) for blind spots, missed edge cases, shallow assertions, `@NullMarked` test/mock hygiene, and flakiness.
    - Populates Section 2 using sequential `[TEST-001]` IDs (linking related architecture issues via `Related Finding`), records ordering dependencies in Section 3 (`Remediation Sequencing Notes`), sets `Test Review: Complete`, and recalculates `Summary & Merge Readiness`.
 
 ## Stage 2: Pre-Flight Verification

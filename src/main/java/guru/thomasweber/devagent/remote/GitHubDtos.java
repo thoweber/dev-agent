@@ -64,6 +64,12 @@ public final class GitHubDtos {
         String conclusion,
         @JsonProperty("details_url") String detailsUrl
     ) {
+        public CheckRunItem {
+            name = Objects.requireNonNullElse(name, "");
+            status = Objects.requireNonNullElse(status, "");
+            conclusion = Objects.requireNonNullElse(conclusion, "");
+            detailsUrl = Objects.requireNonNullElse(detailsUrl, "");
+        }
     }
 
     @RegisterForReflection

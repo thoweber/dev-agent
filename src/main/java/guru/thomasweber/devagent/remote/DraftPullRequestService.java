@@ -40,8 +40,8 @@ public class DraftPullRequestService {
 
     @Inject
     public DraftPullRequestService(RemoteClientFactory clientFactory, SecretRedactionFilter secretFilter) {
-        this.clientFactory = Objects.requireNonNullElseGet(clientFactory, RemoteClientFactory::new);
-        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
+        this.clientFactory = clientFactory;
+        this.secretFilter = secretFilter;
     }
 
     public DraftPullRequestService() {

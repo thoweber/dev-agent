@@ -5,7 +5,6 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
@@ -19,8 +18,8 @@ public final class PollingBackoff {
     private final Consumer<Duration> sleeper;
 
     public PollingBackoff(Clock clock, Consumer<Duration> sleeper) {
-        this.clock = Objects.requireNonNullElseGet(clock, Clock::systemUTC);
-        this.sleeper = Objects.requireNonNullElse(sleeper, PollingBackoff::sleepSafely);
+        this.clock = clock;
+        this.sleeper = sleeper;
     }
 
     public static PollingBackoff systemDefault() {

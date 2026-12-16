@@ -116,7 +116,7 @@ class RetrospectivePersistenceServiceTest {
                 .affectedPaths("P".repeat(600))
                 .targetRuleSlug("S".repeat(300))
                 .lessonMarkdownPath("L".repeat(600))
-                .ruleOutcome(null)
+                .ruleOutcome(RuleOutcome.NO_RULE)
                 .build();
 
             LessonRetrospective saved = service.saveRetrospective(input);
@@ -164,6 +164,30 @@ class RetrospectivePersistenceServiceTest {
             assertThat(savedMetric.phaseName()).isEqualTo("RETROSPECTIVE_POSTMORTEM");
             assertThat(savedMetric.modelName()).isEqualTo("architect-gate");
             verify(metricCtor.constructed().getFirst()).persist();
+
+            LessonRetrospective blankSaved = service.saveRetrospective(
+                LessonRetrospectiveMother.cleanRun("TASK-NEW").toBuilder()
+                    .projectId("proj-new")
+                    .taskRunId(77L)
+                    .firstCandidateSha("")
+                    .initialPrSha("")
+                    .finalCommitSha("")
+                    .rootCauseCategory("")
+                    .build()
+            );
+            assertThat(blankSaved.firstCandidateSha()).isEqualTo("HEAD");
+            assertThat(blankSaved.initialPrSha()).isEqualTo("HEAD");
+            assertThat(blankSaved.finalCommitSha()).isEqualTo("HEAD");
+            assertThat(blankSaved.rootCauseCategory()).isEqualTo("NONE");
+
+            MetricLog blankMetric = service.saveMetricLog(
+                MetricLogMother.retrospective(77L).toBuilder()
+                    .phaseName("")
+                    .modelName("")
+                    .build()
+            );
+            assertThat(blankMetric.phaseName()).isEqualTo("EXECUTION");
+            assertThat(blankMetric.modelName()).isEqualTo("unknown");
         }
     }
 }

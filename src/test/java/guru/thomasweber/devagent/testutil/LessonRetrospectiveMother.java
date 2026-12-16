@@ -33,7 +33,7 @@ public final class LessonRetrospectiveMother {
             .lessonMarkdownPath(".agents/lessons/" + taskId + ".md")
             .bm25RetrievalCount(0)
             .createdAt(Instant.parse("2026-12-15T12:00:00Z"))
-            .reviewedAt(null);
+            .reviewedAt(Instant.EPOCH);
     }
 
     public static LessonRetrospective proposed(String taskId) {
@@ -48,11 +48,11 @@ public final class LessonRetrospectiveMother {
             .remoteRemediationTurns(0)
             .generalizable(false)
             .rootCauseCategory("NONE")
-            .triggerSource(null)
+            .triggerSource("")
             .affectedPaths("")
             .ruleOutcome(RuleOutcome.NO_RULE)
-            .targetRuleSlug(null)
-            .lessonMarkdownPath(null)
+            .targetRuleSlug("")
+            .lessonMarkdownPath("")
             .build();
     }
 }

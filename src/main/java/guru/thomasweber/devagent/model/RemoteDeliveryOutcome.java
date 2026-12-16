@@ -4,7 +4,6 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import lombok.Builder;
 
 import java.util.List;
-import java.util.Objects;
 
 /**
  * Terminal summary of the automated remote delivery, quality gate healing, and review triage workflow.
@@ -30,11 +29,15 @@ public record RemoteDeliveryOutcome(
     String summaryMessage
 ) {
     public RemoteDeliveryOutcome {
-        skipReason = Objects.requireNonNullElse(skipReason, "");
-        pullRequest = Objects.requireNonNullElseGet(pullRequest, () -> PullRequestRef.builder().build());
-        initialPrSha = Objects.requireNonNullElse(initialPrSha, "");
-        finalCommitSha = Objects.requireNonNullElse(finalCommitSha, "");
-        triggerSources = List.copyOf(Objects.requireNonNullElse(triggerSources, List.of()));
-        summaryMessage = Objects.requireNonNullElse(summaryMessage, "");
+        triggerSources = List.copyOf(triggerSources);
+    }
+
+    public static class RemoteDeliveryOutcomeBuilder {
+        private String skipReason = "";
+        private PullRequestRef pullRequest = PullRequestRef.builder().build();
+        private String initialPrSha = "";
+        private String finalCommitSha = "";
+        private List<String> triggerSources = List.of();
+        private String summaryMessage = "";
     }
 }

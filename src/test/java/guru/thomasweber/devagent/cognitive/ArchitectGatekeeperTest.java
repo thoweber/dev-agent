@@ -47,14 +47,12 @@ class ArchitectGatekeeperTest {
 
         ArchitecturalRecord rec1 = ArchitecturalRecordMother.adr001();
         ArchitecturalRecord rec2 = ArchitecturalRecordMother.adr003();
-        ArchitecturalRecord rec3 = rec1.toBuilder().summary(null).content("   ").build();
-        ArchitecturalRecord rec4 = rec1.toBuilder().summary("   ").content(null).build();
+        ArchitecturalRecord rec3 = rec1.toBuilder().summary("").content("   ").build();
+        ArchitecturalRecord rec4 = rec1.toBuilder().summary("   ").content("").build();
 
         GateVerdict actual = gatekeeper.evaluate("diff-content", List.of(rec1, rec2, rec3, rec4));
         assertThat(actual).isEqualTo(expected);
 
-        // Edge case: null or empty records
-        gatekeeper.evaluate("diff-content", (List<ArchitecturalRecord>) null);
         gatekeeper.evaluate("diff-content", List.of());
     }
 

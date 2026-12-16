@@ -5,7 +5,6 @@ import lombok.Builder;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * Domain representation of an engineering task execution run.
@@ -30,6 +29,23 @@ public record TaskRun(
     List<StepAudit> steps
 ) {
     public TaskRun {
-        steps = List.copyOf(Objects.requireNonNullElse(steps, List.of()));
+        steps = List.copyOf(steps);
+    }
+
+    public static class TaskRunBuilder {
+        private Long id = 0L;
+        private String projectId = "";
+        private String taskId = "";
+        private TaskStatus status = TaskStatus.PLANNING;
+        private String currentPhase = "";
+        private String branch = "";
+        private String baseCommit = "";
+        private String checkpointStash = "";
+        private Long pid = 0L;
+        private Instant createdAt = Instant.EPOCH;
+        private Instant updatedAt = Instant.EPOCH;
+        private String userStory = "";
+        private String approvedPlanJson = "";
+        private List<StepAudit> steps = List.of();
     }
 }

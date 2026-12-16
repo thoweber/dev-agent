@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.UnaryOperator;
 
-import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 /**
@@ -58,7 +57,7 @@ public class DesktopAlertService {
     }
 
     public void notifyTaskOutcome(Path repoRoot, WorktreeState state) {
-        if (isNull(state) || isNull(state.status()) || !state.status().isTerminal()) {
+        if (!state.status().isTerminal()) {
             return;
         }
         DevAgentConfig.NotificationsConfig notifications = configLoader.loadForWorkspace(repoRoot).notifications();
@@ -68,7 +67,7 @@ public class DesktopAlertService {
 
         String title = "dev-agent: " + state.taskId() + " " + state.status().name();
         String rawBody = "Task finished with status " + state.status().name();
-        if (nonNull(state.lastMessage()) && !state.lastMessage().isBlank()) {
+        if (!state.lastMessage().isBlank()) {
             rawBody = state.lastMessage();
         }
         String sanitizedTitle = secretFilter.sanitize(title).value();

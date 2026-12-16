@@ -13,12 +13,12 @@ import guru.thomasweber.devagent.model.SonarIssue;
 import guru.thomasweber.devagent.model.SonarQualityGateResult;
 import guru.thomasweber.devagent.tool.CodeWorkspaceTools;
 import guru.thomasweber.devagent.workspace.BackendBuildService;
-import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import lombok.Builder;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -28,6 +28,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+
+import static java.util.Objects.isNull;
+import static java.util.Objects.nonNull;
 
 
 /**
@@ -44,12 +47,12 @@ public class SonarCloudRemediationService {
     private static final int MAX_PENDING_POLLS = 5;
 
     private final SonarCloudGateway sonarGateway;
-    private final Optional<BackendBuildService> backendBuildService;
+    private final @Nullable BackendBuildService backendBuildService;
     private final RemoteRemediationAiService remediationAiService;
     private final AdrContextRetriever adrRetriever;
     private final VerifiedBranchPublisher branchPublisher;
-    private final Optional<RemoteCiHealingService> ciHealingService;
-    private final Optional<LoopCircuitBreaker> circuitBreaker;
+    private final @Nullable RemoteCiHealingService ciHealingService;
+    private final @Nullable LoopCircuitBreaker circuitBreaker;
     private final SecretRedactionFilter secretFilter;
     private final Consumer<Duration> sleeper;
 
@@ -120,16 +123,13 @@ public class SonarCloudRemediationService {
         RemediationGuards guards
     ) {
         RemediationGuards effective = Objects.requireNonNullElseGet(guards, () -> RemediationGuards.builder().build());
-        this.sonarGateway = Objects.requireNonNullElseGet(sonarGateway, SonarCloudGateway::new);
-        this.backendBuildService = Optional.ofNullable(backendBuildService);
+        this.sonarGateway = sonarGateway;
+        this.backendBuildService = backendBuildService;
         this.remediationAiService = remediationAiService;
-        this.adrRetriever = Objects.requireNonNullElseGet(adrRetriever, AdrContextRetriever::new);
-        this.branchPublisher = Objects.requireNonNullElseGet(
-            branchPublisher,
-            () -> new VerifiedBranchPublisher(new GitWorktreeService())
-        );
-        this.ciHealingService = Optional.ofNullable(effective.ciHealingService());
-        this.circuitBreaker = Optional.ofNullable(effective.circuitBreaker());
+        this.adrRetriever = adrRetriever;
+        this.branchPublisher = branchPublisher;
+        this.ciHealingService = effective.ciHealingService();
+        this.circuitBreaker = effective.circuitBreaker();
         this.secretFilter = Objects.requireNonNullElseGet(effective.secretFilter(), SecretRedactionFilter::new);
         this.sleeper = Objects.requireNonNullElse(effective.sleeper(), PollingBackoff::sleepSafely);
     }
@@ -152,9 +152,6 @@ public class SonarCloudRemediationService {
         DevAgentConfig.DeliveryConfig deliveryConfig,
         DevAgentConfig.BudgetConfig budgetConfig
     ) {
-        public SonarRemediationRequest {
-            taskId = Objects.requireNonNullElse(taskId, "");
-        }
     }
 
     @RegisterForReflection
@@ -167,6 +164,11 @@ public class SonarCloudRemediationService {
         String status,
         String summary
     ) {
+        public static class SonarRemediationResultBuilder {
+            private String headSha = "";
+            private String status = "";
+            private String summary = "";
+        }
     }
 
     public SonarRemediationResult remediateIfNeeded(SonarRemediationRequest request) {
@@ -272,10 +274,10 @@ public class SonarCloudRemediationService {
     }
 
     private Optional<String> applyCircuitBreaker(SonarRemediationRequest request, String issueSummary) {
-        if (circuitBreaker.isEmpty()) {
+        if (isNull(circuitBreaker)) {
             return Optional.of(issueSummary);
         }
-        LoopAction action = circuitBreaker.get().recordFailure(resolveTaskId(request), issueSummary, request.worktreePath());
+        LoopAction action = circuitBreaker.recordFailure(resolveTaskId(request), issueSummary, request.worktreePath());
         if (action == LoopAction.TRIP_AND_HALT) {
             return Optional.empty();
         }
@@ -286,15 +288,17 @@ public class SonarCloudRemediationService {
     }
 
     private void recordCircuitSuccess(SonarRemediationRequest request) {
-        circuitBreaker.ifPresent(breaker -> breaker.recordSuccess(resolveTaskId(request)));
+        if (nonNull(circuitBreaker)) {
+            circuitBreaker.recordSuccess(resolveTaskId(request));
+        }
     }
 
     private SonarTurnOutcome handlePostPushVerification(SonarRemediationRequest request, String updatedSha, int fixesApplied) {
-        if (ciHealingService.isEmpty() || !request.deliveryConfig().ci().enabled()) {
+        if (isNull(ciHealingService) || !request.deliveryConfig().ci().enabled()) {
             sleeper.accept(POLL_SLEEP);
             return new ContinueSonar(fixesApplied, updatedSha);
         }
-        RemoteCiHealingService.CiHealingResult postPushCi = ciHealingService.get().pollAndHeal(
+        RemoteCiHealingService.CiHealingResult postPushCi = ciHealingService.pollAndHeal(
             RemoteCiHealingService.CiHealingRequest.builder()
                 .repoRoot(request.repoRoot())
                 .worktreePath(request.worktreePath())
@@ -400,10 +404,10 @@ public class SonarCloudRemediationService {
         if (!configuredKey.isBlank()) {
             return Optional.of(configuredKey);
         }
-        if (backendBuildService.isEmpty()) {
+        if (isNull(backendBuildService)) {
             return Optional.empty();
         }
-        return backendBuildService.get().resolveSonarProjectKey(worktreePath).filter(key -> !key.isBlank());
+        return backendBuildService.resolveSonarProjectKey(worktreePath).filter(key -> !key.isBlank());
     }
 
     private static String resolveTaskId(SonarRemediationRequest request) {

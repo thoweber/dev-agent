@@ -35,6 +35,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -72,12 +73,29 @@ class CognitiveTddPipelineTest {
         Event<UiEvent> uiEvents,
         ObjectMapper objectMapper
     ) {
+        BackendBuildService effectiveBuild = Objects.requireNonNullElseGet(
+            buildService,
+            () -> mock(BackendBuildService.class)
+        );
+        PreCommitGateService effectiveGate = preCommitGate;
+        if (effectiveGate == null) {
+            effectiveGate = mock(PreCommitGateService.class);
+            when(effectiveGate.evaluate(anyString(), any(), anyString(), any(), eq(false)))
+                .thenReturn(PreCommitGateService.PreCommitGateResult.builder().passed(true).build());
+            when(effectiveGate.evaluate(anyString(), any(), anyString(), any(), eq(true)))
+                .thenReturn(PreCommitGateService.PreCommitGateResult.builder().passed(true).build());
+        }
+        GitWorktreeService effectiveGit = gitService;
+        if (effectiveGit == null) {
+            effectiveGit = mock(GitWorktreeService.class);
+            when(effectiveGit.computeDiffAgainstBase(any(), anyString())).thenReturn("");
+        }
         return new CognitiveTddPipeline(
             new CognitivePlanner(planner, objectMapper, uiEvents),
             new CognitiveCodeStepRunner(coder, uiEvents),
             gatekeeper,
             breaker,
-            new WorktreeVerificationService(buildService, preCommitGate, gitService, uiEvents),
+            new WorktreeVerificationService(effectiveBuild, effectiveGate, effectiveGit, uiEvents),
             uiEvents
         );
     }
@@ -105,6 +123,7 @@ class CognitiveTddPipelineTest {
             .targetDir("target-agent")
             .autoApprove(true)
             .offline(false)
+            .planApprovalHandler(_ -> false)
             .config(config);
     }
 
@@ -361,7 +380,6 @@ class CognitiveTddPipelineTest {
         CognitiveExecutionResult result = pipeline.execute(
             baseRequest("TASK-105", worktreeDir, configLoader.loadFromYaml(""))
                 .autoApprove(false)
-                .planApprovalHandler(null)
                 .build()
         );
 
@@ -602,11 +620,11 @@ class CognitiveTddPipelineTest {
         when(gatekeeper.evaluate(anyString(), anyList())).thenReturn(null);
 
         CognitiveTddPipeline minimalPipeline = newPipeline(
-            planner, coder, gatekeeper, null, null, null, breaker, null,
+            planner, coder, gatekeeper, null, null, null, breaker, new RecordingCdiEvent<>(),
             JacksonTestFixture.objectMapper()
         );
         CognitiveExecutionResult nullExtrasResult = minimalPipeline.execute(
-            baseRequest("TASK-112", worktreeDir, configLoader.loadFromYaml("")).baseCommit("").offline(true).build()
+            baseRequest("TASK-112", worktreeDir, configLoader.loadFromYaml("")).baseCommit("base-sha").offline(true).build()
         );
         assertThat(nullExtrasResult.succeeded()).isTrue();
 
@@ -614,16 +632,16 @@ class CognitiveTddPipelineTest {
         when(gitService.computeDiffAgainstBase(worktreeDir, "base-sha")).thenReturn("   ");
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
         when(buildService.compile(worktreeDir, "", "target-agent"))
-            .thenReturn(null)
+            .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(1).errorLines(List.of("warn-err")).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
         when(buildService.test(worktreeDir, "", "*Test", "target-agent"))
-            .thenReturn(null)
+            .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(1).errorLines(List.of("test-err")).build());
         when(breaker.recordFailure(eq("TASK-112"), anyString(), eq(worktreeDir))).thenReturn(LoopAction.CONTINUE);
 
         CognitiveTddPipeline pipeline = newPipeline(
-            planner, coder, gatekeeper, null, buildService, gitService, breaker, null,
+            planner, coder, gatekeeper, null, buildService, gitService, breaker, new RecordingCdiEvent<>(),
             JacksonTestFixture.objectMapper()
         );
         assertThat(pipeline.execute(baseRequest("TASK-112", worktreeDir, configWithRetries(1)).build()).succeeded()).isTrue();
@@ -885,7 +903,6 @@ class CognitiveTddPipelineTest {
         CognitiveExecutionResult result = pipeline.execute(
             baseRequest("TASK-117", worktreeDir, configLoader.loadFromYaml(""))
                 .autoApprove(false)
-                .planApprovalHandler(null)
                 .build()
         );
 

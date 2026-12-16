@@ -2,7 +2,6 @@ package guru.thomasweber.devagent.remote;
 
 import guru.thomasweber.devagent.model.CiCheckRun;
 import guru.thomasweber.devagent.model.GitHubCoordinate;
-import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -34,12 +33,9 @@ public class GitHubCiGateway {
         GitHubJobLogDownloader logDownloader,
         RemoteLogSanitizer logSanitizer
     ) {
-        this.clientFactory = Objects.requireNonNullElseGet(clientFactory, RemoteClientFactory::new);
-        this.logDownloader = Objects.requireNonNullElseGet(
-            logDownloader,
-            () -> new GitHubJobLogDownloader(this.clientFactory, new RemoteEndpointValidator(), new SecretRedactionFilter())
-        );
-        this.logSanitizer = Objects.requireNonNullElseGet(logSanitizer, RemoteLogSanitizer::new);
+        this.clientFactory = clientFactory;
+        this.logDownloader = logDownloader;
+        this.logSanitizer = logSanitizer;
     }
 
     public GitHubCiGateway() {

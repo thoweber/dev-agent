@@ -23,7 +23,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 
-import static java.util.Objects.isNull;
 
 @Dependent
 @Unremovable
@@ -61,7 +60,7 @@ public class AbortCommand extends BaseTaskCommand {
     @Override
     public void run() {
         PrintWriter out = getOut();
-        if (isNull(taskId) || taskId.isBlank()) {
+        if (taskId.isBlank()) {
             out.println("[dev-agent] Please specify a Task ID to abort.");
             return;
         }
@@ -79,7 +78,7 @@ public class AbortCommand extends BaseTaskCommand {
 
         Optional<WorkerProcess> processOpt = socketOpt
             .flatMap(WorkerProcess::fromState)
-            .or(() -> persistedOpt.flatMap(run -> WorkerProcess.from(run.pid(), null)));
+            .or(() -> persistedOpt.flatMap(run -> WorkerProcess.fromPid(run.pid())));
         processOpt.ifPresent(process -> process.terminateGracefully(Duration.ofMillis(100)));
 
         if (socketOpt.isPresent()) {

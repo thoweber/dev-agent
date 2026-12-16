@@ -35,11 +35,8 @@ public class RemoteLogSanitizer {
 
     @Inject
     public RemoteLogSanitizer(BackendBuildService backendBuildService, SecretRedactionFilter secretFilter) {
-        this.backendBuildService = Objects.requireNonNullElseGet(
-            backendBuildService,
-            () -> new BackendBuildService(new WorkspaceContextResolver(), new SubprocessExecutor())
-        );
-        this.secretFilter = Objects.requireNonNullElseGet(secretFilter, SecretRedactionFilter::new);
+        this.backendBuildService = backendBuildService;
+        this.secretFilter = secretFilter;
     }
 
     public RemoteLogSanitizer() {
