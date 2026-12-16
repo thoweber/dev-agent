@@ -43,18 +43,11 @@ public final class JacksonTestFixture {
     }
 
     public static StateSocketService stateSocketService() {
-        return new StateSocketService(
-            objectMapper(),
-            new SecretRedactionFilter(),
-            new WorkspaceContextResolver()
-        );
+        return stateSocketService(new SecretRedactionFilter());
     }
 
-    public static StateSocketService stateSocketService(
-        SecretRedactionFilter secretFilter,
-        WorkspaceContextResolver workspaceResolver
-    ) {
-        return new StateSocketService(objectMapper(), secretFilter, workspaceResolver);
+    public static StateSocketService stateSocketService(SecretRedactionFilter secretFilter) {
+        return new StateSocketService(objectMapper(), secretFilter);
     }
 
     public static StateSyncService stateSyncService() {
@@ -71,7 +64,7 @@ public final class JacksonTestFixture {
             secretFilter,
             persistenceService,
             new MarkdownParserService(),
-            stateSocketService(secretFilter, workspaceResolver)
+            stateSocketService(secretFilter)
         );
     }
 

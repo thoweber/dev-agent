@@ -16,11 +16,12 @@ public record CiCheckRun(
     String detailsUrl,
     String logExcerpt
 ) {
-    public static class CiCheckRunBuilder {
-        private String name = "";
-        private String status = "";
-        private String conclusion = "";
-        private String detailsUrl = "";
-        private String logExcerpt = "";
+    public static CiCheckRunBuilder builder() {
+        return new CiCheckRunBuilder()
+            .name("")
+            .status("")
+            .conclusion("")
+            .detailsUrl("")
+            .logExcerpt("");
     }
 }

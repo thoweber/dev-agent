@@ -108,9 +108,10 @@ public interface StemmableSuffix {
             variations = List.copyOf(variations);
         }
 
-        public static class SuffixRuleBuilder {
-            private List<String> variations = List.of();
-            private String replacement = "";
+        public static SuffixRuleBuilder builder() {
+            return new SuffixRuleBuilder()
+                .variations(List.of())
+                .replacement("");
         }
     }
 }

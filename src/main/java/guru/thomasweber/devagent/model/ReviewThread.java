@@ -23,11 +23,12 @@ public record ReviewThread(
         comments = List.copyOf(comments);
     }
 
-    public static class ReviewThreadBuilder {
-        private String threadId = "";
-        private String path = "";
-        private Integer line = 0;
-        private Integer originalLine = 0;
-        private List<ReviewComment> comments = List.of();
+    public static ReviewThreadBuilder builder() {
+        return new ReviewThreadBuilder()
+            .threadId("")
+            .path("")
+            .line(0)
+            .originalLine(0)
+            .comments(List.of());
     }
 }

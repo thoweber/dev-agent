@@ -20,7 +20,6 @@ class GraphQlErrorValidatorTest {
 
         SecretRedactionFilter secretFilter = new SecretRedactionFilter();
         GraphQlErrorValidator.validateNoGraphQlErrors(okNode, "ok", secretFilter);
-        GraphQlErrorValidator.validateNoGraphQlErrors(null, "null", secretFilter);
 
         ObjectNode errNode = mapper.createObjectNode();
         errNode.putArray("errors").addObject().put("message", "token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234");

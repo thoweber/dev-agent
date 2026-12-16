@@ -16,10 +16,11 @@ public record PullRequestRef(
     String baseBranch,
     boolean draft
 ) {
-    public static class PullRequestRefBuilder {
-        private String nodeId = "";
-        private String url = "";
-        private String headBranch = "";
-        private String baseBranch = "";
+    public static PullRequestRefBuilder builder() {
+        return new PullRequestRefBuilder()
+            .nodeId("")
+            .url("")
+            .headBranch("")
+            .baseBranch("");
     }
 }

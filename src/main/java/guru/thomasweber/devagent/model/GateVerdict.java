@@ -21,9 +21,10 @@ public record GateVerdict(
         recommendations = List.copyOf(recommendations);
     }
 
-    public static class GateVerdictBuilder {
-        private String summary = "";
-        private List<String> violations = List.of();
-        private List<String> recommendations = List.of();
+    public static GateVerdictBuilder builder() {
+        return new GateVerdictBuilder()
+            .summary("")
+            .violations(List.of())
+            .recommendations(List.of());
     }
 }

@@ -32,20 +32,21 @@ public record TaskRun(
         steps = List.copyOf(steps);
     }
 
-    public static class TaskRunBuilder {
-        private Long id = 0L;
-        private String projectId = "";
-        private String taskId = "";
-        private TaskStatus status = TaskStatus.PLANNING;
-        private String currentPhase = "";
-        private String branch = "";
-        private String baseCommit = "";
-        private String checkpointStash = "";
-        private Long pid = 0L;
-        private Instant createdAt = Instant.EPOCH;
-        private Instant updatedAt = Instant.EPOCH;
-        private String userStory = "";
-        private String approvedPlanJson = "";
-        private List<StepAudit> steps = List.of();
+    public static TaskRunBuilder builder() {
+        return new TaskRunBuilder()
+            .id(0L)
+            .projectId("")
+            .taskId("")
+            .status(TaskStatus.PLANNING)
+            .currentPhase("")
+            .branch("")
+            .baseCommit("")
+            .checkpointStash("")
+            .pid(0L)
+            .createdAt(Instant.EPOCH)
+            .updatedAt(Instant.EPOCH)
+            .userStory("")
+            .approvedPlanJson("")
+            .steps(List.of());
     }
 }

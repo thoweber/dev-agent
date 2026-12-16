@@ -21,10 +21,11 @@ public record ErrorProneSpec(
         compilerArgs = List.copyOf(compilerArgs);
     }
 
-    public static class ErrorProneSpecBuilder {
-        private String groupId = "";
-        private String artifactId = "";
-        private String version = "";
-        private List<String> compilerArgs = List.of();
+    public static ErrorProneSpecBuilder builder() {
+        return new ErrorProneSpecBuilder()
+            .groupId("")
+            .artifactId("")
+            .version("")
+            .compilerArgs(List.of());
     }
 }

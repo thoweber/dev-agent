@@ -158,8 +158,6 @@ public class FeatureLifecycleCoordinator {
             runRetrospectiveIfConfigured(
                 retrospectiveCoordinator,
                 request,
-                repoRoot,
-                executionRoot,
                 terminalOutcome,
                 effectiveConfig,
                 cognitiveResultOpt.get(),
@@ -272,13 +270,13 @@ public class FeatureLifecycleCoordinator {
     private void runRetrospectiveIfConfigured(
         RetrospectiveLearningCoordinator coordinator,
         WorktreeTaskExecutor.ExecutionRequest request,
-        Path repoRoot,
-        Path executionRoot,
         WorktreeState terminalOutcome,
         DevAgentConfig config,
         CognitiveExecutionResult cognitiveResult,
         RemoteDeliveryOutcome deliveryOutcome
     ) {
+        Path repoRoot = request.repoRoot();
+        Path executionRoot = request.executionRoot();
         Optional<TaskRun> savedRunOpt = worktreeTaskExecutor.persistTaskRun(
             terminalOutcome, request.allocation(), request.instruction(), cognitiveResult.approvedPlanJson()
         );

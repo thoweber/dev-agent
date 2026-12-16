@@ -8,7 +8,6 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
-import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 /**
@@ -31,9 +30,6 @@ public class HierarchicalChatMemoryProvider implements ChatMemoryProvider {
     }
 
     public boolean evict(Object memoryId) {
-        if (isNull(memoryId)) {
-            return false;
-        }
         return evict(SessionId.from(memoryId));
     }
 

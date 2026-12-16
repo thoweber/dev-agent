@@ -32,22 +32,23 @@ public record LessonRetrospective(
     Instant createdAt,
     Instant reviewedAt
 ) {
-    public static class LessonRetrospectiveBuilder {
-        private Long id = 0L;
-        private String projectId = "";
-        private Long taskRunId = 0L;
-        private String taskId = "";
-        private Integer prNumber = 0;
-        private String firstCandidateSha = "";
-        private String initialPrSha = "";
-        private String finalCommitSha = "";
-        private String rootCauseCategory = "";
-        private String triggerSource = "";
-        private String affectedPaths = "";
-        private RuleOutcome ruleOutcome = RuleOutcome.NO_RULE;
-        private String targetRuleSlug = "";
-        private String lessonMarkdownPath = "";
-        private Instant createdAt = Instant.EPOCH;
-        private Instant reviewedAt = Instant.EPOCH;
+    public static LessonRetrospectiveBuilder builder() {
+        return new LessonRetrospectiveBuilder()
+            .id(0L)
+            .projectId("")
+            .taskRunId(0L)
+            .taskId("")
+            .prNumber(0)
+            .firstCandidateSha("")
+            .initialPrSha("")
+            .finalCommitSha("")
+            .rootCauseCategory("")
+            .triggerSource("")
+            .affectedPaths("")
+            .ruleOutcome(RuleOutcome.NO_RULE)
+            .targetRuleSlug("")
+            .lessonMarkdownPath("")
+            .createdAt(Instant.EPOCH)
+            .reviewedAt(Instant.EPOCH);
     }
 }

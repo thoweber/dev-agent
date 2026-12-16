@@ -103,8 +103,7 @@ class StateSocketServiceTest {
     @Test
     @DisplayName("Given blank message or directory named state.json - when invoked - then handles edge cases safely")
     void givenEdgeCases_whenInvoked_thenHandlesSafely() throws IOException {
-        WorkspaceContextResolver resolver = new WorkspaceContextResolver(tempDir);
-        StateSocketService service = JacksonTestFixture.stateSocketService(new SecretRedactionFilter(), resolver);
+        StateSocketService service = JacksonTestFixture.stateSocketService(new SecretRedactionFilter());
 
         WorktreeState blankMsg = WorktreeStateMother.builder("TASK-EDGE")
             .lastMessage("   ")

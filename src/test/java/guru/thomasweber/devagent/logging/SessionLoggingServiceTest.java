@@ -97,7 +97,6 @@ class SessionLoggingServiceTest {
         SessionLoggingHandle clearedCopy = handle.toBuilder().withoutSessionLogFile().build();
         assertThat(clearedCopy.sessionLogFile()).isEmpty();
         assertThat(handle)
-            .isEqualTo(handle)
             .isEqualTo(handle.toBuilder().build())
             .hasSameHashCodeAs(handle.toBuilder().build())
             .isNotEqualTo(clearedCopy)

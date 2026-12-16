@@ -30,18 +30,19 @@ public record WorktreeState(
         TaskId.of(taskId);
     }
 
-    public static class WorktreeStateBuilder {
-        private String taskId = "";
-        private String projectId = "";
-        private TaskStatus status = TaskStatus.PLANNING;
-        private String phase = TaskStatus.PLANNING.name();
-        private BigDecimal cost = BigDecimal.ZERO;
-        private Long pid = 0L;
-        private Instant pidStartedAt = Instant.EPOCH;
-        private String branch = "";
-        private String worktreePath = "";
-        private Instant startedAt = Instant.EPOCH;
-        private Instant updatedAt = Instant.EPOCH;
-        private String lastMessage = "";
+    public static WorktreeStateBuilder builder() {
+        return new WorktreeStateBuilder()
+            .taskId("")
+            .projectId("")
+            .status(TaskStatus.PLANNING)
+            .phase(TaskStatus.PLANNING.name())
+            .cost(BigDecimal.ZERO)
+            .pid(0L)
+            .pidStartedAt(Instant.EPOCH)
+            .branch("")
+            .worktreePath("")
+            .startedAt(Instant.EPOCH)
+            .updatedAt(Instant.EPOCH)
+            .lastMessage("");
     }
 }

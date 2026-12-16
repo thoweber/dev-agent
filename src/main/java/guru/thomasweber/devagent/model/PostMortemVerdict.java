@@ -19,14 +19,15 @@ public record PostMortemVerdict(
     String ruleSummary,
     String ruleBody
 ) {
-    public static class PostMortemVerdictBuilder {
-        private String rootCauseCategory = "NONE";
-        private RuleOutcome ruleOutcome = RuleOutcome.NO_RULE;
-        private String targetRuleSlug = "";
-        private String lessonTitle = "";
-        private String lessonMarkdown = "";
-        private String ruleTitle = "";
-        private String ruleSummary = "";
-        private String ruleBody = "";
+    public static PostMortemVerdictBuilder builder() {
+        return new PostMortemVerdictBuilder()
+            .rootCauseCategory("NONE")
+            .ruleOutcome(RuleOutcome.NO_RULE)
+            .targetRuleSlug("")
+            .lessonTitle("")
+            .lessonMarkdown("")
+            .ruleTitle("")
+            .ruleSummary("")
+            .ruleBody("");
     }
 }

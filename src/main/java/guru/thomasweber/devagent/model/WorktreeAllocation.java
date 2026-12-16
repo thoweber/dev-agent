@@ -25,11 +25,12 @@ public record WorktreeAllocation(
         }
     }
 
-    public static class WorktreeAllocationBuilder {
-        private String taskId = "";
-        private String branch = "";
-        private Path worktreePath = Path.of(".");
-        private String baseCommit = "";
-        private String checkpointStash = "";
+    public static WorktreeAllocationBuilder builder() {
+        return new WorktreeAllocationBuilder()
+            .taskId("")
+            .branch("")
+            .worktreePath(Path.of("."))
+            .baseCommit("")
+            .checkpointStash("");
     }
 }

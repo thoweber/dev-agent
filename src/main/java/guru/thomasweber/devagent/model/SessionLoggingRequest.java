@@ -52,10 +52,11 @@ public record SessionLoggingRequest(
         }
     };
 
-    public static class SessionLoggingRequestBuilder {
-        private Path workspaceRoot = Path.of(".");
-        private LoggingConfig loggingConfig = DEFAULT_LOGGING_CONFIG;
-        private SessionId sessionId = SessionId.of("sess-" + UUID.randomUUID().toString().substring(0, 12));
-        private String commandName = "dev-agent";
+    public static SessionLoggingRequestBuilder builder() {
+        return new SessionLoggingRequestBuilder()
+            .workspaceRoot(Path.of("."))
+            .loggingConfig(DEFAULT_LOGGING_CONFIG)
+            .sessionId(SessionId.of("sess-" + UUID.randomUUID().toString().substring(0, 12)))
+            .commandName("dev-agent");
     }
 }
