@@ -22,9 +22,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
-
 /**
  * Executes the unified pre-push + post-push retrospective learning pipeline (ADR-017):
  * enforces the $0.00 clean-run fast skip, writes Markdown lessons to {@code .agents/lessons/},
@@ -35,6 +32,7 @@ import static java.util.Objects.nonNull;
 public class RetrospectiveDistillationService {
 
     private static final String DEFAULT_ROOT_CAUSE = "OTHER";
+    private static final String DEFAULT_MODEL_NAME = "architect-gate";
     private static final Pattern NON_SLUG_CHARS = Pattern.compile("[^a-z0-9]+");
     private static final int MAX_SLUG_LENGTH = 64;
 
@@ -79,6 +77,8 @@ public class RetrospectiveDistillationService {
         DevAgentConfig.LearningConfig config
     ) {
         public DistillationRequest {
+            Objects.requireNonNull(repoRoot, "repoRoot must not be null");
+            Objects.requireNonNull(config, "config must not be null");
             triggerSources = List.copyOf(Objects.requireNonNullElse(triggerSources, List.of()));
             remediationNotes = List.copyOf(Objects.requireNonNullElse(remediationNotes, List.of()));
         }
@@ -96,8 +96,9 @@ public class RetrospectiveDistillationService {
     ) {
         public DistillationOutcome {
             retrospective = Objects.requireNonNullElseGet(retrospective, () -> LessonRetrospective.builder().build());
-            if (isNull(modelName) || modelName.isBlank()) {
-                modelName = "architect-gate";
+            modelName = Objects.requireNonNullElse(modelName, "");
+            if (modelName.isBlank()) {
+                modelName = DEFAULT_MODEL_NAME;
             }
             costUsd = Objects.requireNonNullElse(costUsd, BigDecimal.ZERO);
         }
@@ -118,8 +119,8 @@ public class RetrospectiveDistillationService {
         if (finalSha.isBlank()) {
             finalSha = initialPrSha;
         }
-        boolean cleanRunSkipEnabled = isNull(request.config()) || request.config().cleanRunFastSkip();
-        boolean learningEnabled = isNull(request.config()) || request.config().enabled();
+        boolean cleanRunSkipEnabled = request.config().cleanRunFastSkip();
+        boolean learningEnabled = request.config().enabled();
 
         boolean zeroTurns = request.internalReviewTurns() == 0 && request.remoteRemediationTurns() == 0;
         if (!learningEnabled || (cleanRunSkipEnabled && (zeroTurns || firstSha.equals(finalSha)))) {
@@ -132,10 +133,7 @@ public class RetrospectiveDistillationService {
         String dossier = buildDossier(request, changedFiles);
         String learnedDirRel = resolveLearnedRulesDir(request.config());
         String lessonsDirRel = resolveLessonsDir(request.config());
-        String existingLearnedRules = "";
-        if (nonNull(request.repoRoot())) {
-            existingLearnedRules = artifactStore.readExistingLearnedRules(request.repoRoot(), learnedDirRel);
-        }
+        String existingLearnedRules = artifactStore.readExistingLearnedRules(request.repoRoot(), learnedDirRel);
 
         LlmTelemetryRecorder.startCapture();
         PostMortemVerdict verdict;
@@ -156,10 +154,9 @@ public class RetrospectiveDistillationService {
             LlmTelemetryRecorder.clear();
         }
 
-        Optional<String> lessonRelPath = Optional.empty();
-        if (nonNull(request.repoRoot())) {
-            lessonRelPath = writeLessonMarkdown(request.repoRoot(), lessonsDirRel, request.taskId(), verdict, dossier);
-        }
+        Optional<String> lessonRelPath = writeLessonMarkdown(
+            request.repoRoot(), lessonsDirRel, request.taskId(), verdict, dossier
+        );
         String sanitizedSlug = persistProposedRuleIfApplicable(request, verdict, learnedDirRel);
         RuleOutcome effectiveOutcome = resolveEffectiveRuleOutcome(verdict);
 
@@ -231,9 +228,7 @@ public class RetrospectiveDistillationService {
             return "";
         }
         String sanitizedSlug = normalizeSlug(verdict.targetRuleSlug(), request.taskId());
-        if (nonNull(request.repoRoot())) {
-            writeProposedLearnedRule(request.repoRoot(), learnedDirRel, sanitizedSlug, request, verdict);
-        }
+        writeProposedLearnedRule(request.repoRoot(), learnedDirRel, sanitizedSlug, request, verdict);
         return sanitizedSlug;
     }
 
@@ -250,7 +245,7 @@ public class RetrospectiveDistillationService {
         LessonRetrospective retro,
         LlmTelemetryRecorder.TokenTelemetry telemetry
     ) {
-        String capturedModel = "architect-gate";
+        String capturedModel = DEFAULT_MODEL_NAME;
         if (!telemetry.modelName().isBlank()) {
             capturedModel = telemetry.modelName();
         }

@@ -307,32 +307,27 @@ class RetrospectiveDistillationServiceTest {
     }
 
     @Test
-    @DisplayName("Given null repoRoot - when distill runs - then skips lesson markdown file creation")
+    @DisplayName("Given null repoRoot or config in DistillationRequest - when built - then rejects with NullPointerException")
     void givenNullRepoRoot_whenDistillRuns_thenSkipsMarkdownWrite() {
-        RetrospectiveDistillationService service = new RetrospectiveDistillationService(
-            mock(ArchitectGatekeeper.class), mock(GitWorktreeService.class)
-        );
-        DevAgentConfig customDirsConfig = configLoader.loadFromYaml("""
-            agent:
-              learning:
-                clean-run-fast-skip: false
-                lessons-dir: .agents/lessons/team-a/
-                learned-rules-dir: .agents/rules/learned/team-a/
-            """);
-
-        RetrospectiveDistillationService.DistillationOutcome nullRepoOutcome = service.distill(
+        RetrospectiveDistillationService.DistillationRequest.DistillationRequestBuilder nullRepoBuilder =
             RetrospectiveDistillationService.DistillationRequest.builder()
                 .repoRoot(null)
                 .worktreePath(tempDir)
                 .projectId("proj-1")
                 .taskId("TASK-NULL-REPO")
-                .firstCandidateSha("sha1")
-                .finalCommitSha("sha2")
-                .internalReviewTurns(1)
-                .config(customDirsConfig.learning())
-                .build()
-        );
-        assertThat(nullRepoOutcome.retrospective().lessonMarkdownPath()).isEmpty();
+                .config(configLoader.loadFromYaml("").learning());
+        assertThatThrownBy(nullRepoBuilder::build)
+            .isInstanceOf(NullPointerException.class);
+
+        RetrospectiveDistillationService.DistillationRequest.DistillationRequestBuilder nullConfigBuilder =
+            RetrospectiveDistillationService.DistillationRequest.builder()
+                .repoRoot(tempDir)
+                .worktreePath(tempDir)
+                .projectId("proj-1")
+                .taskId("TASK-NULL-CFG")
+                .config(null);
+        assertThatThrownBy(nullConfigBuilder::build)
+            .isInstanceOf(NullPointerException.class);
     }
 
     @Test
