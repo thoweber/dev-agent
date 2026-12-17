@@ -1,6 +1,10 @@
 package guru.thomasweber.devagent.cli;
 
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.Pid;
+import guru.thomasweber.devagent.model.ProjectId;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.BranchName;
@@ -140,7 +144,7 @@ class AbortCommandTest {
 
             GitWorktreeService worktreeService = mock(GitWorktreeService.class);
             TaskPersistenceService persistenceService = mock(TaskPersistenceService.class);
-            when(persistenceService.findByProjectAndTask(any(String.class), eq("TASK-KILL-1"))).thenReturn(Optional.empty());
+            when(persistenceService.findByProjectAndTask(any(ProjectId.class), eq(TaskId.of("TASK-KILL-1")))).thenReturn(Optional.empty());
             when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
 
             AbortCommand command = new AbortCommand(
@@ -180,7 +184,7 @@ class AbortCommandTest {
             .build());
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         TaskPersistenceService persistenceService = mock(TaskPersistenceService.class);
-        when(persistenceService.findByProjectAndTask(any(String.class), eq("TASK-DEL-1"))).thenReturn(Optional.empty());
+        when(persistenceService.findByProjectAndTask(any(ProjectId.class), eq(TaskId.of("TASK-DEL-1")))).thenReturn(Optional.empty());
 
         AbortCommand command = new AbortCommand(
             socketService,
@@ -212,7 +216,7 @@ class AbortCommandTest {
 
             GitWorktreeService worktreeService = mock(GitWorktreeService.class);
             TaskPersistenceService persistenceService = mock(TaskPersistenceService.class);
-            when(persistenceService.findByProjectAndTask(any(String.class), eq("TASK-RECYCLED"))).thenReturn(Optional.empty());
+            when(persistenceService.findByProjectAndTask(any(ProjectId.class), eq(TaskId.of("TASK-RECYCLED")))).thenReturn(Optional.empty());
 
             AbortCommand command = new AbortCommand(
                 socketService,
@@ -236,12 +240,12 @@ class AbortCommandTest {
     void testAbortPersistedTaskWithoutSocketWritesJournal() throws IOException {
         TaskRun persisted = TaskRunMother.builder("TASK-PERSIST-ONLY")
             .status(TaskStatus.GREEN_PATCH)
-            .branch("feature/TASK-PERSIST-ONLY-demo")
-            .pid(0L)
+            .branch(BranchName.of("feature/TASK-PERSIST-ONLY-demo"))
+            .pid(Pid.NONE)
             .build();
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         TaskPersistenceService persistenceService = mock(TaskPersistenceService.class);
-        when(persistenceService.findByProjectAndTask(any(String.class), eq("TASK-PERSIST-ONLY")))
+        when(persistenceService.findByProjectAndTask(any(ProjectId.class), eq(TaskId.of("TASK-PERSIST-ONLY"))))
             .thenReturn(Optional.of(persisted));
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -259,7 +263,7 @@ class AbortCommandTest {
             .contains("ABORTED");
 
         // Fallback when persistence throws on find/save and stateSyncService throws
-        when(persistenceService.findByProjectAndTask(any(String.class), eq("TASK-ERR-FALLBACK")))
+        when(persistenceService.findByProjectAndTask(any(ProjectId.class), eq(TaskId.of("TASK-ERR-FALLBACK"))))
             .thenThrow(new IllegalStateException("db down"));
         AbortCommand throwingSyncAbort = new AbortCommand(
             JacksonTestFixture.stateSocketService(),
@@ -283,7 +287,7 @@ class AbortCommandTest {
         assertThat(new CommandLine(throwingSyncAbort).execute("--dir=" + tempDir, "TASK-ERR-FALLBACK")).isZero();
 
         TaskPersistenceService throwingSavePersistence = mock(TaskPersistenceService.class);
-        when(throwingSavePersistence.findByProjectAndTask(any(String.class), eq("TASK-SAVE-ERR")))
+        when(throwingSavePersistence.findByProjectAndTask(any(ProjectId.class), eq(TaskId.of("TASK-SAVE-ERR"))))
             .thenReturn(Optional.of(persisted));
         when(throwingSavePersistence.saveTask(any(TaskRun.class)))
             .thenThrow(new IllegalStateException("save failed"));

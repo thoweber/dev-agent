@@ -42,6 +42,21 @@ public record ProjectId(UUID value) {
     }
 
     /**
+     * Parses an existing UUID string if valid, or derives a deterministic UUIDv3 from a coordinate
+     * (falling back to {@code "unknown"} if blank).
+     */
+    public static ProjectId parseOrFromCoordinate(String raw) {
+        if (raw.isBlank()) {
+            return fromCoordinate("unknown");
+        }
+        try {
+            return fromString(raw);
+        } catch (IllegalArgumentException _) {
+            return fromCoordinate(raw);
+        }
+    }
+
+    /**
      * Wraps an existing raw UUID into a ProjectId.
      */
     public static ProjectId of(UUID uuid) {

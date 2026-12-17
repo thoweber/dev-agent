@@ -8,6 +8,8 @@ import guru.thomasweber.devagent.cognitive.CodeRabbitTriageAiService;
 import guru.thomasweber.devagent.cognitive.RemoteRemediationAiService;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.ReviewTriageAction;
 import guru.thomasweber.devagent.model.ReviewTriageDecision;
 import guru.thomasweber.devagent.testutil.ArchitecturalRecordMother;
@@ -569,17 +571,18 @@ class CodeRabbitTriageServiceTest {
     }
 
     private CodeRabbitTriageService.CodeRabbitTriageRequest createRequest(DevAgentConfig config) {
-        return CodeRabbitTriageService.CodeRabbitTriageRequest.builder()
+        CodeRabbitTriageService.CodeRabbitTriageRequest request = CodeRabbitTriageService.CodeRabbitTriageRequest.builder()
             .repoRoot(tempDir)
             .worktreePath(tempDir)
             .coordinate(GitHubCoordinateMother.githubCom())
             .token("tok")
             .pullRequest(PullRequestRefMother.ready(42L))
-            .branch("feature/TASK-42")
-            .headSha("sha-1")
+            .branch(BranchName.of("feature/TASK-42"))
+            .headSha(CommitSha.of("sha-1"))
             .rulesContext("Rules")
-            .targetDir("target-agent")
             .deliveryConfig(config.delivery())
             .build();
+        assertThat(request.targetDir()).isEqualTo(TargetDir.DEFAULT);
+        return request;
     }
 }

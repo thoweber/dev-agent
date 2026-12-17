@@ -1,5 +1,8 @@
 package guru.thomasweber.devagent.testutil;
 
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.CommitSha;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
 
 import java.io.IOException;
@@ -35,10 +38,10 @@ public final class WorktreeTestFixture {
         boolean hydrated
     ) {
         return WorktreeAllocation.builder()
-            .taskId(taskId)
-            .branch(branch)
+            .taskId(TaskId.of(taskId))
+            .branch(BranchName.of(branch))
             .worktreePath(worktreePath)
-            .baseCommit(baseCommit)
+            .baseCommit(baseCommit.isBlank() ? null : CommitSha.of(baseCommit))
             .hydrated(hydrated)
             .build();
     }

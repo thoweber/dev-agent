@@ -4,7 +4,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
+import guru.thomasweber.devagent.model.Pid;
 import guru.thomasweber.devagent.model.ProjectId;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.testutil.TaskRunMother;
@@ -80,13 +82,13 @@ class CrashRecoveryDetectorTest {
 
         TaskPersistenceService mockPersistence = new TaskPersistenceService() {
             @Override
-            public List<TaskRun> findActiveCandidates(String projectId) {
+            public List<TaskRun> findActiveCandidates(ProjectId projectId) {
                 return List.of(resumable, terminal, noWorktree);
             }
 
             @Override
-            public Optional<TaskRun> findByProjectAndTask(String projectId, String taskId) {
-                if ("TASK-RESUMABLE".equals(taskId)) {
+            public Optional<TaskRun> findByProjectAndTask(ProjectId projectId, TaskId taskId) {
+                if (TaskId.of("TASK-RESUMABLE").equals(taskId)) {
                     return Optional.of(resumable);
                 }
                 return Optional.empty();
@@ -113,7 +115,6 @@ class CrashRecoveryDetectorTest {
         // Test findFirst overloads
         assertThat(detector.findResumableTask()).isPresent().contains(resumable);
         assertThat(detector.findResumableTask(projectId)).isPresent().contains(resumable);
-        assertThat(detector.findResumableTask(projectId.idString())).isPresent().contains(resumable);
     }
 
     @Test
@@ -126,7 +127,7 @@ class CrashRecoveryDetectorTest {
 
         TaskRun task = TaskRunMother.builder("TASK-NULL-PID")
             .status(TaskStatus.PLANNING)
-            .pid(0L)
+            .pid(Pid.NONE)
             .build();
 
         assertThat(detector.isTaskResumable(task)).isTrue();

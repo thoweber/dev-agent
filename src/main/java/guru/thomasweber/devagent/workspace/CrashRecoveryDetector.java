@@ -4,6 +4,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.ProjectId;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskRun;
 
 import java.nio.file.Files;
@@ -44,10 +45,10 @@ public class CrashRecoveryDetector {
         if (task.status().isTerminal()) {
             return false;
         }
-        if (task.pid() > 0L && ProcessHandle.of(task.pid()).filter(ProcessHandle::isAlive).isPresent()) {
+        if (task.pid().isPresent() && ProcessHandle.of(task.pid().value()).filter(ProcessHandle::isAlive).isPresent()) {
             return false;
         }
-        Path worktreeDir = resolveWorktreeDir(task.taskId());
+        Path worktreeDir = resolveWorktreeDir(task.taskId().value());
         return Files.isDirectory(worktreeDir);
     }
 
@@ -56,21 +57,17 @@ public class CrashRecoveryDetector {
     }
 
     public List<TaskRun> findAllResumableTasks(ProjectId projectId) {
-        return findAllResumableTasks(projectId.idString());
-    }
-
-    public List<TaskRun> findAllResumableTasks(String projectId) {
         List<TaskRun> candidates = persistenceService.findActiveCandidates(projectId);
         return candidates.stream().filter(this::isTaskResumable).toList();
     }
 
-    public Optional<TaskRun> findResumableTaskById(ProjectId projectId, String taskId) {
-        return findResumableTaskById(projectId.idString(), taskId);
-    }
-
-    public Optional<TaskRun> findResumableTaskById(String projectId, String taskId) {
+    public Optional<TaskRun> findResumableTaskById(ProjectId projectId, TaskId taskId) {
         Optional<TaskRun> candidate = persistenceService.findByProjectAndTask(projectId, taskId);
         return candidate.filter(this::isTaskResumable);
+    }
+
+    public Optional<TaskRun> findResumableTaskById(ProjectId projectId, String taskId) {
+        return findResumableTaskById(projectId, TaskId.of(taskId));
     }
 
     public Optional<TaskRun> findResumableTask() {
@@ -78,10 +75,6 @@ public class CrashRecoveryDetector {
     }
 
     public Optional<TaskRun> findResumableTask(ProjectId projectId) {
-        return findAllResumableTasks(projectId).stream().findFirst();
-    }
-
-    public Optional<TaskRun> findResumableTask(String projectId) {
         return findAllResumableTasks(projectId).stream().findFirst();
     }
 }

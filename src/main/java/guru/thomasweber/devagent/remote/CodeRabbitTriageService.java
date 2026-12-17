@@ -121,12 +121,15 @@ public class CodeRabbitTriageService {
         GitHubCoordinate coordinate,
         String token,
         PullRequestRef pullRequest,
-        String branch,
-        String headSha,
+        BranchName branch,
+        CommitSha headSha,
         String rulesContext,
-        String targetDir,
+        TargetDir targetDir,
         DevAgentConfig.DeliveryConfig deliveryConfig
     ) {
+        public static CodeRabbitTriageRequestBuilder builder() {
+            return new CodeRabbitTriageRequestBuilder().targetDir(TargetDir.DEFAULT);
+        }
     }
 
     @RegisterForReflection
@@ -151,9 +154,9 @@ public class CodeRabbitTriageService {
         int deferredCount;
         boolean pushedCommit;
         boolean humanInterventionRequired;
-        String currentSha;
+        CommitSha currentSha;
 
-        TriageRunState(String initialSha) {
+        TriageRunState(CommitSha initialSha) {
             this.currentSha = initialSha;
         }
     }
@@ -166,7 +169,7 @@ public class CodeRabbitTriageService {
                 .deferredHumanThreads(0)
                 .pushedCommit(false)
                 .humanInterventionRequired(false)
-                .headSha(request.headSha())
+                .headSha(request.headSha().value())
                 .summary("CodeRabbit triage disabled.")
                 .build();
         }
@@ -177,7 +180,7 @@ public class CodeRabbitTriageService {
             request.coordinate(),
             request.token(),
             request.pullRequest().number(),
-            request.headSha(),
+            request.headSha().value(),
             pollTimeout,
             pollInterval
         );
@@ -198,7 +201,7 @@ public class CodeRabbitTriageService {
             .deferredHumanThreads(runState.deferredCount)
             .pushedCommit(runState.pushedCommit)
             .humanInterventionRequired(runState.humanInterventionRequired)
-            .headSha(runState.currentSha)
+            .headSha(runState.currentSha.value())
             .summary("CodeRabbit triage complete: resolved=" + runState.resolvedCount + ", deferred=" + runState.deferredCount)
             .build();
     }
@@ -278,15 +281,15 @@ public class CodeRabbitTriageService {
         VerifiedBranchPublisher.VerificationOutcome commitOutcome = branchPublisher.verifyCommitAndPush(
             VerifiedBranchPublisher.PublishRequest.builder()
                 .worktreePath(request.worktreePath())
-                .targetDir(TargetDir.of(request.targetDir()))
-                .currentSha(CommitSha.of(runState.currentSha))
+                .targetDir(request.targetDir())
+                .currentSha(runState.currentSha)
                 .formattedAdrs(formattedAdrs)
                 .commitMessage(CommitMessage.of(buildReviewCommitMessage(thread)))
-                .branch(BranchName.of(request.branch()))
+                .branch(request.branch())
                 .build()
         );
         if (commitOutcome == VerifiedBranchPublisher.VerificationOutcome.COMMITTED_AND_PUSHED) {
-            runState.currentSha = branchPublisher.resolveCurrentCommit(request.worktreePath()).value();
+            runState.currentSha = branchPublisher.resolveCurrentCommit(request.worktreePath());
             runState.pushedCommit = true;
             String reply = appendAutomatedMarker(buildReply(decision, "Applied code fix and verified locally."));
             gateway.replyAndResolveThread(request.coordinate(), request.token(), thread.threadId(), reply);

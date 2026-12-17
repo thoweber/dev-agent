@@ -8,8 +8,11 @@ import guru.thomasweber.devagent.cognitive.LoopCircuitBreaker;
 import guru.thomasweber.devagent.cognitive.RemoteRemediationAiService;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.CiCheckStatus;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.LoopAction;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.spi.build.SanitizedLog;
 import guru.thomasweber.devagent.testutil.GateVerdictMother;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
@@ -474,19 +477,21 @@ class RemoteCiHealingServiceTest {
     }
 
     private RemoteCiHealingService.CiHealingRequest createRequest(DevAgentConfig config) {
-        return RemoteCiHealingService.CiHealingRequest.builder()
+        RemoteCiHealingService.CiHealingRequest request = RemoteCiHealingService.CiHealingRequest.builder()
             .repoRoot(tempDir)
             .worktreePath(tempDir)
             .coordinate(GitHubCoordinateMother.githubCom())
             .token("tok")
-            .taskId("TASK-CI-1")
-            .branch("feature/TASK-CI-1")
-            .headSha("sha-1")
-            .baseCommit("abc123")
+            .taskId(TaskId.of("TASK-CI-1"))
+            .branch(BranchName.of("feature/TASK-CI-1"))
+            .headSha(CommitSha.of("sha-1"))
+            .baseCommit(CommitSha.of("abc123"))
             .rulesContext("Follow ADRs.")
-            .targetDir("target-agent")
             .deliveryConfig(config.delivery())
             .budgetConfig(config.budget())
             .build();
+        assertThat(request.targetDir()).isEqualTo(TargetDir.DEFAULT);
+        assertThat(request.baseCommit()).contains(CommitSha.of("abc123"));
+        return request;
     }
 }

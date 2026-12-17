@@ -62,13 +62,13 @@ class GitWorktreeIntegrationIT {
         );
 
         assertThat(allocation.worktreePath()).isDirectory();
-        assertThat(allocation.branch()).isEqualTo("feature/TASK-IT-WT-integration-isolation");
+        assertThat(allocation.branch()).isEqualTo(BranchName.of("feature/TASK-IT-WT-integration-isolation"));
         assertThat(allocation.hydrated()).isTrue();
         assertThat(Files.readString(allocation.worktreePath().resolve("src.txt"))).contains("dirty local edit");
         assertThat(Files.readString(tempRepo.resolve(".git/info/exclude"))).contains("target-agent/");
 
         WorktreeState state = WorktreeStateMother.active("TASK-IT-WT", ProcessHandle.current().pid()).toBuilder()
-            .branch(BranchName.of(allocation.branch()))
+            .branch(allocation.branch())
             .worktreePath(allocation.worktreePath())
             .build();
         socketService.writeHeartbeat(tempRepo, state);
@@ -88,14 +88,14 @@ class GitWorktreeIntegrationIT {
         // Commit inside worktree and remove worktree preserving branch
         Files.writeString(allocation.worktreePath().resolve("feature.txt"), "done\n");
         assertThat(worktreeService.commitChanges(allocation.worktreePath(), "Add feature")).isTrue();
-        worktreeService.removeWorktree(tempRepo, "TASK-IT-WT", false, allocation.branch());
+        worktreeService.removeWorktree(tempRepo, "TASK-IT-WT", false, allocation.branch().value());
         assertThat(allocation.worktreePath()).doesNotExist();
         ProcessResult preserved = subprocessExecutor.execute(
-            List.of("git", "branch", "--list", allocation.branch()),
+            List.of("git", "branch", "--list", allocation.branch().value()),
             tempRepo,
             Duration.ofSeconds(5)
         );
-        assertThat(preserved.stdOut()).contains(allocation.branch());
+        assertThat(preserved.stdOut()).contains(allocation.branch().value());
 
         // Second task with deleteBranch = true
         WorktreeAllocation cleanupTarget = worktreeService.allocateWorktree(
@@ -105,9 +105,9 @@ class GitWorktreeIntegrationIT {
             config.isolation(),
             "target-agent"
         );
-        worktreeService.removeWorktree(tempRepo, "TASK-IT-DEL", true, cleanupTarget.branch());
+        worktreeService.removeWorktree(tempRepo, "TASK-IT-DEL", true, cleanupTarget.branch().value());
         ProcessResult deleted = subprocessExecutor.execute(
-            List.of("git", "branch", "--list", cleanupTarget.branch()),
+            List.of("git", "branch", "--list", cleanupTarget.branch().value()),
             tempRepo,
             Duration.ofSeconds(5)
         );

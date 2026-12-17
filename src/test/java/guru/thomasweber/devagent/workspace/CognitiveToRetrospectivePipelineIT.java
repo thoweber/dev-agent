@@ -14,9 +14,9 @@ import guru.thomasweber.devagent.model.ArchitecturalRecord;
 import guru.thomasweber.devagent.model.CognitivePhase;
 import guru.thomasweber.devagent.model.LessonRetrospective;
 import guru.thomasweber.devagent.model.RuleOutcome;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
-import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.orchestration.FeatureLifecycleCoordinator;
@@ -115,10 +115,9 @@ class CognitiveToRetrospectivePipelineIT {
             .thenReturn(GateVerdictMother.approved());
 
         ProjectId projectIdObj = projectIdResolver.resolveForPath(repoRoot);
-        String projectId = projectIdObj.idString();
         WorktreeState initial = WorktreeStateMother.builder("TASK-IT-CLEAN")
             .projectId(projectIdObj)
-            .branch(BranchName.of(allocation.branch()))
+            .branch(allocation.branch())
             .worktreePath(allocation.worktreePath())
             .build();
 
@@ -139,7 +138,9 @@ class CognitiveToRetrospectivePipelineIT {
         assertThat(terminal.status()).isEqualTo(TaskStatus.COMPLETED);
         verify(architectGatekeeper, never()).conductPostMortem(anyString(), anyString(), anyString());
 
-        Optional<LessonRetrospective> retro = retrospectivePersistenceService.findByProjectAndTask(projectId, "TASK-IT-CLEAN");
+        Optional<LessonRetrospective> retro = retrospectivePersistenceService.findByProjectAndTask(
+            projectIdObj, TaskId.of("TASK-IT-CLEAN")
+        );
         assertThat(retro).isPresent();
         assertThat(retro.get().ruleOutcome()).isEqualTo(RuleOutcome.NO_RULE);
         assertThat(retro.get().internalReviewTurns()).isZero();
@@ -172,10 +173,9 @@ class CognitiveToRetrospectivePipelineIT {
             .thenReturn(PostMortemVerdictMother.proposedNew());
 
         ProjectId projectIdObj = projectIdResolver.resolveForPath(repoRoot);
-        String projectId = projectIdObj.idString();
         WorktreeState initial = WorktreeStateMother.builder("TASK-IT-LEARN")
             .projectId(projectIdObj)
-            .branch(BranchName.of(allocation.branch()))
+            .branch(allocation.branch())
             .worktreePath(allocation.worktreePath())
             .build();
 
@@ -217,15 +217,17 @@ class CognitiveToRetrospectivePipelineIT {
         assertThat(rulesLoader.loadRulesContext(repoRoot))
             .contains("Annotate blocking Panache endpoints with @Blocking");
 
-        Optional<LessonRetrospective> retro = retrospectivePersistenceService.findByProjectAndTask(projectId, "TASK-IT-LEARN");
+        Optional<LessonRetrospective> retro = retrospectivePersistenceService.findByProjectAndTask(
+            projectIdObj, TaskId.of("TASK-IT-LEARN")
+        );
         assertThat(retro).isPresent();
         assertThat(retro.get().ruleOutcome()).isEqualTo(RuleOutcome.PROPOSED_NEW);
         assertThat(retro.get().internalReviewTurns()).isEqualTo(1);
         assertThat(retro.get().firstCandidateSha()).isNotEqualTo(allocation.baseCommit());
         String isolatedDelta = gitWorktreeService.computeDiffBetween(
             allocation.worktreePath(),
-            retro.get().firstCandidateSha(),
-            retro.get().finalCommitSha()
+            retro.get().firstCandidateSha().orElseThrow().value(),
+            retro.get().finalCommitSha().orElseThrow().value()
         );
         assertThat(isolatedDelta)
             .contains("/* @Blocking */")

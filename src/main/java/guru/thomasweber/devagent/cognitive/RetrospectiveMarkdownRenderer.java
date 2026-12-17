@@ -121,7 +121,7 @@ final class RetrospectiveMarkdownRenderer {
             """.formatted(
             sanitizeYamlScalar(slug),
             sanitizeYamlScalar(rawTitle),
-            sanitizeYamlScalar(TaskId.of(request.taskId()).value()),
+            sanitizeYamlScalar(request.taskId().value()),
             sanitizeYamlScalar(rootCause),
             sanitizeYamlScalar(String.join(",", request.triggerSources())),
             headingTitle,

@@ -1,7 +1,12 @@
 package guru.thomasweber.devagent.workspace;
 
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.CommitSha;
+import guru.thomasweber.devagent.model.Pid;
+import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.StepAudit;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStateChangeEvent;
 import guru.thomasweber.devagent.model.TaskStatus;
@@ -58,14 +63,15 @@ class StateSyncServiceTest {
             .outputSummary("")
             .build();
 
+        ProjectId orgRepo = ProjectId.fromCoordinate("org/repo");
         TaskRun taskRun = TaskRunMother.builder("TASK-001")
-            .projectId("org/repo")
+            .projectId(orgRepo)
             .status(TaskStatus.GREEN_PATCH)
             .currentPhase("GREEN_PATCH")
-            .branch("feature/TASK-001-desc")
-            .baseCommit("abc1234")
+            .branch(BranchName.of("feature/TASK-001-desc"))
+            .baseCommit(CommitSha.of("abc1234"))
             .checkpointStash("stash@{0}")
-            .pid(12345L)
+            .pid(Pid.of(12345L))
             .retryCount(2)
             .userStory("User story text")
             .approvedPlanJson("{\"steps\":[\"step1\"]}")
@@ -81,7 +87,7 @@ class StateSyncServiceTest {
         String markdown = Files.readString(journalFile);
         assertThat(markdown)
             .contains("task_id: \"TASK-001\"")
-            .contains("project_id: \"org/repo\"")
+            .contains("project_id: \"" + orgRepo.idString() + "\"")
             .contains("status: \"GREEN_PATCH\"")
             .contains("branch: \"feature/TASK-001-desc\"")
             .contains("base_commit: \"abc1234\"")
@@ -114,9 +120,8 @@ class StateSyncServiceTest {
 
         TaskRun taskRun = TaskRunMother.planning("org/repo", "TASK-002")
             .toBuilder()
-            .branch("")
             .updatedAt(Instant.EPOCH)
-            .pid(0L)
+            .pid(Pid.NONE)
             .build();
 
         service.projectToMarkdown(taskRun);
@@ -126,7 +131,7 @@ class StateSyncServiceTest {
 
         String markdown = Files.readString(journalFile);
         assertThat(markdown)
-            .contains("branch: \"unassigned\"")
+            .contains("branch: \"feature/TASK-002\"")
             .contains("base_commit: \"HEAD\"")
             .contains("checkpoint_stash: \"none\"")
             .contains("pid: 0")
@@ -169,9 +174,7 @@ class StateSyncServiceTest {
         SecretRedactionFilter secretFilter = new SecretRedactionFilter();
         StateSyncService service = JacksonTestFixture.stateSyncService(workspace, secretFilter, null);
 
-        TaskRun taskRun = TaskRunMother.planning("org/repo", "../../evil-task");
-
-        assertThatThrownBy(() -> service.projectToMarkdown(taskRun))
+        assertThatThrownBy(() -> TaskRunMother.planning("org/repo", "../../evil-task"))
             .isInstanceOf(SecurityException.class)
             .hasMessageContaining("Jailbreak attempt");
     }
@@ -340,7 +343,7 @@ class StateSyncServiceTest {
 
         // Test exception branch
         when(registry.getTransactionStatus()).thenThrow(new RuntimeException("Simulated registry error"));
-        TaskRun recordedRun2 = recordedRun.toBuilder().taskId("TASK-TX-FAIL").build();
+        TaskRun recordedRun2 = recordedRun.toBuilder().taskId(TaskId.of("TASK-TX-FAIL")).build();
         TaskPersistenceService mockPersistence2 = new TaskPersistenceService() {
             @Override
             public TaskRun recordStateChange(TaskStateChangeEvent event, SanitizedOutput sanitizedSummary) {
@@ -395,8 +398,7 @@ class StateSyncServiceTest {
         unresolvableService.onStateTransition(event.toBuilder().taskId("TASK-UNRESOLVABLE").stepSummary("   ").build());
         assertThat(Files.exists(workspace.resolveAgentsDir().resolve("runs/TASK-UNRESOLVABLE.md"))).isTrue();
 
-        TaskRun unsafeTaskRun = TaskRunMother.builder("../escape").branch("").build();
-        assertThatThrownBy(() -> unresolvableService.projectToMarkdown(unsafeTaskRun))
+        assertThatThrownBy(() -> TaskRunMother.builder("../escape").build())
             .isInstanceOf(SecurityException.class);
 
         // Validate default constructor
