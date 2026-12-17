@@ -330,7 +330,7 @@ public class FeatureLifecycleCoordinator {
             fallback = fallbackSha.value();
         }
         String resolved = worktreeTaskExecutor.resolveCommitSafely(executionRoot, fallback);
-        if (isNull(resolved) || resolved.isBlank()) {
+        if (resolved.isBlank()) {
             return null;
         }
         return CommitSha.of(resolved);

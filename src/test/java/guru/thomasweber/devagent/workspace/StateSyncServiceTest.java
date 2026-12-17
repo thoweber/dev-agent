@@ -10,7 +10,6 @@ import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStateChangeEvent;
 import guru.thomasweber.devagent.model.TaskStatus;
-import guru.thomasweber.devagent.model.Pid;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.StepAuditMother;
@@ -170,10 +169,6 @@ class StateSyncServiceTest {
     @Test
     @DisplayName("Given malicious taskId with path traversal - when projectToMarkdown called - then throws SecurityException")
     void testProjectToMarkdownRejectsPathTraversal() {
-        WorkspaceContextResolver workspace = new WorkspaceContextResolver(tempDir);
-        SecretRedactionFilter secretFilter = new SecretRedactionFilter();
-        StateSyncService service = JacksonTestFixture.stateSyncService(workspace, secretFilter, null);
-
         assertThatThrownBy(() -> TaskRunMother.planning("org/repo", "../../evil-task"))
             .isInstanceOf(SecurityException.class)
             .hasMessageContaining("Jailbreak attempt");
@@ -398,7 +393,7 @@ class StateSyncServiceTest {
         unresolvableService.onStateTransition(event.toBuilder().taskId(TaskId.of("TASK-UNRESOLVABLE")).stepSummary("   ").build());
         assertThat(Files.exists(workspace.resolveAgentsDir().resolve("runs/TASK-UNRESOLVABLE.md"))).isTrue();
 
-        assertThatThrownBy(() -> TaskRunMother.builder("../escape").build())
+        assertThatThrownBy(() -> TaskRunMother.builder("../escape"))
             .isInstanceOf(SecurityException.class);
     }
 

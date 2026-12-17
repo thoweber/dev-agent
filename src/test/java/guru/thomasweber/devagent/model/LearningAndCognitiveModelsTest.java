@@ -107,9 +107,11 @@ class LearningAndCognitiveModelsTest {
         assertThat(verdict.toBuilder().generalizable(false).build().generalizable()).isFalse();
         assertThat(retrospective.taskId()).isEqualTo(TaskId.of("TASK-501"));
         assertThat(retrospective.toBuilder().ruleOutcome(RuleOutcome.ACTIVE).build().ruleOutcome()).isEqualTo(RuleOutcome.ACTIVE);
-        assertThatThrownBy(() -> LessonRetrospective.builder().projectId(null).build())
+        LessonRetrospective.LessonRetrospectiveBuilder missingProjectBuilder = LessonRetrospective.builder().projectId(null);
+        assertThatThrownBy(missingProjectBuilder::build)
             .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> LessonRetrospective.builder().taskId(null).build())
+        LessonRetrospective.LessonRetrospectiveBuilder missingTaskBuilder = LessonRetrospective.builder().taskId(null);
+        assertThatThrownBy(missingTaskBuilder::build)
             .isInstanceOf(NullPointerException.class);
         assertThat(metricLog.cognitivePhase()).isEqualTo(CognitivePhase.RETROSPECTIVE);
         assertThat(metricLog.toBuilder().cacheHit(true).build().cacheHit()).isTrue();

@@ -87,6 +87,7 @@ public class CognitiveTddPipeline {
         private final Predicate<ImplementationPlan> planApprovalHandler;
         private final DevAgentConfig config;
 
+        @SuppressWarnings({"java:S107", "java:S1144"})
         private PipelineRequest(
             Path repoRoot,
             Path worktreePath,

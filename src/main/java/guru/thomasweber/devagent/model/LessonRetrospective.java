@@ -47,6 +47,7 @@ public final class LessonRetrospective {
     private final Instant createdAt;
     private final Instant reviewedAt;
 
+    @SuppressWarnings({"java:S107", "java:S1144"})
     private LessonRetrospective(
         Long id,
         ProjectId projectId,

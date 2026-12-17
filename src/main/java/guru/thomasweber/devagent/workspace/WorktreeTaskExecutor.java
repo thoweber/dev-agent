@@ -108,6 +108,7 @@ public class WorktreeTaskExecutor {
         private final PrintWriter out;
         private final PrintWriter err;
 
+        @SuppressWarnings({"java:S107", "java:S1144"})
         private ExecutionRequest(
             Path repoRoot,
             Path executionRoot,
@@ -309,7 +310,7 @@ public class WorktreeTaskExecutor {
 
     public String resolveCommitSafely(Path executionRoot, String fallback) {
         try {
-            return worktreeService.resolveCurrentCommit(executionRoot);
+            return Objects.requireNonNullElse(worktreeService.resolveCurrentCommit(executionRoot), fallback);
         } catch (RuntimeException _) {
             return fallback;
         }

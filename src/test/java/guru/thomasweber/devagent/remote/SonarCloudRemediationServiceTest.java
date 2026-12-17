@@ -451,31 +451,37 @@ class SonarCloudRemediationServiceTest {
     @DisplayName("Given null required SonarRemediationRequest fields - when building - then fails fast with NullPointerException")
     void givenNullRequiredSonarRemediationRequestFields_whenBuilding_thenFailsFast() {
         PullRequestRef pr = PullRequestRefMother.draft(11L);
-        assertThatThrownBy(() -> SonarCloudRemediationService.SonarRemediationRequest.builder()
+        var coordinate = GitHubCoordinateMother.githubCom();
+        TaskId taskId = TaskId.of("TASK-SONAR-11");
+        BranchName branch = BranchName.of("feature/TASK-11");
+
+        var missingRepoRoot = SonarCloudRemediationService.SonarRemediationRequest.builder()
             .worktreePath(tempDir)
-            .coordinate(GitHubCoordinateMother.githubCom())
-            .taskId(TaskId.of("TASK-SONAR-11"))
+            .coordinate(coordinate)
+            .taskId(taskId)
             .pullRequest(pr)
-            .branch(BranchName.of("feature/TASK-11"))
-            .build())
+            .branch(branch);
+        assertThatThrownBy(missingRepoRoot::build)
             .isInstanceOf(NullPointerException.class)
             .hasMessageContaining("repoRoot");
-        assertThatThrownBy(() -> SonarCloudRemediationService.SonarRemediationRequest.builder()
+
+        var missingTaskId = SonarCloudRemediationService.SonarRemediationRequest.builder()
             .repoRoot(tempDir)
             .worktreePath(tempDir)
-            .coordinate(GitHubCoordinateMother.githubCom())
+            .coordinate(coordinate)
             .pullRequest(pr)
-            .branch(BranchName.of("feature/TASK-11"))
-            .build())
+            .branch(branch);
+        assertThatThrownBy(missingTaskId::build)
             .isInstanceOf(NullPointerException.class)
             .hasMessageContaining("taskId");
-        assertThatThrownBy(() -> SonarCloudRemediationService.SonarRemediationRequest.builder()
+
+        var missingBranch = SonarCloudRemediationService.SonarRemediationRequest.builder()
             .repoRoot(tempDir)
             .worktreePath(tempDir)
-            .coordinate(GitHubCoordinateMother.githubCom())
-            .taskId(TaskId.of("TASK-SONAR-11"))
-            .pullRequest(pr)
-            .build())
+            .coordinate(coordinate)
+            .taskId(taskId)
+            .pullRequest(pr);
+        assertThatThrownBy(missingBranch::build)
             .isInstanceOf(NullPointerException.class)
             .hasMessageContaining("branch");
     }

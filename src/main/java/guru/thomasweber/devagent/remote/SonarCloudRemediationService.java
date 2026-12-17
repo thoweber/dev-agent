@@ -166,6 +166,7 @@ public class SonarCloudRemediationService {
         private final DevAgentConfig.DeliveryConfig deliveryConfig;
         private final DevAgentConfig.BudgetConfig budgetConfig;
 
+        @SuppressWarnings({"java:S107", "java:S1144"})
         private SonarRemediationRequest(
             Path repoRoot,
             Path worktreePath,
@@ -222,6 +223,7 @@ public class SonarCloudRemediationService {
         private final String status;
         private final String summary;
 
+        @SuppressWarnings("java:S1144")
         private SonarRemediationResult(
             boolean passed,
             boolean skipped,

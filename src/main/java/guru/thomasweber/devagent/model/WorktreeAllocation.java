@@ -30,6 +30,7 @@ public final class WorktreeAllocation {
     private final String checkpointStash;
     private final boolean hydrated;
 
+    @SuppressWarnings("java:S1144")
     private WorktreeAllocation(
         TaskId taskId,
         BranchName branch,

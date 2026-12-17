@@ -93,6 +93,7 @@ public class RemoteDeliveryOrchestrator {
         private final boolean offline;
         private final @Nullable DevAgentConfig config;
 
+        @SuppressWarnings({"java:S107", "java:S1144"})
         private DeliveryRequest(
             Path repoRoot,
             Path worktreePath,
@@ -143,6 +144,7 @@ public class RemoteDeliveryOrchestrator {
         private final TargetDir targetDir;
         private final DevAgentConfig config;
 
+        @SuppressWarnings({"java:S107", "java:S1144"})
         private DeliveryContext(
             Path repoRoot,
             Path worktreePath,

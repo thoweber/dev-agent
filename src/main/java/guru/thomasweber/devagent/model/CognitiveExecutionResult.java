@@ -30,6 +30,7 @@ public final class CognitiveExecutionResult {
     private final List<String> remediationNotes;
     private final String summaryMessage;
 
+    @SuppressWarnings("java:S1144")
     private CognitiveExecutionResult(
         boolean succeeded,
         String approvedPlanJson,

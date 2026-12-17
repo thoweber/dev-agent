@@ -130,6 +130,7 @@ public class RemoteCiHealingService {
         private final DevAgentConfig.DeliveryConfig deliveryConfig;
         private final DevAgentConfig.BudgetConfig budgetConfig;
 
+        @SuppressWarnings({"java:S107", "java:S1144"})
         private CiHealingRequest(
             Path repoRoot,
             Path worktreePath,
@@ -180,6 +181,7 @@ public class RemoteCiHealingService {
         private final int turnsUsed;
         private final String summary;
 
+        @SuppressWarnings("java:S1144")
         private CiHealingResult(
             CiCheckStatus status,
             @Nullable CommitSha headSha,
