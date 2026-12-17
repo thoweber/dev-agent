@@ -554,4 +554,54 @@ class FeatureLifecycleCoordinatorTest {
         assertThat(captor.getValue().targetDir()).isEqualTo(TargetDir.DEFAULT);
         assertThat(captor.getValue().baseCommit()).isEmpty();
     }
+
+    @Test
+    @DisplayName("Given blank cognitive failure summary or blank resolved commit - when execute runs - then applies fallback messages and empty finalCommitSha")
+    void givenBlankFailureSummaryAndBlankResolvedCommit_whenExecute_thenAppliesFallbacks() throws IOException {
+        Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-BLNK-1"));
+        BackendBuildService buildService = mock(BackendBuildService.class);
+        when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(false);
+        GitWorktreeService worktreeService = mock(GitWorktreeService.class);
+        when(worktreeService.resolveCurrentCommit(worktreeDir)).thenReturn("   ");
+        CognitiveTddPipeline cognitivePipeline = mock(CognitiveTddPipeline.class);
+        when(cognitivePipeline.execute(any()))
+            .thenReturn(CognitiveExecutionResult.builder().succeeded(false).summaryMessage("   ").build())
+            .thenReturn(CognitiveExecutionResult.builder().succeeded(true).summaryMessage("OK").build());
+        RemoteDeliveryOrchestrator deliveryOrchestrator = mock(RemoteDeliveryOrchestrator.class);
+        when(deliveryOrchestrator.deliver(any())).thenReturn(RemoteDeliveryOutcome.builder().skipped(true).build());
+        RetrospectiveLearningCoordinator retroCoordinator = mock(RetrospectiveLearningCoordinator.class);
+        when(retroCoordinator.recordAndDistill(any())).thenReturn(LessonRetrospectiveMother.proposed("TASK-BLNK-1"));
+
+        WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
+            JacksonTestFixture.stateSocketService(),
+            mock(StateSyncService.class),
+            buildService,
+            mock(DesktopAlertService.class),
+            mock(TaskPersistenceService.class),
+            worktreeService
+        );
+        FeatureLifecycleCoordinator coordinator = new FeatureLifecycleCoordinator(
+            executor, cognitivePipeline, deliveryOrchestrator, retroCoordinator, new DevAgentConfigLoader()
+        );
+
+        WorktreeTaskExecutor.ExecutionRequest req = WorktreeTaskExecutor.ExecutionRequest.builder()
+            .repoRoot(tempDir)
+            .executionRoot(worktreeDir)
+            .initialState(WorktreeStateMother.builder("TASK-BLNK-1").projectId(ProjectId.fromCoordinate("proj-blnk")).build())
+            .instruction("Verify blank fallbacks")
+            .autoApprove(true)
+            .offline(false)
+            .build();
+
+        WorktreeState failed = coordinator.execute(req);
+        assertThat(failed.status()).isEqualTo(TaskStatus.FAILED);
+        assertThat(failed.lastMessage().value()).isEqualTo("Cognitive TDD execution failed");
+
+        WorktreeState completed = coordinator.execute(req);
+        assertThat(completed.status()).isEqualTo(TaskStatus.COMPLETED);
+        ArgumentCaptor<RetrospectiveDistillationService.DistillationRequest> retroCaptor =
+            ArgumentCaptor.forClass(RetrospectiveDistillationService.DistillationRequest.class);
+        verify(retroCoordinator).recordAndDistill(retroCaptor.capture());
+        assertThat(retroCaptor.getValue().finalCommitSha()).isEmpty();
+    }
 }
