@@ -7,7 +7,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
+import guru.thomasweber.devagent.model.Pid;
 import guru.thomasweber.devagent.model.ProjectId;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.testutil.TaskRunMother;
@@ -64,10 +66,10 @@ class CrashRecoveryDetectorIT {
         TaskRun crashedTask = TaskRunMother.crashed("test-project-crash", "TASK-CRASH-01", TaskStatus.RED_TEST);
         persistenceService.saveTask(crashedTask);
 
-        Optional<TaskRun> result = crashDetector.findResumableTask("test-project-crash");
+        Optional<TaskRun> result = crashDetector.findResumableTask(ProjectId.fromCoordinate("test-project-crash"));
 
         assertThat(result).isPresent();
-        assertThat(result.get().taskId()).isEqualTo("TASK-CRASH-01");
+        assertThat(result.get().taskId()).isEqualTo(TaskId.of("TASK-CRASH-01"));
         assertThat(result.get().status()).isEqualTo(TaskStatus.RED_TEST);
     }
 
@@ -79,14 +81,14 @@ class CrashRecoveryDetectorIT {
         TaskRun task = TaskRunMother.crashed("test-project-crash", "TASK-NO-WORKTREE", TaskStatus.RED_TEST);
         persistenceService.saveTask(task);
 
-        Optional<TaskRun> result = crashDetector.findResumableTask("test-project-crash");
+        Optional<TaskRun> result = crashDetector.findResumableTask(ProjectId.fromCoordinate("test-project-crash"));
         assertThat(result).isEmpty();
     }
 
     @Test
     @DisplayName("Given no tasks exist - when findResumableTask called - returns empty")
     void testNoTasksFound() {
-        Optional<TaskRun> result = crashDetector.findResumableTask("non-existent-project");
+        Optional<TaskRun> result = crashDetector.findResumableTask(ProjectId.fromCoordinate("non-existent-project"));
         assertThat(result).isEmpty();
     }
 
@@ -95,13 +97,14 @@ class CrashRecoveryDetectorIT {
     void testActiveTaskWithRunningPid() throws IOException {
         createWorktree("TASK-ACTIVE-01");
 
+        ProjectId activeProject = ProjectId.fromCoordinate("active-project");
         TaskRun activeTask = TaskRunMother.active("TASK-ACTIVE-01")
             .toBuilder()
-            .projectId("active-project")
+            .projectId(activeProject)
             .build();
         persistenceService.saveTask(activeTask);
 
-        Optional<TaskRun> result = crashDetector.findResumableTask("active-project");
+        Optional<TaskRun> result = crashDetector.findResumableTask(activeProject);
         assertThat(result).isEmpty();
     }
 
@@ -113,14 +116,15 @@ class CrashRecoveryDetectorIT {
         createWorktree("TASK-RUNNING");
         deleteWorktree("TASK-PRUNED");
 
+        ProjectId multiProject = ProjectId.fromCoordinate("multi-project");
         Instant now = Instant.now();
 
         // Older crashed task
         TaskRun taskA = TaskRunMother.builder("TASK-CRASH-A")
-            .projectId("multi-project")
+            .projectId(multiProject)
             .status(TaskStatus.PLANNING)
             .currentPhase("PLANNING")
-            .pid(TaskRunMother.DEAD_PID - 1)
+            .pid(Pid.of(TaskRunMother.DEAD_PID.value() - 1))
             .createdAt(now.minusSeconds(100))
             .updatedAt(now.minusSeconds(80))
             .build();
@@ -128,7 +132,7 @@ class CrashRecoveryDetectorIT {
 
         // Newer crashed task
         TaskRun taskB = TaskRunMother.builder("TASK-CRASH-B")
-            .projectId("multi-project")
+            .projectId(multiProject)
             .status(TaskStatus.RED_TEST)
             .currentPhase("RED_TEST")
             .pid(TaskRunMother.DEAD_PID)
@@ -140,7 +144,7 @@ class CrashRecoveryDetectorIT {
         // Running task
         TaskRun taskRunning = TaskRunMother.active("TASK-RUNNING")
             .toBuilder()
-            .projectId("multi-project")
+            .projectId(multiProject)
             .createdAt(now.minusSeconds(10))
             .updatedAt(now)
             .build();
@@ -148,21 +152,21 @@ class CrashRecoveryDetectorIT {
 
         // Task with missing worktree
         TaskRun taskPruned = TaskRunMother.builder("TASK-PRUNED")
-            .projectId("multi-project")
+            .projectId(multiProject)
             .status(TaskStatus.VERIFYING)
             .currentPhase("VERIFYING")
-            .pid(TaskRunMother.DEAD_PID - 2)
+            .pid(Pid.of(TaskRunMother.DEAD_PID.value() - 2))
             .createdAt(now.minusSeconds(30))
             .updatedAt(now.minusSeconds(10))
             .build();
         persistenceService.saveTask(taskPruned);
 
-        List<TaskRun> resumable = crashDetector.findAllResumableTasks("multi-project");
+        List<TaskRun> resumable = crashDetector.findAllResumableTasks(multiProject);
 
         assertThat(resumable)
             .hasSize(2)
             .extracting(TaskRun::taskId)
-            .containsExactly("TASK-CRASH-B", "TASK-CRASH-A"); // Ordered by updatedAt desc
+            .containsExactly(TaskId.of("TASK-CRASH-B"), TaskId.of("TASK-CRASH-A")); // Ordered by updatedAt desc
     }
 
     @Test
@@ -173,15 +177,15 @@ class CrashRecoveryDetectorIT {
 
         ProjectId projectId = ProjectId.fromCoordinate("target-project");
 
-        TaskRun target = TaskRunMother.crashed(projectId.idString(), "TASK-TARGET", TaskStatus.GREEN_PATCH);
+        TaskRun target = TaskRunMother.crashed(projectId, "TASK-TARGET", TaskStatus.GREEN_PATCH);
         persistenceService.saveTask(target);
 
-        TaskRun noDir = TaskRunMother.crashed(projectId.idString(), "TASK-NO-DIR", TaskStatus.GREEN_PATCH);
+        TaskRun noDir = TaskRunMother.crashed(projectId, "TASK-NO-DIR", TaskStatus.GREEN_PATCH);
         persistenceService.saveTask(noDir);
 
         Optional<TaskRun> found = crashDetector.findResumableTaskById(projectId, "TASK-TARGET");
         assertThat(found).isPresent();
-        assertThat(found.get().taskId()).isEqualTo("TASK-TARGET");
+        assertThat(found.get().taskId()).isEqualTo(TaskId.of("TASK-TARGET"));
 
         Optional<TaskRun> missingDir = crashDetector.findResumableTaskById(projectId, "TASK-NO-DIR");
         assertThat(missingDir).isEmpty();
@@ -196,9 +200,10 @@ class CrashRecoveryDetectorIT {
         createWorktree("TASK-OLDER-CRASHED");
         createWorktree("TASK-NEWER-ACTIVE");
 
+        ProjectId concurrentProject = ProjectId.fromCoordinate("concurrent-project");
         // Older crashed task
         TaskRun crashedTask = TaskRunMother.builder("TASK-OLDER-CRASHED")
-            .projectId("concurrent-project")
+            .projectId(concurrentProject)
             .status(TaskStatus.PLANNING)
             .currentPhase("PLANNING")
             .pid(TaskRunMother.DEAD_PID)
@@ -210,15 +215,15 @@ class CrashRecoveryDetectorIT {
         // Newer active running task
         TaskRun activeTask = TaskRunMother.active("TASK-NEWER-ACTIVE")
             .toBuilder()
-            .projectId("concurrent-project")
+            .projectId(concurrentProject)
             .createdAt(Instant.now().minusSeconds(30))
             .updatedAt(Instant.now())
             .build();
         persistenceService.saveTask(activeTask);
 
-        Optional<TaskRun> result = crashDetector.findResumableTask("concurrent-project");
+        Optional<TaskRun> result = crashDetector.findResumableTask(concurrentProject);
         assertThat(result).isPresent();
-        assertThat(result.get().taskId()).isEqualTo("TASK-OLDER-CRASHED");
+        assertThat(result.get().taskId()).isEqualTo(TaskId.of("TASK-OLDER-CRASHED"));
     }
 
     @Test
@@ -226,17 +231,18 @@ class CrashRecoveryDetectorIT {
     void testCrashedTaskWithZeroPid() throws IOException {
         createWorktree("TASK-NULL-PID");
 
+        ProjectId nullPidProject = ProjectId.fromCoordinate("null-pid-project");
         TaskRun task = TaskRunMother.builder("TASK-NULL-PID")
-            .projectId("null-pid-project")
+            .projectId(nullPidProject)
             .status(TaskStatus.VERIFYING)
             .currentPhase("VERIFYING")
-            .pid(0L)
+            .pid(Pid.NONE)
             .build();
         persistenceService.saveTask(task);
 
-        Optional<TaskRun> result = crashDetector.findResumableTask("null-pid-project");
+        Optional<TaskRun> result = crashDetector.findResumableTask(nullPidProject);
         assertThat(result).isPresent();
-        assertThat(result.get().taskId()).isEqualTo("TASK-NULL-PID");
+        assertThat(result.get().taskId()).isEqualTo(TaskId.of("TASK-NULL-PID"));
     }
 
     @Test

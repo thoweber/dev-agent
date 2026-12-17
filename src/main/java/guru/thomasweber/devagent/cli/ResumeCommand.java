@@ -4,7 +4,6 @@ import io.quarkus.arc.Unremovable;
 import jakarta.enterprise.context.Dependent;
 import jakarta.inject.Inject;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
-import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.ChatMessage;
 import guru.thomasweber.devagent.model.Pid;
 import guru.thomasweber.devagent.model.ProjectId;
@@ -169,7 +168,7 @@ public class ResumeCommand extends BaseTaskCommand implements Callable<Integer> 
     private Integer handleExplicitResume(PrintWriter out, PrintWriter err, String targetTaskId) {
         Path repoRoot = resolveEffectiveRepoRoot();
         ProjectId projectId = resolveEffectiveProjectId(repoRoot);
-        Optional<TaskRun> taskOpt = persistenceService.findByProjectAndTask(projectId, targetTaskId);
+        Optional<TaskRun> taskOpt = persistenceService.findByProjectAndTask(projectId, TaskId.of(targetTaskId));
 
         if (taskOpt.isEmpty()) {
             err.println("[dev-agent] Task not found: " + targetTaskId);
@@ -197,26 +196,20 @@ public class ResumeCommand extends BaseTaskCommand implements Callable<Integer> 
                     .updatedAt(Instant.now())
                     .lastMessage(ChatMessage.of("Resumed detached worker"))
                     .build())
-                .orElseGet(() -> {
-                    TaskId safeTaskId = TaskId.of(targetTaskId);
-                    BranchName branchName = task.branch().isBlank()
-                        ? BranchName.forTask(safeTaskId)
-                        : BranchName.of(task.branch());
-                    return WorktreeState.builder()
-                        .taskId(safeTaskId)
-                        .projectId(parseProjectId(task.projectId()))
-                        .status(task.status())
-                        .pid(Pid.of(workerProcess.pid()))
-                        .pidStartedAt(workerProcess.startedAt().orElse(Instant.EPOCH))
-                        .branch(branchName)
-                        .worktreePath(resolveEffectiveWorktreeDir(repoRoot, targetTaskId))
-                        .startedAt(task.createdAt())
-                        .updatedAt(Instant.now())
-                        .lastMessage(ChatMessage.of("Resumed detached worker"))
-                        .build();
-                });
+                .orElseGet(() -> WorktreeState.builder()
+                    .taskId(task.taskId())
+                    .projectId(task.projectId())
+                    .status(task.status())
+                    .pid(Pid.of(workerProcess.pid()))
+                    .pidStartedAt(workerProcess.startedAt().orElse(Instant.EPOCH))
+                    .branch(task.branch())
+                    .worktreePath(resolveEffectiveWorktreeDir(repoRoot, targetTaskId))
+                    .startedAt(task.createdAt())
+                    .updatedAt(Instant.now())
+                    .lastMessage(ChatMessage.of("Resumed detached worker"))
+                    .build());
             socketService.writeHeartbeat(repoRoot, resumedState);
-            persistenceService.saveTask(task.toBuilder().pid(pid).updatedAt(Instant.now()).build());
+            persistenceService.saveTask(task.toBuilder().pid(Pid.of(pid)).updatedAt(Instant.now()).build());
             out.println(RESUMING_TASK_PREFIX + targetTaskId + " (PID " + pid + ")");
             return 0;
         }
@@ -225,22 +218,11 @@ public class ResumeCommand extends BaseTaskCommand implements Callable<Integer> 
         return 0;
     }
 
-    private static ProjectId parseProjectId(String raw) {
-        if (raw.isBlank()) {
-            return ProjectId.fromCoordinate("unknown");
-        }
-        try {
-            return ProjectId.fromString(raw);
-        } catch (IllegalArgumentException _) {
-            return ProjectId.fromCoordinate(raw);
-        }
-    }
-
     private Optional<String> validateTaskEligibility(Path repoRoot, TaskRun task, String targetTaskId) {
         if (task.status().isTerminal()) {
             return Optional.of("Task has already completed with status " + task.status());
         }
-        long pid = task.pid();
+        long pid = task.pid().value();
         if (isProcessStillRunning(repoRoot, targetTaskId, pid)) {
             return Optional.of("Process (PID " + pid + ") is still actively running.");
         }

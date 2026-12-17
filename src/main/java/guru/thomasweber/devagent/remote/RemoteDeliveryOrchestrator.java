@@ -2,17 +2,25 @@ package guru.thomasweber.devagent.remote;
 
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.CiCheckStatus;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.GitHubCoordinate;
 import guru.thomasweber.devagent.model.PullRequestRef;
 import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
+import guru.thomasweber.devagent.workspace.TargetDir;
 import guru.thomasweber.devagent.workspace.WorkspaceRulesLoader;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import lombok.Builder;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.ToString;
+import lombok.experimental.Accessors;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
@@ -69,33 +77,95 @@ public class RemoteDeliveryOrchestrator {
     }
 
     @RegisterForReflection
+    @Getter
+    @Accessors(fluent = true)
+    @EqualsAndHashCode
+    @ToString
     @Builder(toBuilder = true)
-    public record DeliveryRequest(
-        Path repoRoot,
-        Path worktreePath,
-        WorktreeState state,
-        String instruction,
-        String baseCommit,
-        String targetDir,
-        boolean offline,
-        DevAgentConfig config
-    ) {
+    public static final class DeliveryRequest {
+
+        private final Path repoRoot;
+        private final Path worktreePath;
+        private final WorktreeState state;
+        private final String instruction;
+        private final @Nullable CommitSha baseCommit;
+        private final TargetDir targetDir;
+        private final boolean offline;
+        private final DevAgentConfig config;
+
+        private DeliveryRequest(
+            Path repoRoot,
+            Path worktreePath,
+            WorktreeState state,
+            String instruction,
+            @Nullable CommitSha baseCommit,
+            TargetDir targetDir,
+            boolean offline,
+            DevAgentConfig config
+        ) {
+            this.repoRoot = repoRoot;
+            this.worktreePath = worktreePath;
+            this.state = state;
+            this.instruction = instruction;
+            this.baseCommit = baseCommit;
+            this.targetDir = targetDir;
+            this.offline = offline;
+            this.config = config;
+        }
+
+        public static DeliveryRequestBuilder builder() {
+            return new DeliveryRequestBuilder().targetDir(TargetDir.DEFAULT);
+        }
+
+        public Optional<CommitSha> baseCommit() {
+            return Optional.ofNullable(baseCommit);
+        }
     }
 
     @RegisterForReflection
+    @Getter
+    @Accessors(fluent = true)
     @Builder(toBuilder = true)
-    private record DeliveryContext(
-        Path repoRoot,
-        Path worktreePath,
-        GitHubCoordinate coordinate,
-        String token,
-        WorktreeState state,
-        String branch,
-        String rulesContext,
-        String baseCommit,
-        String targetDir,
-        DevAgentConfig config
-    ) {
+    private static final class DeliveryContext {
+
+        private final Path repoRoot;
+        private final Path worktreePath;
+        private final GitHubCoordinate coordinate;
+        private final String token;
+        private final WorktreeState state;
+        private final BranchName branch;
+        private final String rulesContext;
+        private final @Nullable CommitSha baseCommit;
+        private final TargetDir targetDir;
+        private final DevAgentConfig config;
+
+        private DeliveryContext(
+            Path repoRoot,
+            Path worktreePath,
+            GitHubCoordinate coordinate,
+            String token,
+            WorktreeState state,
+            BranchName branch,
+            String rulesContext,
+            @Nullable CommitSha baseCommit,
+            TargetDir targetDir,
+            DevAgentConfig config
+        ) {
+            this.repoRoot = repoRoot;
+            this.worktreePath = worktreePath;
+            this.coordinate = coordinate;
+            this.token = token;
+            this.state = state;
+            this.branch = branch;
+            this.rulesContext = rulesContext;
+            this.baseCommit = baseCommit;
+            this.targetDir = targetDir;
+            this.config = config;
+        }
+
+        private Optional<CommitSha> baseCommit() {
+            return Optional.ofNullable(baseCommit);
+        }
     }
 
     private sealed interface PreparationOutcome permits Prepared, Skipped {}
@@ -114,7 +184,7 @@ public class RemoteDeliveryOrchestrator {
         }
         phaseTracker.emitPhase(ctx.repoRoot(), ctx.state(), "PR_OPENING", "Pushing branch and opening Pull Request");
         gitWorktreeService.commitChanges(ctx.worktreePath(), "feat(" + ctx.state().taskId() + "): implement task changes");
-        gitWorktreeService.pushBranch(ctx.worktreePath(), ctx.branch());
+        gitWorktreeService.pushBranch(ctx.worktreePath(), ctx.branch().value());
         String initialPrSha = gitWorktreeService.resolveCurrentCommit(ctx.worktreePath());
         String headSha = initialPrSha;
 
@@ -124,7 +194,7 @@ public class RemoteDeliveryOrchestrator {
                 .token(ctx.token())
                 .headBranch(ctx.branch())
                 .githubConfig(ctx.config().delivery().github())
-                .taskId(ctx.state().taskId().value())
+                .taskId(ctx.state().taskId())
                 .story(request.instruction())
                 .build()
         );
@@ -195,9 +265,9 @@ public class RemoteDeliveryOrchestrator {
             .coordinate(coordOpt.get())
             .token(tokenOpt.get())
             .state(state)
-            .branch(state.branch().value())
+            .branch(state.branch())
             .rulesContext(rulesLoader.loadRulesContext(repoRoot))
-            .baseCommit(request.baseCommit())
+            .baseCommit(request.baseCommit().orElse(null))
             .targetDir(request.targetDir())
             .config(config)
             .build();
@@ -222,7 +292,7 @@ public class RemoteDeliveryOrchestrator {
                 .token(ctx.token())
                 .pullRequest(pr)
                 .branch(ctx.branch())
-                .headSha(headSha)
+                .headSha(CommitSha.of(headSha))
                 .rulesContext(ctx.rulesContext())
                 .targetDir(ctx.targetDir())
                 .deliveryConfig(ctx.config().delivery())
@@ -318,10 +388,10 @@ public class RemoteDeliveryOrchestrator {
                 .worktreePath(ctx.worktreePath())
                 .coordinate(ctx.coordinate())
                 .token(ctx.token())
-                .taskId(ctx.state().taskId().value())
+                .taskId(ctx.state().taskId())
                 .branch(ctx.branch())
-                .headSha(headSha)
-                .baseCommit(ctx.baseCommit())
+                .headSha(CommitSha.of(headSha))
+                .baseCommit(ctx.baseCommit().orElse(null))
                 .rulesContext(ctx.rulesContext())
                 .targetDir(ctx.targetDir())
                 .deliveryConfig(ctx.config().delivery())
@@ -342,11 +412,11 @@ public class RemoteDeliveryOrchestrator {
                 .worktreePath(ctx.worktreePath())
                 .coordinate(ctx.coordinate())
                 .githubToken(ctx.token())
-                .taskId(ctx.state().taskId().value())
+                .taskId(ctx.state().taskId())
                 .pullRequest(pr)
                 .branch(ctx.branch())
-                .headSha(headSha)
-                .baseCommit(ctx.baseCommit())
+                .headSha(CommitSha.of(headSha))
+                .baseCommit(ctx.baseCommit().orElse(null))
                 .rulesContext(ctx.rulesContext())
                 .targetDir(ctx.targetDir())
                 .sonarToken(sonarToken)

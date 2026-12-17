@@ -5,9 +5,12 @@ import guru.thomasweber.devagent.cognitive.LoopCircuitBreaker;
 import guru.thomasweber.devagent.cognitive.RemoteRemediationAiService;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.CiCheckStatus;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.LoopAction;
 import guru.thomasweber.devagent.model.PullRequestRef;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
 import guru.thomasweber.devagent.testutil.PullRequestRefMother;
 import guru.thomasweber.devagent.workspace.BackendBuildService;
@@ -370,22 +373,19 @@ class SonarCloudRemediationServiceTest {
               budget:
                 max-self-healing-retries: 1
             """);
-        SonarCloudRemediationService.SonarRemediationRequest blankTaskReq = createRequest(ciEnabled, PullRequestRefMother.draft(5L))
-            .toBuilder()
-            .taskId(" ")
-            .build();
+        SonarCloudRemediationService.SonarRemediationRequest localRejectReq = createRequest(ciEnabled, PullRequestRefMother.draft(5L));
 
-        SonarCloudRemediationService.SonarRemediationResult localReject = service.remediateIfNeeded(blankTaskReq);
+        SonarCloudRemediationService.SonarRemediationResult localReject = service.remediateIfNeeded(localRejectReq);
         assertThat(localReject.passed()).isFalse();
         assertThat(localReject.summary()).contains("rejected SonarCloud fix");
 
-        SonarCloudRemediationService.SonarRemediationResult postCiFail = service.remediateIfNeeded(blankTaskReq);
+        SonarCloudRemediationService.SonarRemediationResult postCiFail = service.remediateIfNeeded(localRejectReq);
         assertThat(postCiFail.passed()).isFalse();
         assertThat(postCiFail.summary()).isEqualTo("Post-Sonar CI failed");
     }
 
     @Test
-    @DisplayName("Given prolonged NONE status, null buildService/taskId, and ci-disabled push retry - when remediateIfNeeded runs - then handles fallbacks and pending cap")
+    @DisplayName("Given prolonged NONE status, null buildService, and ci-disabled push retry - when remediateIfNeeded runs - then handles fallbacks and pending cap")
     void givenProlongedNoneStatusAndFallbacks_whenRemediate_thenHandlesCleanly() {
         RemoteClientFactory factory = mock(RemoteClientFactory.class);
         SonarCloudRestClient sonarClient = mock(SonarCloudRestClient.class);
@@ -433,7 +433,7 @@ class SonarCloudRemediationServiceTest {
             adrRetriever, new VerifiedBranchPublisher(verifier, worktreeService), new SecretRedactionFilter(), d -> {}
         );
         SonarCloudRemediationService.SonarRemediationResult sleeperPass = sleeperService.remediateIfNeeded(
-            createRequest(sonarConfigWithRetries(2), PullRequestRefMother.draft(7L)).toBuilder().taskId("").build()
+            createRequest(sonarConfigWithRetries(2), PullRequestRefMother.draft(7L))
         );
         assertThat(sleeperPass.passed()).isTrue();
         assertThat(sleeperPass.headSha()).isEqualTo("sha-8");
@@ -460,21 +460,22 @@ class SonarCloudRemediationServiceTest {
     }
 
     private SonarCloudRemediationService.SonarRemediationRequest createRequest(DevAgentConfig config, PullRequestRef pr) {
-        return SonarCloudRemediationService.SonarRemediationRequest.builder()
+        SonarCloudRemediationService.SonarRemediationRequest request = SonarCloudRemediationService.SonarRemediationRequest.builder()
             .repoRoot(tempDir)
             .worktreePath(tempDir)
             .coordinate(GitHubCoordinateMother.githubCom())
             .githubToken("ghp_tok")
-            .taskId("TASK-SONAR-15")
+            .taskId(TaskId.of("TASK-SONAR-15"))
             .pullRequest(pr)
-            .branch("feature/TASK-15")
-            .headSha("sha-1")
-            .baseCommit("abc123")
+            .branch(BranchName.of("feature/TASK-15"))
+            .headSha(CommitSha.of("sha-1"))
+            .baseCommit(CommitSha.of("abc123"))
             .rulesContext("Rules")
-            .targetDir("target-agent")
             .sonarToken("squ_secret")
             .deliveryConfig(config.delivery())
             .budgetConfig(config.budget())
             .build();
+        assertThat(request.targetDir()).isEqualTo(TargetDir.DEFAULT);
+        return request;
     }
 }

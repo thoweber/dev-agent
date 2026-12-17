@@ -7,6 +7,9 @@ import jakarta.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.ProjectId;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStateChangeEvent;
 import guru.thomasweber.devagent.model.TaskStatus;
@@ -155,7 +158,7 @@ class StatePersistenceIT {
             TaskRunEntity.deleteAll();
 
             TaskRunEntity task = new TaskRunEntity();
-            task.projectId = "map-org/map-repo";
+            task.projectId = ProjectId.fromCoordinate("map-org/map-repo").idString();
             task.taskId = "TASK-MAP-01";
             task.status = TaskStatus.PLANNING;
             task.currentPhase = "PLANNING";
@@ -179,11 +182,13 @@ class StatePersistenceIT {
             task.persist();
         });
 
-        TaskRun domain = persistenceService.findByProjectAndTask("map-org/map-repo", "TASK-MAP-01").orElse(null);
+        TaskRun domain = persistenceService.findByProjectAndTask(
+            ProjectId.fromCoordinate("map-org/map-repo"), TaskId.of("TASK-MAP-01")
+        ).orElse(null);
         assertThat(domain).isNotNull();
-        assertThat(domain.projectId()).isEqualTo("map-org/map-repo");
-        assertThat(domain.taskId()).isEqualTo("TASK-MAP-01");
-        assertThat(domain.branch()).isEqualTo("feature/test");
+        assertThat(domain.projectId()).isEqualTo(ProjectId.fromCoordinate("map-org/map-repo"));
+        assertThat(domain.taskId()).isEqualTo(TaskId.of("TASK-MAP-01"));
+        assertThat(domain.branch()).isEqualTo(BranchName.of("feature/test"));
         assertThat(domain.steps()).hasSize(1);
         assertThat(domain.steps().get(0).toolName()).isEqualTo("compile");
         assertThat(domain.steps().get(0).outputSummary()).isEqualTo("Success");
@@ -209,13 +214,13 @@ class StatePersistenceIT {
         QuarkusTransaction.requiringNew().run(() -> {
             persistenceService.deleteAll();
             TaskRun taskRun = TaskRunMother.builder("TASK-SAVE-IT")
-                .projectId("it-org/it-repo")
+                .projectId(ProjectId.fromCoordinate("it-org/it-repo"))
                 .status(TaskStatus.GREEN_PATCH)
                 .currentPhase("GREEN_PATCH")
                 .build();
             TaskRun saved = persistenceService.saveTask(taskRun);
             assertThat(saved).isNotNull();
-            assertThat(saved.taskId()).isEqualTo("TASK-SAVE-IT");
+            assertThat(saved.taskId()).isEqualTo(TaskId.of("TASK-SAVE-IT"));
 
             persistenceService.deleteAll();
         });

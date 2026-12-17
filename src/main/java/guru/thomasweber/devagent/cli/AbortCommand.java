@@ -3,6 +3,7 @@ package guru.thomasweber.devagent.cli;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.ChatMessage;
 import guru.thomasweber.devagent.model.ProjectId;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorkerProcess;
@@ -75,11 +76,12 @@ public class AbortCommand extends BaseTaskCommand {
 
         Optional<WorktreeState> socketOpt = socketService.readState(repoRoot, trimmedId);
         ProjectId projectId = projectResolver.resolveForPath(repoRoot);
-        Optional<TaskRun> persistedOpt = findPersistedSafely(projectId.idString(), trimmedId);
+        TaskId safeTaskId = TaskId.of(trimmedId);
+        Optional<TaskRun> persistedOpt = findPersistedSafely(projectId, safeTaskId);
 
         Optional<WorkerProcess> processOpt = socketOpt
             .flatMap(WorkerProcess::fromState)
-            .or(() -> persistedOpt.flatMap(run -> WorkerProcess.fromPid(run.pid())));
+            .or(() -> persistedOpt.flatMap(run -> WorkerProcess.fromPid(run.pid().value())));
         processOpt.ifPresent(process -> process.terminateGracefully(Duration.ofMillis(100)));
 
         if (socketOpt.isPresent()) {
@@ -97,12 +99,12 @@ public class AbortCommand extends BaseTaskCommand {
             saveAbortedTaskSafely(abortedRun);
             abortedRunOpt = Optional.of(abortedRun);
         } else if (socketOpt.isPresent()) {
-            abortedRunOpt = Optional.of(abortedRunFromSocket(projectId, trimmedId, socketOpt.get()));
+            abortedRunOpt = Optional.of(abortedRunFromSocket(projectId, safeTaskId, socketOpt.get()));
         }
         abortedRunOpt.ifPresent(abortedRun -> syncAbortJournalSafely(repoRoot, abortedRun));
 
         String branch = socketOpt.map(state -> state.branch().value())
-            .orElseGet(() -> persistedOpt.map(TaskRun::branch).orElse(""));
+            .orElseGet(() -> persistedOpt.map(run -> run.branch().value()).orElse(""));
         worktreeService.removeWorktree(repoRoot, trimmedId, deleteBranch, branch);
     }
 
@@ -114,20 +116,20 @@ public class AbortCommand extends BaseTaskCommand {
             .build();
     }
 
-    private TaskRun abortedRunFromSocket(ProjectId projectId, String trimmedId, WorktreeState socketState) {
+    private TaskRun abortedRunFromSocket(ProjectId projectId, TaskId taskId, WorktreeState socketState) {
         return TaskRun.builder()
-            .projectId(projectId.idString())
-            .taskId(trimmedId)
+            .projectId(projectId)
+            .taskId(taskId)
             .status(TaskStatus.ABORTED)
             .currentPhase(TaskStatus.ABORTED.name())
-            .branch(socketState.branch().value())
-            .pid(socketState.pid().value())
+            .branch(socketState.branch())
+            .pid(socketState.pid())
             .createdAt(socketState.startedAt())
             .updatedAt(Instant.now())
             .build();
     }
 
-    private Optional<TaskRun> findPersistedSafely(String projectId, String targetTaskId) {
+    private Optional<TaskRun> findPersistedSafely(ProjectId projectId, TaskId targetTaskId) {
         try {
             return persistenceService.findByProjectAndTask(projectId, targetTaskId);
         } catch (RuntimeException _) {

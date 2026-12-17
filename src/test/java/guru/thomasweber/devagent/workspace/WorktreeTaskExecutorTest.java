@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.workspace;
 
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskRun;
@@ -52,13 +53,13 @@ class WorktreeTaskExecutorTest {
         when(buildService.compile(worktreeDir, "", TargetDir.of("target-custom")))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
         TaskRun existing = TaskRunMother.builder("TASK-EX-1")
-            .branch("feature/TASK-EX-1-demo")
-            .baseCommit("")
+            .branch(BranchName.of("feature/TASK-EX-1-demo"))
+            .baseCommit(null)
             .checkpointStash("")
             .userStory("Original story")
             .retryCount(3)
             .build();
-        when(persistenceService.findByProjectAndTask(ProjectId.fromCoordinate("proj-1").idString(), "TASK-EX-1")).thenReturn(Optional.of(existing));
+        when(persistenceService.findByProjectAndTask(ProjectId.fromCoordinate("proj-1"), TaskId.of("TASK-EX-1"))).thenReturn(Optional.of(existing));
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
 
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
@@ -74,10 +75,10 @@ class WorktreeTaskExecutorTest {
             .branch(BranchName.of("feature/TASK-EX-1-demo"))
             .build();
         WorktreeAllocation allocation = WorktreeAllocation.builder()
-            .taskId("TASK-EX-1")
-            .branch("feature/TASK-EX-1-demo")
+            .taskId(TaskId.of("TASK-EX-1"))
+            .branch(BranchName.of("feature/TASK-EX-1-demo"))
             .worktreePath(worktreeDir)
-            .baseCommit("commit-1")
+            .baseCommit(CommitSha.of("commit-1"))
             .checkpointStash("stash-1")
             .hydrated(true)
             .build();
@@ -103,7 +104,7 @@ class WorktreeTaskExecutorTest {
 
         ArgumentCaptor<TaskRun> savedCaptor = ArgumentCaptor.forClass(TaskRun.class);
         verify(persistenceService).saveTask(savedCaptor.capture());
-        assertThat(savedCaptor.getValue().baseCommit()).isEqualTo("commit-1");
+        assertThat(savedCaptor.getValue().baseCommit()).contains(CommitSha.of("commit-1"));
         assertThat(savedCaptor.getValue().checkpointStash()).isEqualTo("stash-1");
         assertThat(savedCaptor.getValue().userStory()).isEqualTo("Original story");
         assertThat(savedCaptor.getValue().retryCount()).isEqualTo(3);
@@ -129,7 +130,7 @@ class WorktreeTaskExecutorTest {
         when(buildService.compile(worktreeDir, "", TargetDir.DEFAULT))
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(2).build())
             .thenThrow(new IllegalStateException("compile exploded token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234"));
-        when(persistenceService.findByProjectAndTask(ProjectId.fromCoordinate("proj-1").idString(), "TASK-EX-2")).thenReturn(Optional.empty());
+        when(persistenceService.findByProjectAndTask(ProjectId.fromCoordinate("proj-1"), TaskId.of("TASK-EX-2"))).thenReturn(Optional.empty());
         when(persistenceService.saveTask(any(TaskRun.class))).thenThrow(new IllegalStateException("db offline"));
 
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
@@ -234,20 +235,20 @@ class WorktreeTaskExecutorTest {
 
         // Merge with existing baseCommit/checkpointStash + explicit instruction, and createNewRun with allocation
         TaskRun populatedExisting = TaskRunMother.builder("TASK-SPI-1")
-            .baseCommit("existing-base")
+            .baseCommit(CommitSha.of("existing-base"))
             .checkpointStash("existing-stash")
             .userStory("Old story")
             .build();
-        when(persistenceService.findByProjectAndTask(ProjectId.fromCoordinate("proj-spi").idString(), "TASK-SPI-1"))
+        when(persistenceService.findByProjectAndTask(ProjectId.fromCoordinate("proj-spi"), TaskId.of("TASK-SPI-1")))
             .thenReturn(Optional.of(populatedExisting))
             .thenReturn(Optional.empty());
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
 
         WorktreeAllocation spiAllocation = WorktreeAllocation.builder()
-            .taskId("TASK-SPI-1")
-            .branch("feature/TASK-SPI-1-alloc")
+            .taskId(TaskId.of("TASK-SPI-1"))
+            .branch(BranchName.of("feature/TASK-SPI-1-alloc"))
             .worktreePath(worktreeDir)
-            .baseCommit("alloc-base")
+            .baseCommit(CommitSha.of("alloc-base"))
             .checkpointStash("alloc-stash")
             .hydrated(true)
             .build();
@@ -280,39 +281,41 @@ class WorktreeTaskExecutorTest {
         );
         WorktreeState state = WorktreeStateMother.builder("TASK-BASE").projectId(ProjectId.fromCoordinate("proj-b")).build();
         WorktreeAllocation allocWithBase = WorktreeAllocation.builder()
-            .taskId("TASK-BASE")
-            .branch("feature/TASK-BASE")
+            .taskId(TaskId.of("TASK-BASE"))
+            .branch(BranchName.of("feature/TASK-BASE"))
             .worktreePath(tempDir)
-            .baseCommit("alloc-sha")
+            .baseCommit(CommitSha.of("alloc-sha"))
             .build();
 
         // request.baseCommit takes priority, then allocation.baseCommit, then persisted TaskRun, then Git HEAD
         assertThat(executor.resolveEffectiveBaseCommit(
-            WorktreeTaskExecutor.ExecutionRequest.builder().initialState(state).baseCommit("req-sha").build(), state, tempDir
-        )).contains("req-sha");
+            WorktreeTaskExecutor.ExecutionRequest.builder().initialState(state).baseCommit(CommitSha.of("req-sha")).build(), state, tempDir
+        )).contains(CommitSha.of("req-sha"));
         assertThat(executor.resolveEffectiveBaseCommit(
             WorktreeTaskExecutor.ExecutionRequest.builder().allocation(allocWithBase).build(), state, tempDir
-        )).contains("alloc-sha");
+        )).contains(CommitSha.of("alloc-sha"));
 
-        when(persistence.findByProjectAndTask(ProjectId.fromCoordinate("proj-b").idString(), "TASK-BASE"))
-            .thenReturn(Optional.of(TaskRunMother.builder("TASK-BASE").baseCommit("db-sha").build()))
+        ProjectId projB = ProjectId.fromCoordinate("proj-b");
+        TaskId taskBase = TaskId.of("TASK-BASE");
+        when(persistence.findByProjectAndTask(projB, taskBase))
+            .thenReturn(Optional.of(TaskRunMother.builder("TASK-BASE").baseCommit(CommitSha.of("db-sha")).build()))
             .thenThrow(new IllegalStateException("db unavailable"))
             .thenReturn(Optional.empty());
         assertThat(executor.resolveEffectiveBaseCommit(
-            WorktreeTaskExecutor.ExecutionRequest.builder().initialState(state).baseCommit("  ").build(), state, tempDir
-        )).contains("db-sha");
+            WorktreeTaskExecutor.ExecutionRequest.builder().initialState(state).baseCommit(null).build(), state, tempDir
+        )).contains(CommitSha.of("db-sha"));
 
         when(gitService.isGitRepository(tempDir)).thenReturn(true);
         when(gitService.resolveCurrentCommit(tempDir))
             .thenReturn("head-sha")
             .thenReturn("   ")
             .thenThrow(new IllegalStateException("git error"));
-        assertThat(executor.resolveBaseCommit("proj-b", "TASK-BASE", tempDir)).contains("head-sha");
-        assertThat(executor.resolveBaseCommit("proj-b", "TASK-BASE", tempDir)).isEmpty();
+        assertThat(executor.resolveBaseCommit(projB, taskBase, tempDir)).contains(CommitSha.of("head-sha"));
+        assertThat(executor.resolveBaseCommit(projB, taskBase, tempDir)).isEmpty();
         assertThat(executor.resolveCommitSafely(tempDir, "fallback-sha")).isEqualTo("fallback-sha");
 
         when(gitService.commitChanges(any(), any())).thenThrow(new IllegalStateException("nothing to commit"));
-        executor.commitPendingLocalChangesSafely(tempDir, "TASK-BASE");
+        executor.commitPendingLocalChangesSafely(tempDir, TaskId.of("TASK-BASE"));
 
         GitWorktreeService nonGitRepoService = mock(GitWorktreeService.class);
         when(nonGitRepoService.isGitRepository(tempDir)).thenReturn(false);
@@ -326,8 +329,8 @@ class WorktreeTaskExecutorTest {
             mock(TaskPersistenceService.class),
             nonGitRepoService
         );
-        withoutGit.commitPendingLocalChangesSafely(tempDir, "TASK-BASE");
+        withoutGit.commitPendingLocalChangesSafely(tempDir, TaskId.of("TASK-BASE"));
         assertThat(withoutGit.resolveCommitSafely(tempDir, "fallback-only")).isEqualTo("fallback-only");
-        assertThat(withoutGit.resolveBaseCommit("proj-b", "TASK-BASE", tempDir)).isEmpty();
+        assertThat(withoutGit.resolveBaseCommit(projB, taskBase, tempDir)).isEmpty();
     }
 }

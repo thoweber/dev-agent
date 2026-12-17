@@ -14,11 +14,17 @@ import guru.thomasweber.devagent.model.CiCheckStatus;
 import guru.thomasweber.devagent.model.DeliveryDuration;
 import guru.thomasweber.devagent.model.GitHubCoordinate;
 import guru.thomasweber.devagent.model.LoopAction;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.tool.CodeWorkspaceTools;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import lombok.Builder;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.ToString;
+import lombok.experimental.Accessors;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.time.Clock;
@@ -103,21 +109,61 @@ public class RemoteCiHealingService {
     }
 
     @RegisterForReflection
+    @Getter
+    @Accessors(fluent = true)
+    @EqualsAndHashCode
+    @ToString
     @Builder(toBuilder = true)
-    public record CiHealingRequest(
-        Path repoRoot,
-        Path worktreePath,
-        GitHubCoordinate coordinate,
-        String token,
-        String taskId,
-        String branch,
-        String headSha,
-        String baseCommit,
-        String rulesContext,
-        String targetDir,
-        DevAgentConfig.DeliveryConfig deliveryConfig,
-        DevAgentConfig.BudgetConfig budgetConfig
-    ) {
+    public static final class CiHealingRequest {
+
+        private final Path repoRoot;
+        private final Path worktreePath;
+        private final GitHubCoordinate coordinate;
+        private final String token;
+        private final TaskId taskId;
+        private final BranchName branch;
+        private final CommitSha headSha;
+        private final @Nullable CommitSha baseCommit;
+        private final String rulesContext;
+        private final TargetDir targetDir;
+        private final DevAgentConfig.DeliveryConfig deliveryConfig;
+        private final DevAgentConfig.BudgetConfig budgetConfig;
+
+        private CiHealingRequest(
+            Path repoRoot,
+            Path worktreePath,
+            GitHubCoordinate coordinate,
+            String token,
+            TaskId taskId,
+            BranchName branch,
+            CommitSha headSha,
+            @Nullable CommitSha baseCommit,
+            String rulesContext,
+            TargetDir targetDir,
+            DevAgentConfig.DeliveryConfig deliveryConfig,
+            DevAgentConfig.BudgetConfig budgetConfig
+        ) {
+            this.repoRoot = repoRoot;
+            this.worktreePath = worktreePath;
+            this.coordinate = coordinate;
+            this.token = token;
+            this.taskId = taskId;
+            this.branch = branch;
+            this.headSha = headSha;
+            this.baseCommit = baseCommit;
+            this.rulesContext = rulesContext;
+            this.targetDir = targetDir;
+            this.deliveryConfig = deliveryConfig;
+            this.budgetConfig = budgetConfig;
+        }
+
+        public static CiHealingRequestBuilder builder() {
+            return new CiHealingRequestBuilder().targetDir(TargetDir.DEFAULT);
+        }
+
+        public Optional<CommitSha> baseCommit() {
+            return Optional.ofNullable(baseCommit);
+        }
     }
 
     @RegisterForReflection
@@ -141,7 +187,7 @@ public class RemoteCiHealingService {
         if (!ciConfig.enabled()) {
             return CiHealingResult.builder()
                 .status(CiCheckStatus.PASSED)
-                .headSha(request.headSha())
+                .headSha(request.headSha().value())
                 .turnsUsed(0)
                 .summary("Remote CI polling disabled by configuration.")
                 .build();
@@ -157,21 +203,21 @@ public class RemoteCiHealingService {
             .orElse(_ -> true);
         int maxTurns = Math.max(0, request.budgetConfig().maxSelfHealingRetries());
 
-        String currentSha = request.headSha();
+        CommitSha currentSha = request.headSha();
         int turnsUsed = 0;
 
         while (true) {
             PollOutcome poll = pollCheckRunsUntilDone(
-                request.coordinate(), request.token(), currentSha, jobNameFilter, timeout, pollInterval
+                request.coordinate(), request.token(), currentSha.value(), jobNameFilter, timeout, pollInterval
             );
             if (poll.status() == CiCheckStatus.PASSED) {
-                return buildResult(CiCheckStatus.PASSED, currentSha, turnsUsed, "All remote CI checks passed.");
+                return buildResult(CiCheckStatus.PASSED, currentSha.value(), turnsUsed, "All remote CI checks passed.");
             }
             if (poll.status() == CiCheckStatus.TIMED_OUT) {
-                return buildResult(CiCheckStatus.TIMED_OUT, currentSha, turnsUsed, "Timed out waiting for remote CI checks on " + currentSha);
+                return buildResult(CiCheckStatus.TIMED_OUT, currentSha.value(), turnsUsed, "Timed out waiting for remote CI checks on " + currentSha.value());
             }
             if (turnsUsed >= maxTurns) {
-                return buildResult(CiCheckStatus.FAILED, currentSha, turnsUsed, "Remote CI failed and self-healing retries (" + maxTurns + ") exhausted.");
+                return buildResult(CiCheckStatus.FAILED, currentSha.value(), turnsUsed, "Remote CI failed and self-healing retries (" + maxTurns + ") exhausted.");
             }
 
             switch (executeHealingTurn(request, poll.failingRuns(), currentSha, turnsUsed + 1)) {
@@ -188,21 +234,21 @@ public class RemoteCiHealingService {
 
     private sealed interface TurnOutcome permits ContinueHealing, TerminalHealing {}
 
-    private record ContinueHealing(int turnsUsed, String nextSha) implements TurnOutcome {}
+    private record ContinueHealing(int turnsUsed, CommitSha nextSha) implements TurnOutcome {}
 
     private record TerminalHealing(CiHealingResult result) implements TurnOutcome {}
 
     private TurnOutcome executeHealingTurn(
         CiHealingRequest request,
         List<CiCheckRun> failingRuns,
-        String currentSha,
+        CommitSha currentSha,
         int attemptNumber
     ) {
         String failureContext = collectFailureLogs(request.coordinate(), request.token(), failingRuns, request.worktreePath());
-        LoopAction breakerAction = circuitBreaker.recordFailure(request.taskId(), failureContext, request.worktreePath());
+        LoopAction breakerAction = circuitBreaker.recordFailure(request.taskId().value(), failureContext, request.worktreePath());
         if (breakerAction == LoopAction.TRIP_AND_HALT) {
             return new TerminalHealing(
-                buildResult(CiCheckStatus.FAILED, currentSha, attemptNumber - 1, "LoopCircuitBreaker tripped during CI self-healing.")
+                buildResult(CiCheckStatus.FAILED, currentSha.value(), attemptNumber - 1, "LoopCircuitBreaker tripped during CI self-healing.")
             );
         }
         String enrichedFailure = applyCircuitBreakerWarning(breakerAction, failureContext);
@@ -216,28 +262,28 @@ public class RemoteCiHealingService {
         VerifiedBranchPublisher.VerificationOutcome commitOutcome = branchPublisher.verifyCommitAndPush(
             VerifiedBranchPublisher.PublishRequest.builder()
                 .worktreePath(request.worktreePath())
-                .targetDir(TargetDir.of(request.targetDir()))
-                .currentSha(CommitSha.of(currentSha))
+                .targetDir(request.targetDir())
+                .currentSha(currentSha)
                 .formattedAdrs(formattedAdrs)
                 .commitMessage(CommitMessage.of("fix(ci): resolve remote build failure (attempt " + attemptNumber + ")"))
-                .branch(BranchName.of(request.branch()))
+                .branch(request.branch())
                 .build()
         );
         if (commitOutcome == VerifiedBranchPublisher.VerificationOutcome.REJECTED_ROLLED_BACK) {
             if (attemptNumber >= maxTurns) {
                 return new TerminalHealing(
-                    buildResult(CiCheckStatus.FAILED, currentSha, attemptNumber, "Local verification or ArchitectGatekeeper rejected CI fix.")
+                    buildResult(CiCheckStatus.FAILED, currentSha.value(), attemptNumber, "Local verification or ArchitectGatekeeper rejected CI fix.")
                 );
             }
             return new ContinueHealing(attemptNumber, currentSha);
         }
         if (commitOutcome == VerifiedBranchPublisher.VerificationOutcome.NO_CHANGES) {
             return new TerminalHealing(
-                buildResult(CiCheckStatus.FAILED, currentSha, attemptNumber, "AI remediation produced no workspace changes for failing CI.")
+                buildResult(CiCheckStatus.FAILED, currentSha.value(), attemptNumber, "AI remediation produced no workspace changes for failing CI.")
             );
         }
-        String updatedSha = branchPublisher.resolveCurrentCommit(request.worktreePath()).value();
-        circuitBreaker.recordSuccess(request.taskId());
+        CommitSha updatedSha = branchPublisher.resolveCurrentCommit(request.worktreePath());
+        circuitBreaker.recordSuccess(request.taskId().value());
         return new ContinueHealing(attemptNumber, updatedSha);
     }
 

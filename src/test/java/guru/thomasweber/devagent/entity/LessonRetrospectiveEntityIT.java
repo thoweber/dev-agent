@@ -1,9 +1,12 @@
 package guru.thomasweber.devagent.entity;
 
 import guru.thomasweber.devagent.model.CognitivePhase;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.LessonRetrospective;
 import guru.thomasweber.devagent.model.MetricLog;
+import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.RuleOutcome;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.testutil.LessonRetrospectiveMother;
 import guru.thomasweber.devagent.testutil.MetricLogMother;
@@ -57,7 +60,7 @@ class LessonRetrospectiveEntityIT {
 
         LessonRetrospective saved = retrospectivePersistenceService.saveRetrospective(
             LessonRetrospectiveMother.builder("TASK-RETRO-1")
-                .projectId("proj-it-1")
+                .projectId(ProjectId.fromCoordinate("proj-it-1"))
                 .taskRunId(taskRunId)
                 .prNumber(77)
                 .remoteRemediationTurns(2)
@@ -68,7 +71,9 @@ class LessonRetrospectiveEntityIT {
         );
 
         assertThat(saved.id()).isNotNull();
-        Optional<LessonRetrospective> found = retrospectivePersistenceService.findByProjectAndTask("proj-it-1", "TASK-RETRO-1");
+        Optional<LessonRetrospective> found = retrospectivePersistenceService.findByProjectAndTask(
+            ProjectId.fromCoordinate("proj-it-1"), TaskId.of("TASK-RETRO-1")
+        );
         assertThat(found).isPresent();
         assertThat(found.get().ruleOutcome()).isEqualTo(RuleOutcome.PROPOSED_NEW);
         assertThat(found.get().prNumber()).isEqualTo(77);
@@ -81,7 +86,9 @@ class LessonRetrospectiveEntityIT {
 
         // Verify ON DELETE CASCADE removes child lesson_retrospectives row when TaskRunEntity is deleted
         QuarkusTransaction.requiringNew().run(() -> TaskRunEntity.deleteById(taskRunId));
-        assertThat(retrospectivePersistenceService.findByProjectAndTask("proj-it-1", "TASK-RETRO-1")).isEmpty();
+        assertThat(retrospectivePersistenceService.findByProjectAndTask(
+            ProjectId.fromCoordinate("proj-it-1"), TaskId.of("TASK-RETRO-1")
+        )).isEmpty();
     }
 
     @Test
@@ -133,12 +140,12 @@ class LessonRetrospectiveEntityIT {
         });
 
         LessonRetrospective saved = retrospectivePersistenceService.saveRetrospective(
-            LessonRetrospectiveMother.builder("T".repeat(150))
-                .projectId("P".repeat(150))
+            LessonRetrospectiveMother.builder("T".repeat(64))
+                .projectId(ProjectId.fromCoordinate("P".repeat(150)))
                 .taskRunId(taskRunId)
-                .firstCandidateSha("A".repeat(80))
-                .initialPrSha("B".repeat(80))
-                .finalCommitSha("C".repeat(80))
+                .firstCandidateSha(CommitSha.of("A".repeat(80)))
+                .initialPrSha(CommitSha.of("B".repeat(80)))
+                .finalCommitSha(CommitSha.of("C".repeat(80)))
                 .rootCauseCategory("R".repeat(90))
                 .triggerSource("S".repeat(160))
                 .affectedPaths("F".repeat(600))
@@ -150,11 +157,11 @@ class LessonRetrospectiveEntityIT {
         );
 
         assertThat(saved.id()).isNotNull();
-        assertThat(saved.projectId()).hasSize(128);
-        assertThat(saved.taskId()).hasSize(128);
-        assertThat(saved.firstCandidateSha()).hasSize(64);
-        assertThat(saved.initialPrSha()).hasSize(64);
-        assertThat(saved.finalCommitSha()).hasSize(64);
+        assertThat(saved.projectId()).isEqualTo(ProjectId.fromCoordinate("P".repeat(150)));
+        assertThat(saved.taskId()).isEqualTo(TaskId.of("T".repeat(64)));
+        assertThat(saved.firstCandidateSha().orElseThrow().value()).hasSize(64);
+        assertThat(saved.initialPrSha().orElseThrow().value()).hasSize(64);
+        assertThat(saved.finalCommitSha().orElseThrow().value()).hasSize(64);
         assertThat(saved.rootCauseCategory()).hasSize(64);
         assertThat(saved.triggerSource()).hasSize(128);
         assertThat(saved.affectedPaths()).hasSize(512);

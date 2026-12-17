@@ -2,7 +2,6 @@ package guru.thomasweber.devagent.cli;
 
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
-import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.ChatMessage;
 import guru.thomasweber.devagent.model.ImplementationPlan;
 import guru.thomasweber.devagent.model.Pid;
@@ -156,7 +155,7 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
             .status(TaskStatus.PLANNING)
             .pid(Pid.of(currentProcess.pid()))
             .pidStartedAt(currentProcess.startedAt().orElse(Instant.EPOCH))
-            .branch(BranchName.of(allocation.branch()))
+            .branch(allocation.branch())
             .worktreePath(allocation.worktreePath())
             .startedAt(now)
             .updatedAt(now)
@@ -181,8 +180,8 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
     ) {
         lifecycleCoordinator.persistTaskRun(initialState, allocation, instruction);
         int verbosityCount = getVerbosityCount();
-        long childPid = workerLauncher.launchWorker(repoRoot, allocation.taskId(), instruction, verbosityCount, offline);
-        Optional<WorktreeState> currentSocket = socketService.readState(repoRoot, allocation.taskId());
+        long childPid = workerLauncher.launchWorker(repoRoot, allocation.taskId().value(), instruction, verbosityCount, offline);
+        Optional<WorktreeState> currentSocket = socketService.readState(repoRoot, allocation.taskId().value());
         boolean stillInitialPlanning = currentSocket
             .map(state -> state.status() == TaskStatus.PLANNING && Objects.equals(state.pid(), initialState.pid()))
             .orElse(true);

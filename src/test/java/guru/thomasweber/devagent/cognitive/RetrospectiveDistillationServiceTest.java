@@ -6,9 +6,12 @@ import dev.langchain4j.model.output.TokenUsage;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.model.ArchitecturalRecord;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.LessonRetrospective;
 import guru.thomasweber.devagent.model.PostMortemVerdict;
+import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.RuleOutcome;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.testutil.PostMortemVerdictMother;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.WorkspaceContextResolver;
@@ -44,13 +47,10 @@ class RetrospectiveDistillationServiceTest {
         return RetrospectiveDistillationService.DistillationRequest.builder()
             .repoRoot(tempDir)
             .worktreePath(tempDir)
-            .projectId("proj-1")
+            .projectId(ProjectId.fromCoordinate("proj-1"))
             .taskRunId(0L)
-            .taskId(taskId)
+            .taskId(TaskId.of(taskId))
             .prNumber(0)
-            .firstCandidateSha("")
-            .initialPrSha("")
-            .finalCommitSha("")
             .triggerSources(List.of())
             .remediationNotes(List.of())
             .config(learningConfig);
@@ -66,9 +66,9 @@ class RetrospectiveDistillationServiceTest {
         DevAgentConfig config = configLoader.loadFromYaml("");
         RetrospectiveDistillationService.DistillationRequest request = baseRequest("TASK-CLEAN", config.learning())
             .taskRunId(1L)
-            .firstCandidateSha("aaaa")
-            .initialPrSha("aaaa")
-            .finalCommitSha("aaaa")
+            .firstCandidateSha(CommitSha.of("aaaa"))
+            .initialPrSha(CommitSha.of("aaaa"))
+            .finalCommitSha(CommitSha.of("aaaa"))
             .internalReviewTurns(0)
             .remoteRemediationTurns(0)
             .build();
@@ -108,13 +108,13 @@ class RetrospectiveDistillationServiceTest {
             RetrospectiveDistillationService.DistillationRequest.builder()
                 .repoRoot(tempDir)
                 .worktreePath(tempDir)
-                .projectId("proj-1")
+                .projectId(ProjectId.fromCoordinate("proj-1"))
                 .taskRunId(2L)
-                .taskId("TASK-502")
+                .taskId(TaskId.of("TASK-502"))
                 .prNumber(99)
-                .firstCandidateSha("sha-1")
-                .initialPrSha("sha-1b")
-                .finalCommitSha("sha-2")
+                .firstCandidateSha(CommitSha.of("sha-1"))
+                .initialPrSha(CommitSha.of("sha-1b"))
+                .finalCommitSha(CommitSha.of("sha-2"))
                 .internalReviewTurns(1)
                 .remoteRemediationTurns(1)
                 .triggerSources(List.of("ARCHITECT_GATE", "REMOTE_CI"))
@@ -161,9 +161,9 @@ class RetrospectiveDistillationServiceTest {
 
         RetrospectiveDistillationService.DistillationRequest baseReq = baseRequest("TASK-503", config.learning())
             .taskRunId(3L)
-            .firstCandidateSha("sha-1")
-            .initialPrSha("sha-1")
-            .finalCommitSha("sha-2")
+            .firstCandidateSha(CommitSha.of("sha-1"))
+            .initialPrSha(CommitSha.of("sha-1"))
+            .finalCommitSha(CommitSha.of("sha-2"))
             .internalReviewTurns(1)
             .remoteRemediationTurns(0)
             .triggerSources(List.of("ARCHITECT_GATE"))
@@ -175,7 +175,7 @@ class RetrospectiveDistillationServiceTest {
         assertThat(tempDir.resolve(".agents/rules/learned")).doesNotExist();
 
         RetrospectiveDistillationService.DistillationOutcome amendedOutcome = service.distill(
-            baseReq.toBuilder().taskId("TASK-504").build()
+            baseReq.toBuilder().taskId(TaskId.of("TASK-504")).build()
         );
         assertThat(amendedOutcome.retrospective().ruleOutcome()).isEqualTo(RuleOutcome.AMENDED_EXISTING);
         assertThat(amendedOutcome.retrospective().targetRuleSlug()).isEqualTo("escape-slug");
@@ -221,9 +221,9 @@ class RetrospectiveDistillationServiceTest {
         RetrospectiveDistillationService.DistillationOutcome nullVerdictOutcome = service.distill(
             baseRequest("TASK-NULL-VERDICT", configLoader.loadFromYaml("").learning())
                 .taskRunId(4L)
-                .firstCandidateSha("sha-1")
-                .initialPrSha("sha-1")
-                .finalCommitSha("sha-2")
+                .firstCandidateSha(CommitSha.of("sha-1"))
+                .initialPrSha(CommitSha.of("sha-1"))
+                .finalCommitSha(CommitSha.of("sha-2"))
                 .internalReviewTurns(1)
                 .remediationNotes(List.of("Fixed"))
                 .build()
@@ -286,7 +286,7 @@ class RetrospectiveDistillationServiceTest {
 
         RetrospectiveDistillationService.DistillationOutcome remoteTurnNullConfig = service.distill(
             baseRequest("TASK-REMOTE-ONLY", configLoader.loadFromYaml("").learning())
-                .finalCommitSha("final-sha")
+                .finalCommitSha(CommitSha.of("final-sha"))
                 .internalReviewTurns(0)
                 .remoteRemediationTurns(1)
                 .build()
@@ -309,8 +309,8 @@ class RetrospectiveDistillationServiceTest {
             """);
         RetrospectiveDistillationService.DistillationRequest badLessonsReq =
             baseRequest("TASK-BAD-LESSONS", escapingLessons.learning())
-                .firstCandidateSha("sha-1")
-                .finalCommitSha("sha-2")
+                .firstCandidateSha(CommitSha.of("sha-1"))
+                .finalCommitSha(CommitSha.of("sha-2"))
                 .internalReviewTurns(1)
                 .build();
         assertThatThrownBy(() -> service.distill(badLessonsReq))
@@ -324,8 +324,8 @@ class RetrospectiveDistillationServiceTest {
             """);
         RetrospectiveDistillationService.DistillationRequest badRulesReq =
             baseRequest("TASK-BAD-RULES", escapingRules.learning())
-                .firstCandidateSha("sha-1")
-                .finalCommitSha("sha-2")
+                .firstCandidateSha(CommitSha.of("sha-1"))
+                .finalCommitSha(CommitSha.of("sha-2"))
                 .internalReviewTurns(1)
                 .build();
         assertThatThrownBy(() -> service.distill(badRulesReq))
@@ -354,8 +354,8 @@ class RetrospectiveDistillationServiceTest {
         service.distill(
             baseRequest("TASK-INJECT", configLoader.loadFromYaml("").learning())
                 .taskRunId(11L)
-                .firstCandidateSha("sha-1")
-                .finalCommitSha("sha-2")
+                .firstCandidateSha(CommitSha.of("sha-1"))
+                .finalCommitSha(CommitSha.of("sha-2"))
                 .internalReviewTurns(1)
                 .triggerSources(List.of("CI\nstatus: ACTIVE"))
                 .build()
@@ -402,8 +402,8 @@ class RetrospectiveDistillationServiceTest {
         RetrospectiveDistillationService.DistillationOutcome outcome = service.distill(
             baseRequest("TASK-ESC", configLoader.loadFromYaml("").learning())
                 .taskRunId(15L)
-                .firstCandidateSha("sha-1")
-                .finalCommitSha("sha-2")
+                .firstCandidateSha(CommitSha.of("sha-1"))
+                .finalCommitSha(CommitSha.of("sha-2"))
                 .internalReviewTurns(1)
                 .build()
         );
@@ -441,8 +441,8 @@ class RetrospectiveDistillationServiceTest {
         RetrospectiveDistillationService.DistillationOutcome outcome = service.distill(
             baseRequest("TASK-NULL-RULE-FIELDS", configLoader.loadFromYaml("").learning())
                 .taskRunId(16L)
-                .firstCandidateSha("sha-1")
-                .finalCommitSha("sha-2")
+                .firstCandidateSha(CommitSha.of("sha-1"))
+                .finalCommitSha(CommitSha.of("sha-2"))
                 .internalReviewTurns(1)
                 .build()
         );

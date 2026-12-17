@@ -8,7 +8,10 @@ import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.CognitiveContext;
 import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.CognitiveExecutionResult;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.ProjectId;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
 import guru.thomasweber.devagent.model.TaskRun;
@@ -228,7 +231,7 @@ class FeatureLifecycleCoordinatorTest {
                 .summaryMessage("PR #55 ready")
                 .build()
         );
-        when(persistenceService.findByProjectAndTask(ProjectId.fromCoordinate("proj-cog").idString(), "TASK-COG-1"))
+        when(persistenceService.findByProjectAndTask(ProjectId.fromCoordinate("proj-cog"), TaskId.of("TASK-COG-1")))
             .thenReturn(Optional.empty());
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> {
             TaskRun run = inv.getArgument(0);
@@ -263,8 +266,8 @@ class FeatureLifecycleCoordinatorTest {
         ArgumentCaptor<RetrospectiveDistillationService.DistillationRequest> retroCaptor =
             ArgumentCaptor.forClass(RetrospectiveDistillationService.DistillationRequest.class);
         verify(retrospectiveCoordinator).recordAndDistill(retroCaptor.capture());
-        assertThat(retroCaptor.getValue().firstCandidateSha()).isEqualTo("sha-cand-1");
-        assertThat(retroCaptor.getValue().finalCommitSha()).isEqualTo("sha-final-2");
+        assertThat(retroCaptor.getValue().firstCandidateSha()).contains(CommitSha.of("sha-cand-1"));
+        assertThat(retroCaptor.getValue().finalCommitSha()).contains(CommitSha.of("sha-final-2"));
         assertThat(retroCaptor.getValue().internalReviewTurns()).isEqualTo(1);
         assertThat(retroCaptor.getValue().remoteRemediationTurns()).isEqualTo(1);
         assertThat(retroCaptor.getValue().triggerSources()).containsExactly("ARCHITECT_GATE", "REMOTE_CI");
@@ -342,10 +345,10 @@ class FeatureLifecycleCoordinatorTest {
         when(worktreeService.resolveCurrentCommit(worktreeDir)).thenReturn("sha-committed");
         TaskRun existingRun = TaskRunMother.builder("TASK-COG-OFF")
             .id(99L)
-            .baseCommit("")
+            .baseCommit(null)
             .checkpointStash("")
             .build();
-        when(persistenceService.findByProjectAndTask(ProjectId.fromCoordinate("proj-cog").idString(), "TASK-COG-OFF"))
+        when(persistenceService.findByProjectAndTask(ProjectId.fromCoordinate("proj-cog"), TaskId.of("TASK-COG-OFF")))
             .thenReturn(Optional.of(existingRun));
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
         when(retrospectiveCoordinator.recordAndDistill(any())).thenThrow(new IllegalStateException("retro disk full"));
@@ -363,10 +366,10 @@ class FeatureLifecycleCoordinatorTest {
         );
 
         WorktreeAllocation alloc = WorktreeAllocation.builder()
-            .taskId("TASK-COG-OFF")
-            .branch("feature/TASK-COG-OFF")
+            .taskId(TaskId.of("TASK-COG-OFF"))
+            .branch(BranchName.of("feature/TASK-COG-OFF"))
             .worktreePath(worktreeDir)
-            .baseCommit("b1")
+            .baseCommit(CommitSha.of("b1"))
             .checkpointStash("s1")
             .hydrated(true)
             .build();
@@ -386,7 +389,9 @@ class FeatureLifecycleCoordinatorTest {
         assertThat(result.status()).isEqualTo(TaskStatus.COMPLETED);
         verify(worktreeService).commitChanges(eq(worktreeDir), any(String.class));
         verify(persistenceService, atLeastOnce()).saveTask(argThat(run ->
-            Long.valueOf(99L).equals(run.id()) && "b1".equals(run.baseCommit()) && "s1".equals(run.checkpointStash())
+            Long.valueOf(99L).equals(run.id())
+                && Optional.of(CommitSha.of("b1")).equals(run.baseCommit())
+                && "s1".equals(run.checkpointStash())
         ));
     }
 

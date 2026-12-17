@@ -5,8 +5,12 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.transaction.Transactional;
 import org.jboss.logging.Logger;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.CommitSha;
+import guru.thomasweber.devagent.model.Pid;
 import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.StepAudit;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStateChangeEvent;
 import guru.thomasweber.devagent.model.TaskStatus;
@@ -32,9 +36,9 @@ public class TaskPersistenceService {
     private static final Logger LOG = Logger.getLogger(TaskPersistenceService.class);
 
     @Transactional
-    public Optional<TaskRun> findByProjectAndTask(String projectId, String taskId) {
+    public Optional<TaskRun> findByProjectAndTask(ProjectId projectId, TaskId taskId) {
         try {
-            TaskRunEntity entity = TaskRunEntity.findByProjectAndTask(projectId, taskId);
+            TaskRunEntity entity = TaskRunEntity.findByProjectAndTask(projectId.idString(), taskId.value());
             return Optional.ofNullable(entity).map(this::toDomain);
         } catch (IllegalStateException | NullPointerException _) {
             return Optional.empty();
@@ -42,14 +46,9 @@ public class TaskPersistenceService {
     }
 
     @Transactional
-    public Optional<TaskRun> findByProjectAndTask(ProjectId projectId, String taskId) {
-        return findByProjectAndTask(projectId.idString(), taskId);
-    }
-
-    @Transactional
-    public List<TaskRun> findActiveCandidates(String projectId) {
+    public List<TaskRun> findActiveCandidates(ProjectId projectId) {
         try {
-            List<TaskRunEntity> candidates = TaskRunEntity.findActiveByProject(projectId);
+            List<TaskRunEntity> candidates = TaskRunEntity.findActiveByProject(projectId.idString());
             return candidates.stream().map(this::toDomainSummary).toList();
         } catch (IllegalStateException | NullPointerException _) {
             return List.of();
@@ -57,22 +56,12 @@ public class TaskPersistenceService {
     }
 
     @Transactional
-    public List<TaskRun> findActiveCandidates(ProjectId projectId) {
-        return findActiveCandidates(projectId.idString());
-    }
-
-    @Transactional
-    public long countByProject(String projectId) {
+    public long countByProject(ProjectId projectId) {
         try {
-            return TaskRunEntity.count("projectId", projectId);
+            return TaskRunEntity.count("projectId", projectId.idString());
         } catch (IllegalStateException | NullPointerException _) {
             return 0L;
         }
-    }
-
-    @Transactional
-    public long countByProject(ProjectId projectId) {
-        return countByProject(projectId.idString());
     }
 
     @Transactional
@@ -120,24 +109,26 @@ public class TaskPersistenceService {
 
     @Transactional
     public TaskRun saveTask(TaskRun taskRun) {
+        String projectId = taskRun.projectId().idString();
+        String taskId = taskRun.taskId().value();
         TaskRunEntity entity = null;
         try {
-            entity = TaskRunEntity.findByProjectAndTask(taskRun.projectId(), taskRun.taskId());
+            entity = TaskRunEntity.findByProjectAndTask(projectId, taskId);
         } catch (IllegalStateException | NullPointerException e) {
             LOG.debugf(e, "Uninitialized persistence runtime fallback during saveTask: %s", e.getMessage());
         }
         if (isNull(entity)) {
             entity = new TaskRunEntity();
-            entity.projectId = taskRun.projectId();
-            entity.taskId = taskRun.taskId();
+            entity.projectId = projectId;
+            entity.taskId = taskId;
             entity.createdAt = taskRun.createdAt();
         }
         entity.status = taskRun.status();
         entity.currentPhase = taskRun.currentPhase();
-        entity.branchName = taskRun.branch();
-        entity.baseCommit = taskRun.baseCommit();
+        entity.branchName = taskRun.branch().value();
+        entity.baseCommit = taskRun.baseCommit().map(CommitSha::value).orElse("");
         entity.checkpointStash = taskRun.checkpointStash();
-        entity.pid = taskRun.pid();
+        entity.pid = taskRun.pid().value();
         entity.retryCount = taskRun.retryCount();
         entity.updatedAt = taskRun.updatedAt();
         entity.userStory = taskRun.userStory();
@@ -161,7 +152,6 @@ public class TaskPersistenceService {
     }
 
     public TaskRun toDomain(TaskRunEntity entity) {
-        Objects.requireNonNull(entity, "entity must not be null");
         List<StepAudit> stepAudits = new ArrayList<>();
         if (nonNull(entity.steps)) {
             for (StepAuditEntity stepEntity : entity.steps) {
@@ -184,16 +174,29 @@ public class TaskPersistenceService {
     }
 
     private TaskRun toDomain(TaskRunEntity entity, List<StepAudit> stepAudits) {
+        TaskId taskId = TaskId.of(Objects.requireNonNullElse(entity.taskId, ""));
+        String rawBranch = Objects.requireNonNullElse(entity.branchName, "");
+        BranchName branch;
+        if (rawBranch.isBlank()) {
+            branch = BranchName.forTask(taskId);
+        } else {
+            branch = BranchName.of(rawBranch);
+        }
+        String rawBaseCommit = Objects.requireNonNullElse(entity.baseCommit, "");
+        CommitSha baseCommit = null;
+        if (!rawBaseCommit.isBlank()) {
+            baseCommit = CommitSha.of(rawBaseCommit);
+        }
         return TaskRun.builder()
             .id(Objects.requireNonNullElse(entity.id, 0L))
-            .projectId(Objects.requireNonNullElse(entity.projectId, ""))
-            .taskId(Objects.requireNonNullElse(entity.taskId, ""))
+            .projectId(ProjectId.parseOrFromCoordinate(Objects.requireNonNullElse(entity.projectId, "")))
+            .taskId(taskId)
             .status(Objects.requireNonNullElse(entity.status, TaskStatus.PLANNING))
             .currentPhase(Objects.requireNonNullElse(entity.currentPhase, ""))
-            .branch(Objects.requireNonNullElse(entity.branchName, ""))
-            .baseCommit(Objects.requireNonNullElse(entity.baseCommit, ""))
+            .branch(branch)
+            .baseCommit(baseCommit)
             .checkpointStash(Objects.requireNonNullElse(entity.checkpointStash, ""))
-            .pid(Objects.requireNonNullElse(entity.pid, 0L))
+            .pid(Pid.of(Objects.requireNonNullElse(entity.pid, 0L)))
             .retryCount(entity.retryCount)
             .createdAt(Objects.requireNonNullElse(entity.createdAt, Instant.EPOCH))
             .updatedAt(Objects.requireNonNullElse(entity.updatedAt, Instant.EPOCH))

@@ -15,21 +15,25 @@ class WorktreeAllocationTest {
     void givenAllocationBuilder_whenBuilt_thenExposesFields() {
         Path worktreePath = Path.of(".git/dev-agent-worktrees/TASK-402");
         WorktreeAllocation allocation = WorktreeAllocation.builder()
-            .taskId("TASK-402")
-            .branch("feature/TASK-402-cache")
+            .taskId(TaskId.of("TASK-402"))
+            .branch(BranchName.of("feature/TASK-402-cache"))
             .worktreePath(worktreePath)
-            .baseCommit("abc123def456")
+            .baseCommit(CommitSha.of("abc123def456"))
             .checkpointStash("stash123")
             .hydrated(true)
             .build();
 
-        assertThat(allocation.taskId()).isEqualTo("TASK-402");
+        assertThat(allocation.taskId()).isEqualTo(TaskId.of("TASK-402"));
         WorktreeAllocation.WorktreeAllocationBuilder emptyBuilder = WorktreeAllocation.builder();
-        assertThatThrownBy(emptyBuilder::build).isInstanceOf(SecurityException.class);
-        assertThat(WorktreeAllocation.builder().taskId("TASK-402").build().checkpointStash()).isEmpty();
-        assertThat(allocation.branch()).isEqualTo("feature/TASK-402-cache");
+        assertThatThrownBy(emptyBuilder::build).isInstanceOf(NullPointerException.class);
+        assertThat(WorktreeAllocation.builder()
+            .taskId(TaskId.of("TASK-402"))
+            .branch(BranchName.forTask(TaskId.of("TASK-402")))
+            .build()
+            .checkpointStash()).isEmpty();
+        assertThat(allocation.branch()).isEqualTo(BranchName.of("feature/TASK-402-cache"));
         assertThat(allocation.worktreePath()).isEqualTo(worktreePath);
-        assertThat(allocation.baseCommit()).isEqualTo("abc123def456");
+        assertThat(allocation.baseCommit()).contains(CommitSha.of("abc123def456"));
         assertThat(allocation.checkpointStash()).isEqualTo("stash123");
         assertThat(allocation.hydrated()).isTrue();
 

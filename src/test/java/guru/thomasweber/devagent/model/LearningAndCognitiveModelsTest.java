@@ -3,6 +3,7 @@ package guru.thomasweber.devagent.model;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -67,13 +68,13 @@ class LearningAndCognitiveModelsTest {
 
         LessonRetrospective retrospective = LessonRetrospective.builder()
             .id(1L)
-            .projectId("proj-1")
+            .projectId(ProjectId.fromCoordinate("proj-1"))
             .taskRunId(10L)
-            .taskId("TASK-501")
+            .taskId(TaskId.of("TASK-501"))
             .prNumber(42)
-            .firstCandidateSha("aaaa")
-            .initialPrSha("bbbb")
-            .finalCommitSha("cccc")
+            .firstCandidateSha(CommitSha.of("aaaa"))
+            .initialPrSha(CommitSha.of("bbbb"))
+            .finalCommitSha(CommitSha.of("cccc"))
             .internalReviewTurns(1)
             .remoteRemediationTurns(1)
             .generalizable(true)
@@ -104,7 +105,7 @@ class LearningAndCognitiveModelsTest {
 
         assertThat(verdict.ruleOutcome()).isEqualTo(RuleOutcome.PROPOSED_NEW);
         assertThat(verdict.toBuilder().generalizable(false).build().generalizable()).isFalse();
-        assertThat(retrospective.taskId()).isEqualTo("TASK-501");
+        assertThat(retrospective.taskId()).isEqualTo(TaskId.of("TASK-501"));
         assertThat(retrospective.toBuilder().ruleOutcome(RuleOutcome.ACTIVE).build().ruleOutcome()).isEqualTo(RuleOutcome.ACTIVE);
         assertThat(metricLog.cognitivePhase()).isEqualTo(CognitivePhase.RETROSPECTIVE);
         assertThat(metricLog.toBuilder().cacheHit(true).build().cacheHit()).isTrue();

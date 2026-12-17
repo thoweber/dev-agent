@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
+import guru.thomasweber.devagent.model.Pid;
 import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
@@ -102,7 +103,7 @@ class ResumeCommandIT {
         createWorktree(taskId);
         ProjectId projectId = projectResolver.resolveProjectId();
 
-        TaskRun task = TaskRunMother.crashed(projectId.idString(), taskId, TaskStatus.GREEN_PATCH);
+        TaskRun task = TaskRunMother.crashed(projectId, taskId, TaskStatus.GREEN_PATCH);
         persistenceService.saveTask(task);
 
         ResumeCommand cmd = newResumeCommand();
@@ -127,7 +128,7 @@ class ResumeCommandIT {
         createWorktree(taskId);
         ProjectId projectId = projectResolver.resolveProjectId();
 
-        TaskRun task = TaskRunMother.crashed(projectId.idString(), taskId, TaskStatus.GREEN_PATCH);
+        TaskRun task = TaskRunMother.crashed(projectId, taskId, TaskStatus.GREEN_PATCH);
         persistenceService.saveTask(task);
 
         ResumeCommand cmd = newResumeCommand();
@@ -154,7 +155,7 @@ class ResumeCommandIT {
         createWorktree(taskId);
         ProjectId projectId = projectResolver.resolveProjectId();
 
-        TaskRun task = TaskRunMother.crashed(projectId.idString(), taskId, TaskStatus.RED_TEST);
+        TaskRun task = TaskRunMother.crashed(projectId, taskId, TaskStatus.RED_TEST);
         persistenceService.saveTask(task);
 
         ResumeCommand cmd = newResumeCommand();
@@ -180,10 +181,10 @@ class ResumeCommandIT {
         ProjectId projectId = projectResolver.resolveProjectId();
 
         TaskRun task = TaskRunMother.builder(taskId)
-            .projectId(projectId.idString())
+            .projectId(projectId)
             .status(TaskStatus.PLANNING)
             .currentPhase("PLANNING")
-            .pid(ProcessHandle.current().pid())
+            .pid(Pid.of(ProcessHandle.current().pid()))
             .build();
         persistenceService.saveTask(task);
 
@@ -206,7 +207,7 @@ class ResumeCommandIT {
         String taskId = "TASK-MISSING-DIR";
         ProjectId projectId = projectResolver.resolveProjectId();
 
-        TaskRun task = TaskRunMother.crashed(projectId.idString(), taskId, TaskStatus.GREEN_PATCH);
+        TaskRun task = TaskRunMother.crashed(projectId, taskId, TaskStatus.GREEN_PATCH);
         persistenceService.saveTask(task);
 
         ResumeCommand cmd = newResumeCommand();
@@ -229,7 +230,7 @@ class ResumeCommandIT {
         createWorktree(taskId);
         ProjectId projectId = projectResolver.resolveProjectId();
 
-        TaskRun task = TaskRunMother.crashed(projectId.idString(), taskId, TaskStatus.VERIFYING);
+        TaskRun task = TaskRunMother.crashed(projectId, taskId, TaskStatus.VERIFYING);
         persistenceService.saveTask(task);
 
         ResumeCommand cmd = newResumeCommand();
@@ -252,7 +253,7 @@ class ResumeCommandIT {
         ProjectId projectId = projectResolver.resolveProjectId();
 
         persistenceService.saveTask(TaskRunMother.builder("TASK-MULTI-1")
-            .projectId(projectId.idString())
+            .projectId(projectId)
             .status(TaskStatus.PLANNING)
             .currentPhase("PLANNING")
             .pid(TaskRunMother.DEAD_PID)
@@ -261,7 +262,7 @@ class ResumeCommandIT {
             .build());
 
         persistenceService.saveTask(TaskRunMother.builder("TASK-MULTI-2")
-            .projectId(projectId.idString())
+            .projectId(projectId)
             .status(TaskStatus.GREEN_PATCH)
             .currentPhase("GREEN_PATCH")
             .pid(TaskRunMother.DEAD_PID)
@@ -290,7 +291,7 @@ class ResumeCommandIT {
         ProjectId projectId = projectResolver.resolveProjectId();
 
         persistenceService.saveTask(TaskRunMother.builder("TASK-INV-1")
-            .projectId(projectId.idString())
+            .projectId(projectId)
             .status(TaskStatus.PLANNING)
             .currentPhase("PLANNING")
             .pid(TaskRunMother.DEAD_PID)
@@ -299,7 +300,7 @@ class ResumeCommandIT {
             .build());
 
         persistenceService.saveTask(TaskRunMother.builder("TASK-INV-2")
-            .projectId(projectId.idString())
+            .projectId(projectId)
             .status(TaskStatus.GREEN_PATCH)
             .currentPhase("GREEN_PATCH")
             .pid(TaskRunMother.DEAD_PID)

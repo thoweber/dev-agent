@@ -3,10 +3,11 @@ package guru.thomasweber.devagent.remote;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
+import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.CiCheckStatus;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.PullRequestRef;
 import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
-import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
 import guru.thomasweber.devagent.testutil.JacksonTestFixture;
@@ -14,6 +15,7 @@ import guru.thomasweber.devagent.testutil.PullRequestRefMother;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
+import guru.thomasweber.devagent.workspace.TargetDir;
 import guru.thomasweber.devagent.workspace.WorkspaceRulesLoader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -478,15 +480,16 @@ class RemoteDeliveryOrchestratorTest {
             .branch(BranchName.of("feature/TASK-88"))
             .worktreePath(tempDir)
             .build();
-        return RemoteDeliveryOrchestrator.DeliveryRequest.builder()
+        RemoteDeliveryOrchestrator.DeliveryRequest request = RemoteDeliveryOrchestrator.DeliveryRequest.builder()
             .repoRoot(tempDir)
             .worktreePath(tempDir)
             .state(state)
             .instruction("Add health check")
-            .baseCommit("abc123")
-            .targetDir("target-agent")
+            .baseCommit(CommitSha.of("abc123"))
             .offline(offline)
             .config(config)
             .build();
+        assertThat(request.targetDir()).isEqualTo(TargetDir.DEFAULT);
+        return request;
     }
 }

@@ -1,7 +1,10 @@
 package guru.thomasweber.devagent.cognitive;
 
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.PostMortemVerdict;
+import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.RuleOutcome;
+import guru.thomasweber.devagent.model.TaskId;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -72,13 +75,13 @@ class RetrospectiveMarkdownRendererTest {
         return RetrospectiveDistillationService.DistillationRequest.builder()
             .repoRoot(Path.of("."))
             .worktreePath(Path.of("."))
-            .projectId("proj-1")
+            .projectId(ProjectId.fromCoordinate("proj-1"))
             .taskRunId(1L)
-            .taskId("TASK-900")
+            .taskId(TaskId.of("TASK-900"))
             .prNumber(10)
-            .firstCandidateSha("sha1")
-            .initialPrSha("sha2")
-            .finalCommitSha("sha3")
+            .firstCandidateSha(CommitSha.of("sha1"))
+            .initialPrSha(CommitSha.of("sha2"))
+            .finalCommitSha(CommitSha.of("sha3"))
             .internalReviewTurns(1)
             .remoteRemediationTurns(2)
             .triggerSources(List.of("REMOTE_CI"))

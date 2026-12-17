@@ -3,11 +3,10 @@ package guru.thomasweber.devagent.workspace;
 import guru.thomasweber.devagent.workspace.MarkdownParserService.ParsedMarkdown;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.StepAudit;
-import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.ChatMessage;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.ModelCost;
 import guru.thomasweber.devagent.model.Pid;
-import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStateChangeEvent;
@@ -128,7 +127,7 @@ public class StateSyncService {
     }
 
     public void projectToMarkdown(Path targetRepoRoot, TaskRun taskRun) {
-        TaskId safeTaskId = TaskId.of(taskRun.taskId());
+        TaskId safeTaskId = taskRun.taskId();
 
         String formattedUpdatedAt = Instant.EPOCH.equals(taskRun.updatedAt())
             ? "unknown"
@@ -160,14 +159,14 @@ public class StateSyncService {
             ## Step Execution History
             %s
             """,
-            taskRun.taskId(),
-            escapeYamlQuoted(taskRun.projectId()),
+            taskRun.taskId().value(),
+            escapeYamlQuoted(taskRun.projectId().idString()),
             taskRun.status(),
             escapeYamlQuoted(String.valueOf(taskRun.currentPhase())),
-            escapeYamlQuoted(taskRun.branch().isBlank() ? "unassigned" : taskRun.branch()),
-            escapeYamlQuoted(taskRun.baseCommit().isBlank() ? "HEAD" : taskRun.baseCommit()),
+            escapeYamlQuoted(taskRun.branch().value()),
+            escapeYamlQuoted(taskRun.baseCommit().map(CommitSha::value).orElse("HEAD")),
             escapeYamlQuoted(taskRun.checkpointStash().isBlank() ? "none" : taskRun.checkpointStash()),
-            taskRun.pid(),
+            taskRun.pid().value(),
             taskRun.retryCount(),
             formattedUpdatedAt,
             taskRun.taskId(),
@@ -191,45 +190,29 @@ public class StateSyncService {
     }
 
     private void mirrorStateSocketIfWorktreeExists(Path repoRoot, TaskRun taskRun) {
-        TaskId taskId = TaskId.of(taskRun.taskId());
+        TaskId taskId = taskRun.taskId();
         Path worktreeDir = WorktreeLayout.forRoot(repoRoot).worktreeDir(taskId);
         if (!Files.isDirectory(worktreeDir, LinkOption.NOFOLLOW_LINKS)) {
             return;
         }
         Optional<WorktreeState> existing = stateSocketService.readState(repoRoot, taskId);
         Pid pid = existing.map(WorktreeState::pid).orElse(Pid.NONE);
-        if (taskRun.pid() > 0L) {
-            pid = Pid.of(taskRun.pid());
-        }
-        BranchName branch = existing.map(WorktreeState::branch)
-            .orElseGet(() -> BranchName.forTask(taskId));
-        if (!taskRun.branch().isBlank()) {
-            branch = BranchName.of(taskRun.branch());
+        if (taskRun.pid().isPresent()) {
+            pid = taskRun.pid();
         }
         WorktreeState updated = WorktreeState.builder()
             .taskId(taskId)
-            .projectId(parseProjectId(taskRun.projectId()))
+            .projectId(taskRun.projectId())
             .status(taskRun.status())
             .modelCost(existing.map(WorktreeState::modelCost).orElse(ModelCost.ZERO))
             .pid(pid)
-            .branch(branch)
+            .branch(taskRun.branch())
             .worktreePath(worktreeDir)
             .startedAt(existing.map(WorktreeState::startedAt).orElse(taskRun.createdAt()))
             .updatedAt(taskRun.updatedAt())
             .lastMessage(existing.map(WorktreeState::lastMessage).orElseGet(() -> ChatMessage.of(taskRun.currentPhase())))
             .build();
         stateSocketService.writeHeartbeat(repoRoot, updated);
-    }
-
-    private static ProjectId parseProjectId(String raw) {
-        if (raw.isBlank()) {
-            return ProjectId.fromCoordinate("unknown");
-        }
-        try {
-            return ProjectId.fromString(raw);
-        } catch (IllegalArgumentException _) {
-            return ProjectId.fromCoordinate(raw);
-        }
     }
 
     /**

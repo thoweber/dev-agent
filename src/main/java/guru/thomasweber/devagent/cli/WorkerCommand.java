@@ -4,6 +4,7 @@ import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.ChatMessage;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.Pid;
 import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.TaskId;
@@ -135,7 +136,7 @@ public class WorkerCommand extends BaseAgentCommand implements Callable<Integer>
         socketService.writeHeartbeat(repoRoot, runningState);
         out.println("[dev-agent] Worker started for task " + taskId + " (PID " + currentProcess.pid() + ")");
 
-        String baseCommit = lifecycleCoordinator.resolveBaseCommit(projectId.idString(), taskId, executionRoot).orElse("");
+        CommitSha baseCommit = lifecycleCoordinator.resolveBaseCommit(projectId, safeTaskId, executionRoot).orElse(null);
         WorktreeState terminalState = lifecycleCoordinator.execute(
             WorktreeTaskExecutor.ExecutionRequest.builder()
                 .repoRoot(repoRoot)

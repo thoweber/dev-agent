@@ -2,8 +2,10 @@ package guru.thomasweber.devagent.cognitive;
 
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.LessonRetrospective;
 import guru.thomasweber.devagent.model.PostMortemVerdict;
+import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.RuleOutcome;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
@@ -12,6 +14,11 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import lombok.Builder;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.ToString;
+import lombok.experimental.Accessors;
+import org.jspecify.annotations.Nullable;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
@@ -54,26 +61,70 @@ public class RetrospectiveDistillationService {
     }
 
     @RegisterForReflection
+    @Getter
+    @Accessors(fluent = true)
+    @EqualsAndHashCode
+    @ToString
     @Builder(toBuilder = true)
-    public record DistillationRequest(
-        Path repoRoot,
-        Path worktreePath,
-        String projectId,
-        Long taskRunId,
-        String taskId,
-        Integer prNumber,
-        String firstCandidateSha,
-        String initialPrSha,
-        String finalCommitSha,
-        int internalReviewTurns,
-        int remoteRemediationTurns,
-        List<String> triggerSources,
-        List<String> remediationNotes,
-        DevAgentConfig.LearningConfig config
-    ) {
-        public DistillationRequest {
-            triggerSources = List.copyOf(triggerSources);
-            remediationNotes = List.copyOf(remediationNotes);
+    public static final class DistillationRequest {
+
+        private final Path repoRoot;
+        private final Path worktreePath;
+        private final ProjectId projectId;
+        private final Long taskRunId;
+        private final TaskId taskId;
+        private final Integer prNumber;
+        private final @Nullable CommitSha firstCandidateSha;
+        private final @Nullable CommitSha initialPrSha;
+        private final @Nullable CommitSha finalCommitSha;
+        private final int internalReviewTurns;
+        private final int remoteRemediationTurns;
+        private final List<String> triggerSources;
+        private final List<String> remediationNotes;
+        private final DevAgentConfig.LearningConfig config;
+
+        private DistillationRequest(
+            Path repoRoot,
+            Path worktreePath,
+            ProjectId projectId,
+            Long taskRunId,
+            TaskId taskId,
+            Integer prNumber,
+            @Nullable CommitSha firstCandidateSha,
+            @Nullable CommitSha initialPrSha,
+            @Nullable CommitSha finalCommitSha,
+            int internalReviewTurns,
+            int remoteRemediationTurns,
+            List<String> triggerSources,
+            List<String> remediationNotes,
+            DevAgentConfig.LearningConfig config
+        ) {
+            this.repoRoot = repoRoot;
+            this.worktreePath = worktreePath;
+            this.projectId = Objects.requireNonNull(projectId, "projectId must not be null");
+            this.taskRunId = taskRunId;
+            this.taskId = Objects.requireNonNull(taskId, "taskId must not be null");
+            this.prNumber = prNumber;
+            this.firstCandidateSha = firstCandidateSha;
+            this.initialPrSha = initialPrSha;
+            this.finalCommitSha = finalCommitSha;
+            this.internalReviewTurns = internalReviewTurns;
+            this.remoteRemediationTurns = remoteRemediationTurns;
+            this.triggerSources = List.copyOf(triggerSources);
+            this.remediationNotes = List.copyOf(remediationNotes);
+            this.config = config;
+        }
+
+        public Optional<CommitSha> firstCandidateSha() {
+            return Optional.ofNullable(firstCandidateSha);
+        }
+
+        public Optional<CommitSha> initialPrSha() {
+            return Optional.ofNullable(initialPrSha);
+        }
+
+        public Optional<CommitSha> finalCommitSha() {
+            return Optional.ofNullable(finalCommitSha);
         }
     }
 
@@ -104,9 +155,9 @@ public class RetrospectiveDistillationService {
     public DistillationOutcome distill(DistillationRequest request) {
         DevAgentConfigLoader.validateWorkspaceLearningPolicy(request.config());
         Instant now = Instant.now();
-        String firstSha = defaultIfBlank(request.firstCandidateSha(), "HEAD");
-        String initialPrSha = defaultIfBlank(request.initialPrSha(), firstSha);
-        String finalSha = defaultIfBlank(request.finalCommitSha(), initialPrSha);
+        CommitSha firstSha = request.firstCandidateSha().orElseGet(() -> CommitSha.of("HEAD"));
+        CommitSha initialPrSha = request.initialPrSha().orElse(firstSha);
+        CommitSha finalSha = request.finalCommitSha().orElse(initialPrSha);
         CommitSpan commits = new CommitSpan(firstSha, initialPrSha, finalSha);
 
         boolean zeroTurns = request.internalReviewTurns() == 0 && request.remoteRemediationTurns() == 0;
@@ -116,8 +167,8 @@ public class RetrospectiveDistillationService {
         }
 
         Path diffRoot = request.worktreePath();
-        String diff = gitWorktreeService.computeDiffBetween(diffRoot, firstSha, finalSha);
-        List<String> changedFiles = gitWorktreeService.listChangedFilesBetween(diffRoot, firstSha, finalSha);
+        String diff = gitWorktreeService.computeDiffBetween(diffRoot, firstSha.value(), finalSha.value());
+        List<String> changedFiles = gitWorktreeService.listChangedFilesBetween(diffRoot, firstSha.value(), finalSha.value());
         String dossier = RetrospectiveMarkdownRenderer.buildDossier(request, changedFiles);
         String learnedDirRel = DevAgentConfigLoader.normalizeLearnedRulesDir(request.config().learnedRulesDir());
         String lessonsDirRel = DevAgentConfigLoader.normalizeLessonsDir(request.config().lessonsDir());
@@ -136,7 +187,7 @@ public class RetrospectiveDistillationService {
             LlmTelemetryRecorder.clear();
         }
 
-        String safeTaskId = TaskId.of(request.taskId()).value();
+        String safeTaskId = request.taskId().value();
         String lessonMd = RetrospectiveMarkdownRenderer.renderLessonMarkdown(safeTaskId, verdict, dossier);
         Optional<String> lessonRelPath = artifactStore.writeLessonMarkdown(
             request.repoRoot(), lessonsDirRel, safeTaskId, lessonMd
@@ -159,17 +210,17 @@ public class RetrospectiveDistillationService {
         return candidate;
     }
 
-    private static PostMortemVerdict fallbackVerdict(String taskId, String dossier) {
+    private static PostMortemVerdict fallbackVerdict(TaskId taskId, String dossier) {
         return PostMortemVerdict.builder()
             .generalizable(false)
             .rootCauseCategory("UNKNOWN")
             .ruleOutcome(RuleOutcome.NO_RULE)
-            .lessonTitle("Retrospective for " + taskId)
+            .lessonTitle("Retrospective for " + taskId.value())
             .lessonMarkdown(dossier)
             .build();
     }
 
-    private record CommitSpan(String firstSha, String initialPrSha, String finalSha) {
+    private record CommitSpan(CommitSha firstSha, CommitSha initialPrSha, CommitSha finalSha) {
     }
 
     private static LessonRetrospective buildRetrospective(
@@ -241,7 +292,7 @@ public class RetrospectiveDistillationService {
             || (outcome != RuleOutcome.PROPOSED_NEW && outcome != RuleOutcome.AMENDED_EXISTING)) {
             return "";
         }
-        String sanitizedSlug = RetrospectiveMarkdownRenderer.normalizeSlug(verdict.targetRuleSlug(), request.taskId());
+        String sanitizedSlug = RetrospectiveMarkdownRenderer.normalizeSlug(verdict.targetRuleSlug(), request.taskId().value());
         String markdown = RetrospectiveMarkdownRenderer.renderProposedLearnedRule(sanitizedSlug, request, verdict);
         artifactStore.writeProposedLearnedRule(request.repoRoot(), learnedDirRel, sanitizedSlug, markdown);
         return sanitizedSlug;

@@ -2,6 +2,8 @@ package guru.thomasweber.devagent.workspace;
 
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
 import guru.thomasweber.devagent.testutil.ProcessResultMother;
 import org.junit.jupiter.api.DisplayName;
@@ -51,8 +53,8 @@ class GitWorktreeServiceTest {
         DevAgentConfig.IsolationConfig isolation = configLoader.loadFromYaml("").isolation();
         WorktreeAllocation allocation = service.allocateWorktree(tempDir, "TASK-410", "Add Metrics Dashboard!", isolation, "target-agent");
 
-        assertThat(allocation.taskId()).isEqualTo("TASK-410");
-        assertThat(allocation.branch()).isEqualTo("feature/TASK-410-add-metrics-dashboard");
+        assertThat(allocation.taskId()).isEqualTo(TaskId.of("TASK-410"));
+        assertThat(allocation.branch()).isEqualTo(BranchName.of("feature/TASK-410-add-metrics-dashboard"));
         assertThat(allocation.worktreePath()).isDirectory();
         assertThat(allocation.hydrated()).isTrue();
         assertThat(allocation.checkpointStash()).isNotBlank();
@@ -64,11 +66,11 @@ class GitWorktreeServiceTest {
         assertThat(service.commitChanges(allocation.worktreePath(), "feat: add feature")).isTrue();
         assertThat(service.commitChanges(allocation.worktreePath(), "noop")).isFalse();
 
-        service.removeWorktree(tempDir, "TASK-410", false, allocation.branch());
+        service.removeWorktree(tempDir, "TASK-410", false, allocation.branch().value());
         assertThat(allocation.worktreePath()).doesNotExist();
 
-        ProcessResult branchCheck = executor.execute(List.of("git", "branch", "--list", allocation.branch()), tempDir, Duration.ofSeconds(5));
-        assertThat(branchCheck.stdOut()).contains(allocation.branch());
+        ProcessResult branchCheck = executor.execute(List.of("git", "branch", "--list", allocation.branch().value()), tempDir, Duration.ofSeconds(5));
+        assertThat(branchCheck.stdOut()).contains(allocation.branch().value());
     }
 
     @Test
@@ -88,12 +90,12 @@ class GitWorktreeServiceTest {
         Files.writeString(allocation.worktreePath().resolve("Base.txt"), "mutated\n");
         Files.writeString(allocation.worktreePath().resolve("state.json"), "{}\n");
 
-        service.resetToBase(allocation.worktreePath(), allocation.baseCommit());
+        service.resetToBase(allocation.worktreePath(), allocation.baseCommit().orElseThrow().value());
         assertThat(Files.readString(allocation.worktreePath().resolve("Base.txt"))).isEqualTo("base\n");
         assertThat(allocation.worktreePath().resolve("state.json")).isRegularFile();
 
-        service.removeWorktree(tempDir, "TASK-411", true, allocation.branch());
-        ProcessResult branchCheck = executor.execute(List.of("git", "branch", "--list", allocation.branch()), tempDir, Duration.ofSeconds(5));
+        service.removeWorktree(tempDir, "TASK-411", true, allocation.branch().value());
+        ProcessResult branchCheck = executor.execute(List.of("git", "branch", "--list", allocation.branch().value()), tempDir, Duration.ofSeconds(5));
         assertThat(branchCheck.stdOut().trim()).isEmpty();
     }
 
@@ -152,11 +154,11 @@ class GitWorktreeServiceTest {
         GitWorktreeService service = new GitWorktreeService(executor, new GitExcludeManager());
         String longSlug = "This is a very long user story description that definitely exceeds forty eight characters in length!";
         WorktreeAllocation first = service.allocateWorktree(tempDir, "TASK-413", longSlug, configLoader.loadFromYaml("").isolation(), "target-agent");
-        assertThat(first.branch()).startsWith("feature/TASK-413-");
-        assertThat(first.branch().length()).isLessThanOrEqualTo("feature/TASK-413-".length() + 48);
+        assertThat(first.branch().value()).startsWith("feature/TASK-413-");
+        assertThat(first.branch().value().length()).isLessThanOrEqualTo("feature/TASK-413-".length() + 48);
 
         // Remove worktree keeping branch, then re-attach to existing branch
-        service.removeWorktree(tempDir, "TASK-413", false, first.branch());
+        service.removeWorktree(tempDir, "TASK-413", false, first.branch().value());
         DevAgentConfig.IsolationConfig noStash = configLoader.loadFromYaml("""
             agent:
               isolation:
@@ -171,9 +173,9 @@ class GitWorktreeServiceTest {
         when(blankTemplate.branchTemplate()).thenReturn("   ");
         when(blankTemplate.autoStashUncommitted()).thenReturn(false);
         WorktreeAllocation fallbackSlug = service.allocateWorktree(tempDir, "TASK-414", "!!!", blankTemplate, "target-agent");
-        assertThat(fallbackSlug.branch()).isEqualTo("feature/TASK-414-task");
+        assertThat(fallbackSlug.branch()).isEqualTo(BranchName.of("feature/TASK-414-task"));
         WorktreeAllocation blankSlug = service.allocateWorktree(tempDir, "TASK-415", "", noStash, "target-agent");
-        assertThat(blankSlug.branch()).isEqualTo("feature/TASK-415-task");
+        assertThat(blankSlug.branch()).isEqualTo(BranchName.of("feature/TASK-415-task"));
     }
 
     @Test
