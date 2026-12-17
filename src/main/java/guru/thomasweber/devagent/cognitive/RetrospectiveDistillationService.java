@@ -83,6 +83,7 @@ public class RetrospectiveDistillationService {
         private final List<String> remediationNotes;
         private final DevAgentConfig.LearningConfig config;
 
+        @SuppressWarnings({"java:S107", "java:S1144"})
         private DistillationRequest(
             Path repoRoot,
             Path worktreePath,

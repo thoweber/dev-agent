@@ -39,6 +39,7 @@ public final class RemoteDeliveryOutcome {
     private final List<String> triggerSources;
     private final String summaryMessage;
 
+    @SuppressWarnings({"java:S107", "java:S1144"})
     private RemoteDeliveryOutcome(
         boolean executed,
         boolean skipped,

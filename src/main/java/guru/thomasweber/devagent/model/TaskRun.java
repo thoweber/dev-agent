@@ -40,6 +40,7 @@ public final class TaskRun {
     private final String approvedPlanJson;
     private final List<StepAudit> steps;
 
+    @SuppressWarnings({"java:S107", "java:S1144"})
     private TaskRun(
         Long id,
         ProjectId projectId,

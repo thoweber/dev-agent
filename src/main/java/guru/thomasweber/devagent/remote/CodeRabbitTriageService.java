@@ -153,6 +153,7 @@ public class CodeRabbitTriageService {
         private final @Nullable CommitSha headSha;
         private final String summary;
 
+        @SuppressWarnings("java:S1144")
         private CodeRabbitTriageResult(
             int resolvedThreads,
             int deferredHumanThreads,

@@ -417,22 +417,24 @@ class RemoteDeliveryOrchestratorTest {
             .branch(BranchName.of("feature/TASK-88"))
             .worktreePath(tempDir)
             .build();
-        assertThatThrownBy(() -> RemoteDeliveryOrchestrator.DeliveryRequest.builder()
+        var missingRepoRoot = RemoteDeliveryOrchestrator.DeliveryRequest.builder()
             .worktreePath(tempDir)
-            .state(state)
-            .build())
+            .state(state);
+        assertThatThrownBy(missingRepoRoot::build)
             .isInstanceOf(NullPointerException.class)
             .hasMessageContaining("repoRoot");
-        assertThatThrownBy(() -> RemoteDeliveryOrchestrator.DeliveryRequest.builder()
+
+        var missingWorktreePath = RemoteDeliveryOrchestrator.DeliveryRequest.builder()
             .repoRoot(tempDir)
-            .state(state)
-            .build())
+            .state(state);
+        assertThatThrownBy(missingWorktreePath::build)
             .isInstanceOf(NullPointerException.class)
             .hasMessageContaining("worktreePath");
-        assertThatThrownBy(() -> RemoteDeliveryOrchestrator.DeliveryRequest.builder()
+
+        var missingState = RemoteDeliveryOrchestrator.DeliveryRequest.builder()
             .repoRoot(tempDir)
-            .worktreePath(tempDir)
-            .build())
+            .worktreePath(tempDir);
+        assertThatThrownBy(missingState::build)
             .isInstanceOf(NullPointerException.class)
             .hasMessageContaining("state");
     }

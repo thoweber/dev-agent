@@ -318,11 +318,12 @@ class LoopCircuitBreakerTest {
             return;
         }
 
-        circuitBreaker.recordFailureForTask(TaskId.of("task-symlink"), "error A");
-        circuitBreaker.recordFailureForTask(TaskId.of("task-symlink"), "error B");
-        circuitBreaker.recordFailureForTask(TaskId.of("task-symlink"), "error A");
+        TaskId symlinkTask = TaskId.of("task-symlink");
+        circuitBreaker.recordFailureForTask(symlinkTask, "error A");
+        circuitBreaker.recordFailureForTask(symlinkTask, "error B");
+        circuitBreaker.recordFailureForTask(symlinkTask, "error A");
 
-        assertThatThrownBy(() -> circuitBreaker.recordFailure(TaskId.of("task-symlink"), "error B", symlinkWorktree))
+        assertThatThrownBy(() -> circuitBreaker.recordFailure(symlinkTask, "error B", symlinkWorktree))
                 .isInstanceOf(SecurityException.class)
                 .hasMessageContaining("Forbidden symbolic link in worktree path");
 

@@ -479,40 +479,48 @@ class RemoteCiHealingServiceTest {
     @Test
     @DisplayName("Given null required CiHealingRequest fields - when building - then fails fast with NullPointerException")
     void givenNullRequiredCiHealingRequestFields_whenBuilding_thenFailsFast() {
-        assertThatThrownBy(() -> RemoteCiHealingService.CiHealingRequest.builder()
+        var coordinate = GitHubCoordinateMother.githubCom();
+        TaskId taskId = TaskId.of("TASK-CI-1");
+        BranchName branch = BranchName.of("feature/TASK-CI-1");
+        CommitSha headSha = CommitSha.of("sha-1");
+
+        var missingRepoRoot = RemoteCiHealingService.CiHealingRequest.builder()
             .worktreePath(tempDir)
-            .coordinate(GitHubCoordinateMother.githubCom())
-            .taskId(TaskId.of("TASK-CI-1"))
-            .branch(BranchName.of("feature/TASK-CI-1"))
-            .headSha(CommitSha.of("sha-1"))
-            .build())
+            .coordinate(coordinate)
+            .taskId(taskId)
+            .branch(branch)
+            .headSha(headSha);
+        assertThatThrownBy(missingRepoRoot::build)
             .isInstanceOf(NullPointerException.class)
             .hasMessageContaining("repoRoot");
-        assertThatThrownBy(() -> RemoteCiHealingService.CiHealingRequest.builder()
+
+        var missingTaskId = RemoteCiHealingService.CiHealingRequest.builder()
             .repoRoot(tempDir)
             .worktreePath(tempDir)
-            .coordinate(GitHubCoordinateMother.githubCom())
-            .branch(BranchName.of("feature/TASK-CI-1"))
-            .headSha(CommitSha.of("sha-1"))
-            .build())
+            .coordinate(coordinate)
+            .branch(branch)
+            .headSha(headSha);
+        assertThatThrownBy(missingTaskId::build)
             .isInstanceOf(NullPointerException.class)
             .hasMessageContaining("taskId");
-        assertThatThrownBy(() -> RemoteCiHealingService.CiHealingRequest.builder()
+
+        var missingBranch = RemoteCiHealingService.CiHealingRequest.builder()
             .repoRoot(tempDir)
             .worktreePath(tempDir)
-            .coordinate(GitHubCoordinateMother.githubCom())
-            .taskId(TaskId.of("TASK-CI-1"))
-            .headSha(CommitSha.of("sha-1"))
-            .build())
+            .coordinate(coordinate)
+            .taskId(taskId)
+            .headSha(headSha);
+        assertThatThrownBy(missingBranch::build)
             .isInstanceOf(NullPointerException.class)
             .hasMessageContaining("branch");
-        assertThatThrownBy(() -> RemoteCiHealingService.CiHealingRequest.builder()
+
+        var missingHeadSha = RemoteCiHealingService.CiHealingRequest.builder()
             .repoRoot(tempDir)
             .worktreePath(tempDir)
-            .coordinate(GitHubCoordinateMother.githubCom())
-            .taskId(TaskId.of("TASK-CI-1"))
-            .branch(BranchName.of("feature/TASK-CI-1"))
-            .build())
+            .coordinate(coordinate)
+            .taskId(taskId)
+            .branch(branch);
+        assertThatThrownBy(missingHeadSha::build)
             .isInstanceOf(NullPointerException.class)
             .hasMessageContaining("headSha");
     }
