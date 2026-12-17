@@ -11,7 +11,7 @@ import java.time.Instant;
 @RegisterForReflection
 @Builder(toBuilder = true)
 public record TokenDeltaEvent(
-    String taskId,
+    TaskId taskId,
     String phase,
     String modelName,
     String deltaText,

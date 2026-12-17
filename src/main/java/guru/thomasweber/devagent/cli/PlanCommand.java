@@ -7,6 +7,7 @@ import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.model.CognitiveContext;
 import guru.thomasweber.devagent.model.CognitivePhase;
 import guru.thomasweber.devagent.model.ImplementationPlan;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.UiEvent;
 import io.quarkus.arc.Unremovable;
 import jakarta.enterprise.context.Dependent;
@@ -104,7 +105,7 @@ public class PlanCommand extends BaseAgentCommand implements Callable<Integer> {
             }
         }
         CognitiveContext ctx = contextLoader.load(repoRoot, repoRoot, story, config);
-        ImplementationPlan plan = cognitivePlanner.draftPlan("plan", story, ctx);
+        ImplementationPlan plan = cognitivePlanner.draftPlan(TaskId.of("plan"), story, ctx);
         renderPlan(out, plan);
         emitInfo("Plan drafted: " + plan.summary());
         confirmInteractive(out);
@@ -113,7 +114,7 @@ public class PlanCommand extends BaseAgentCommand implements Callable<Integer> {
 
     private void emitInfo(String message) {
         if (nonNull(uiEvents)) {
-            uiEvents.fire(UiEvent.info("plan", CognitivePhase.PLANNING.name(), message));
+            uiEvents.fire(UiEvent.info(TaskId.of("plan"), CognitivePhase.PLANNING.name(), message));
         }
     }
 

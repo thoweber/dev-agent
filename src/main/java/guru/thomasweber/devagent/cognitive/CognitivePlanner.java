@@ -30,23 +30,34 @@ public class CognitivePlanner {
     private final FullStackPlannerAiService plannerAiService;
     private final ObjectMapper objectMapper;
     private final @Nullable Event<UiEvent> uiEvents;
-    private final SecretRedactionFilter secretFilter = new SecretRedactionFilter();
+    private final SecretRedactionFilter secretFilter;
 
     @Inject
     public CognitivePlanner(
         FullStackPlannerAiService plannerAiService,
         ObjectMapper objectMapper,
-        Event<UiEvent> uiEvents
+        Event<UiEvent> uiEvents,
+        SecretRedactionFilter secretFilter
     ) {
         this.plannerAiService = plannerAiService;
         this.objectMapper = objectMapper;
         this.uiEvents = uiEvents;
+        this.secretFilter = secretFilter;
+    }
+
+    public CognitivePlanner(
+        FullStackPlannerAiService plannerAiService,
+        ObjectMapper objectMapper,
+        Event<UiEvent> uiEvents
+    ) {
+        this(plannerAiService, objectMapper, uiEvents, new SecretRedactionFilter());
     }
 
     public CognitivePlanner(FullStackPlannerAiService plannerAiService, ObjectMapper objectMapper) {
         this.plannerAiService = plannerAiService;
         this.objectMapper = objectMapper;
         this.uiEvents = null;
+        this.secretFilter = new SecretRedactionFilter();
     }
 
     @RegisterForReflection
@@ -57,11 +68,11 @@ public class CognitivePlanner {
     }
 
     public PlanDraftResult draftAndSerialize(TaskId taskId, String instruction, CognitiveContext context) {
-        ImplementationPlan plan = draftPlan(taskId.value(), instruction, context);
+        ImplementationPlan plan = draftPlan(taskId, instruction, context);
         return new PlanDraftResult(plan, serializePlan(plan));
     }
 
-    public ImplementationPlan draftPlan(String taskId, String instruction, CognitiveContext context) {
+    public ImplementationPlan draftPlan(TaskId taskId, String instruction, CognitiveContext context) {
         String phase = CognitivePhase.PLANNING.name();
         fireEvent(UiEvent.info(taskId, phase, "Generating phased implementation plan"));
         fireEvent(UiEvent.toolStarted(taskId, phase, "FullStackPlannerAiService", "Draft implementation DAG"));
@@ -81,16 +92,16 @@ public class CognitivePlanner {
             LlmTelemetryRecorder.clear();
         }
 
-        emitCostEvent(taskId, phase, telemetryOpt.orElse(new LlmTelemetryRecorder.TokenTelemetry("planner", 0, 0)));
+        emitCostEvent(taskId, telemetryOpt.orElse(new LlmTelemetryRecorder.TokenTelemetry("planner", 0, 0)));
         return Objects.requireNonNullElseGet(plan, () -> ImplementationPlan.builder().summary(instruction).build());
     }
 
-    private void emitCostEvent(String taskId, String phase, LlmTelemetryRecorder.TokenTelemetry telemetry) {
+    private void emitCostEvent(TaskId taskId, LlmTelemetryRecorder.TokenTelemetry telemetry) {
         String modelName = "planner";
         if (!telemetry.modelName().isBlank()) {
             modelName = telemetry.modelName();
         }
-        fireEvent(UiEvent.cost(taskId, phase, modelName, telemetry.promptTokens(), telemetry.completionTokens()));
+        fireEvent(UiEvent.cost(taskId, CognitivePhase.PLANNING, modelName, telemetry.promptTokens(), telemetry.completionTokens()));
     }
 
     private String serializePlan(ImplementationPlan plan) {

@@ -1,5 +1,6 @@
 package guru.thomasweber.devagent.testutil;
 
+import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.PullRequestRef;
 
 /**
@@ -14,8 +15,8 @@ public final class PullRequestRefMother {
             .number(number)
             .nodeId("PR_kwDO" + number)
             .url("https://github.com/thoweber/dev-agent/pull/" + number)
-            .headBranch("feature/TASK-" + number + "-demo")
-            .baseBranch("main")
+            .headBranch(BranchName.of("feature/TASK-" + number + "-demo"))
+            .baseBranch(BranchName.of("main"))
             .draft(true);
     }
 

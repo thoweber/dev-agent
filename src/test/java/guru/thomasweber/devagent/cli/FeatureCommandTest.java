@@ -6,6 +6,7 @@ import guru.thomasweber.devagent.config.DevAgentConfig.IsolationConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.ImplementationPlan;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.Pid;
@@ -174,13 +175,16 @@ class FeatureCommandTest {
         StateSyncService syncService = mock(StateSyncService.class);
 
         when(worktreeService.isGitRepository(tempDir.toAbsolutePath().normalize())).thenReturn(true);
-        when(worktreeService.allocateWorktree(eq(tempDir.toAbsolutePath().normalize()), anyString(), eq("Add health check"), any(), eq("target-agent")))
-            .thenAnswer(inv -> WorktreeTestFixture.allocation(
-                inv.getArgument(1),
-                "feature/" + inv.getArgument(1) + "-add-health-check",
-                worktreeDir,
-                "abc123"
-            ));
+        when(worktreeService.allocateWorktree(eq(tempDir.toAbsolutePath().normalize()), any(TaskId.class), eq("Add health check"), any(), eq(TargetDir.of("target-agent"))))
+            .thenAnswer(inv -> {
+                String tid = ((TaskId) inv.getArgument(1)).value();
+                return WorktreeTestFixture.allocation(
+                    tid,
+                    "feature/" + tid + "-add-health-check",
+                    worktreeDir,
+                    "abc123"
+                );
+            });
         when(launcher.launchWorker(eq(tempDir.toAbsolutePath().normalize()), anyString(), eq("Add health check"), eq(0), eq(false)))
             .thenReturn(77777L);
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -217,13 +221,16 @@ class FeatureCommandTest {
                 socketService.writeHeartbeat(tempDir, WorktreeStateMother.completed(tid));
                 return 99999L;
             });
-        when(worktreeService.allocateWorktree(eq(tempDir.toAbsolutePath().normalize()), anyString(), eq("Fast worker"), any(), eq("target-agent")))
-            .thenAnswer(inv -> WorktreeTestFixture.allocation(
-                inv.getArgument(1),
-                "feature/" + inv.getArgument(1) + "-fast-worker",
-                worktreeDir,
-                "abc123"
-            ));
+        when(worktreeService.allocateWorktree(eq(tempDir.toAbsolutePath().normalize()), any(TaskId.class), eq("Fast worker"), any(), eq(TargetDir.of("target-agent"))))
+            .thenAnswer(inv -> {
+                String tid = ((TaskId) inv.getArgument(1)).value();
+                return WorktreeTestFixture.allocation(
+                    tid,
+                    "feature/" + tid + "-fast-worker",
+                    worktreeDir,
+                    "abc123"
+                );
+            });
         assertThat(cmd.execute("--dir=" + tempDir, "--detach", "Fast worker")).isZero();
         assertThat(socketService.readAllStates(tempDir))
             .filteredOn(s -> "COMPLETED".equals(s.status().name()))
@@ -243,14 +250,17 @@ class FeatureCommandTest {
         StateSyncService syncService = mock(StateSyncService.class);
 
         when(worktreeService.isGitRepository(tempDir.toAbsolutePath().normalize())).thenReturn(true);
-        when(worktreeService.allocateWorktree(eq(tempDir.toAbsolutePath().normalize()), anyString(), eq("Foreground feature"), any(), eq("target-agent")))
-            .thenAnswer(inv -> WorktreeTestFixture.allocation(
-                inv.getArgument(1),
-                "feature/" + inv.getArgument(1) + "-foreground-feature",
-                worktreeDir,
-                "abc123",
-                true
-            ));
+        when(worktreeService.allocateWorktree(eq(tempDir.toAbsolutePath().normalize()), any(TaskId.class), eq("Foreground feature"), any(), eq(TargetDir.of("target-agent"))))
+            .thenAnswer(inv -> {
+                String tid = ((TaskId) inv.getArgument(1)).value();
+                return WorktreeTestFixture.allocation(
+                    tid,
+                    "feature/" + tid + "-foreground-feature",
+                    worktreeDir,
+                    "abc123",
+                    true
+                );
+            });
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
 
         FeatureCommand command = new FeatureCommand(
@@ -290,13 +300,16 @@ class FeatureCommandTest {
         StateSyncService syncService = mock(StateSyncService.class);
 
         when(worktreeService.isGitRepository(tempDir.toAbsolutePath().normalize())).thenReturn(true);
-        when(worktreeService.allocateWorktree(any(), anyString(), anyString(), any(), anyString()))
-            .thenAnswer(inv -> WorktreeTestFixture.allocation(
-                inv.getArgument(1),
-                "feature/" + inv.getArgument(1) + "-test",
-                wtOk,
-                "abc123"
-            ));
+        when(worktreeService.allocateWorktree(any(), any(TaskId.class), anyString(), any(), any(TargetDir.class)))
+            .thenAnswer(inv -> {
+                String tid = ((TaskId) inv.getArgument(1)).value();
+                return WorktreeTestFixture.allocation(
+                    tid,
+                    "feature/" + tid + "-test",
+                    wtOk,
+                    "abc123"
+                );
+            });
         when(buildService.hasApplicableBuildSystem(wtOk)).thenReturn(true);
         when(buildService.compile(wtOk, "", TargetDir.DEFAULT))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
@@ -368,9 +381,9 @@ class FeatureCommandTest {
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         Path normalizedRoot = tempDir.toAbsolutePath().normalize();
         when(worktreeService.isGitRepository(normalizedRoot)).thenReturn(true);
-        when(worktreeService.allocateWorktree(eq(normalizedRoot), anyString(), eq("Verbose feature"), any(IsolationConfig.class), eq("target-agent")))
+        when(worktreeService.allocateWorktree(eq(normalizedRoot), any(TaskId.class), eq("Verbose feature"), any(IsolationConfig.class), eq(TargetDir.of("target-agent"))))
             .thenAnswer(invocation -> WorktreeTestFixture.allocation(
-                invocation.getArgument(1),
+                ((TaskId) invocation.getArgument(1)).value(),
                 "feature/task-verbose",
                 normalizedRoot.resolve(".git/dev-agent-worktrees/TASK-V"),
                 "abc123"
@@ -416,9 +429,9 @@ class FeatureCommandTest {
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         Path normalizedRoot = tempDir.toAbsolutePath().normalize();
         when(worktreeService.isGitRepository(normalizedRoot)).thenReturn(true);
-        when(worktreeService.allocateWorktree(eq(normalizedRoot), anyString(), eq("Offline feature"), any(IsolationConfig.class), eq("target-agent")))
+        when(worktreeService.allocateWorktree(eq(normalizedRoot), any(TaskId.class), eq("Offline feature"), any(IsolationConfig.class), eq(TargetDir.of("target-agent"))))
             .thenAnswer(invocation -> WorktreeTestFixture.allocation(
-                invocation.getArgument(1),
+                ((TaskId) invocation.getArgument(1)).value(),
                 "feature/task-offline",
                 normalizedRoot.resolve(".git/dev-agent-worktrees/TASK-OFF"),
                 "abc123"
@@ -467,9 +480,9 @@ class FeatureCommandTest {
             """);
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         when(worktreeService.isGitRepository(normalizedRoot)).thenReturn(true);
-        when(worktreeService.allocateWorktree(eq(normalizedRoot), anyString(), anyString(), any(IsolationConfig.class), eq("target-fg")))
+        when(worktreeService.allocateWorktree(eq(normalizedRoot), any(TaskId.class), anyString(), any(IsolationConfig.class), eq(TargetDir.of("target-fg"))))
             .thenAnswer(inv -> WorktreeTestFixture.allocation(
-                inv.getArgument(1),
+                ((TaskId) inv.getArgument(1)).value(),
                 "feature/TASK-FG",
                 normalizedRoot.resolve(".git/dev-agent-worktrees/TASK-FG"),
                 "fg-base"
@@ -514,9 +527,9 @@ class FeatureCommandTest {
         Path normalizedRoot = tempDir.toAbsolutePath().normalize();
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         when(worktreeService.isGitRepository(normalizedRoot)).thenReturn(true);
-        when(worktreeService.allocateWorktree(eq(normalizedRoot), anyString(), anyString(), any(IsolationConfig.class), eq("target-agent")))
+        when(worktreeService.allocateWorktree(eq(normalizedRoot), any(TaskId.class), anyString(), any(IsolationConfig.class), eq(TargetDir.of("target-agent"))))
             .thenAnswer(inv -> WorktreeTestFixture.allocation(
-                inv.getArgument(1),
+                ((TaskId) inv.getArgument(1)).value(),
                 "feature/TASK-TERM",
                 normalizedRoot.resolve(".git/dev-agent-worktrees/TASK-TERM"),
                 "base-1"
@@ -585,9 +598,9 @@ class FeatureCommandTest {
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         StateSocketService socketService = JacksonTestFixture.stateSocketService();
         when(worktreeService.isGitRepository(normalizedRoot)).thenReturn(true);
-        when(worktreeService.allocateWorktree(eq(normalizedRoot), anyString(), eq("Fast worker"), any(IsolationConfig.class), eq("target-agent")))
+        when(worktreeService.allocateWorktree(eq(normalizedRoot), any(TaskId.class), eq("Fast worker"), any(IsolationConfig.class), eq(TargetDir.of("target-agent"))))
             .thenAnswer(inv -> WorktreeTestFixture.allocation(
-                inv.getArgument(1),
+                ((TaskId) inv.getArgument(1)).value(),
                 "feature/TASK-FAST",
                 normalizedRoot.resolve(".git/dev-agent-worktrees/TASK-FAST"),
                 "base-1"

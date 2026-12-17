@@ -37,7 +37,7 @@ class LearningAndCognitiveModelsTest {
         CognitiveExecutionResult result = CognitiveExecutionResult.builder()
             .succeeded(true)
             .approvedPlanJson("{\"summary\":\"Add endpoint\"}")
-            .firstCandidateSha("1111111111111111111111111111111111111111")
+            .firstCandidateSha(CommitSha.of("1111111111111111111111111111111111111111"))
             .internalReviewTurns(1)
             .triggerSources(List.of("ARCHITECT_GATE"))
             .remediationNotes(List.of("Added @Blocking"))
@@ -107,6 +107,10 @@ class LearningAndCognitiveModelsTest {
         assertThat(verdict.toBuilder().generalizable(false).build().generalizable()).isFalse();
         assertThat(retrospective.taskId()).isEqualTo(TaskId.of("TASK-501"));
         assertThat(retrospective.toBuilder().ruleOutcome(RuleOutcome.ACTIVE).build().ruleOutcome()).isEqualTo(RuleOutcome.ACTIVE);
+        assertThatThrownBy(() -> LessonRetrospective.builder().projectId(null).build())
+            .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> LessonRetrospective.builder().taskId(null).build())
+            .isInstanceOf(NullPointerException.class);
         assertThat(metricLog.cognitivePhase()).isEqualTo(CognitivePhase.RETROSPECTIVE);
         assertThat(metricLog.toBuilder().cacheHit(true).build().cacheHit()).isTrue();
     }

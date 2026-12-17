@@ -178,6 +178,5 @@ class GitHubRemoteResolverTest {
             .hasValueSatisfying(coord -> assertThat(coord.repo()).isEqualTo("dev-agent"));
         assertThat(resolver.resolve(tempDir, defaultGithub)).isEmpty();
         assertThat(resolver.resolve(tempDir, defaultGithub)).isEmpty();
-        assertThat(new GitHubRemoteResolver()).isNotNull();
     }
 }

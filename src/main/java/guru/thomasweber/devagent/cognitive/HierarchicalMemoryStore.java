@@ -62,8 +62,14 @@ public class HierarchicalMemoryStore implements ChatMemory {
     }
 
     public void pinTaskSpecification(String story, String planJson) {
-        String effectiveStory = story.isBlank() ? "No story specified" : story;
-        String effectivePlan = planJson.isBlank() ? "{}" : planJson;
+        String effectiveStory = story;
+        if (story.isBlank()) {
+            effectiveStory = "No story specified";
+        }
+        String effectivePlan = planJson;
+        if (planJson.isBlank()) {
+            effectivePlan = "{}";
+        }
         String content = String.format("### TASK SPECIFICATION%n%s%n%n### APPROVED IMPLEMENTATION PLAN%n%s",
             effectiveStory,
             effectivePlan);

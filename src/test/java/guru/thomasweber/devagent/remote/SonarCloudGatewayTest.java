@@ -123,12 +123,14 @@ class SonarCloudGatewayTest {
                 .ps(100)
                 .issues(List.of(
                     SonarCloudDtos.SonarIssueItem.builder()
-                        .key("PUB-1").rule("java:S1192").severity("CRITICAL").component("B.java").line(5).message("dup").build()
+                        .key("PUB-1").rule("java:S1192").severity("CRITICAL").component("B.java").line(null).message("dup").build()
                 ))
                 .build());
         SonarQualityGateResult publicResult = gateway.fetchQualityGateAndIssues("https://sonarcloud.io", "", "proj", 11L);
         assertThat(publicResult.status()).isEqualTo("ERROR");
-        assertThat(publicResult.issues()).singleElement().satisfies(issue -> assertThat(issue.key()).isEqualTo("PUB-1"));
-        assertThat(new SonarCloudGateway()).isNotNull();
+        assertThat(publicResult.issues()).singleElement().satisfies(issue -> {
+            assertThat(issue.key()).isEqualTo("PUB-1");
+            assertThat(issue.line()).isZero();
+        });
     }
 }

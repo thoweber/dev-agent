@@ -197,8 +197,15 @@ public class StateSyncService {
         }
         Optional<WorktreeState> existing = stateSocketService.readState(repoRoot, taskId);
         Pid pid = existing.map(WorktreeState::pid).orElse(Pid.NONE);
+        Instant pidStartedAt = existing.map(WorktreeState::pidStartedAt).orElse(Instant.EPOCH);
         if (taskRun.pid().isPresent()) {
-            pid = taskRun.pid();
+            Pid nextPid = taskRun.pid();
+            if (!nextPid.equals(pid)) {
+                pidStartedAt = ProcessHandle.of(nextPid.value())
+                    .flatMap(handle -> handle.info().startInstant())
+                    .orElse(Instant.EPOCH);
+            }
+            pid = nextPid;
         }
         WorktreeState updated = WorktreeState.builder()
             .taskId(taskId)
@@ -206,6 +213,7 @@ public class StateSyncService {
             .status(taskRun.status())
             .modelCost(existing.map(WorktreeState::modelCost).orElse(ModelCost.ZERO))
             .pid(pid)
+            .pidStartedAt(pidStartedAt)
             .branch(taskRun.branch())
             .worktreePath(worktreeDir)
             .startedAt(existing.map(WorktreeState::startedAt).orElse(taskRun.createdAt()))

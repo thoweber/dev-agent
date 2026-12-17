@@ -4,6 +4,7 @@ import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.model.CognitiveContext;
 import guru.thomasweber.devagent.model.CognitiveExecutionResult;
 import guru.thomasweber.devagent.model.CognitivePhase;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.GateVerdict;
 import guru.thomasweber.devagent.model.ImplementationPlan;
 import guru.thomasweber.devagent.model.LoopAction;
@@ -16,6 +17,11 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Event;
 import jakarta.inject.Inject;
 import lombok.Builder;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.ToString;
+import lombok.experimental.Accessors;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -25,6 +31,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+
+import static java.util.Objects.isNull;
 
 /**
  * Coordinates the multi-stage cognitive loop inside an isolated worktree:
@@ -60,20 +68,58 @@ public class CognitiveTddPipeline {
     }
 
     @RegisterForReflection
+    @Getter
+    @Accessors(fluent = true)
+    @EqualsAndHashCode
+    @ToString
     @Builder(toBuilder = true)
-    public record PipelineRequest(
-        Path repoRoot,
-        Path worktreePath,
-        TaskId taskId,
-        String instruction,
-        CognitiveContext context,
-        String baseCommit,
-        String targetDir,
-        boolean autoApprove,
-        boolean offline,
-        Predicate<ImplementationPlan> planApprovalHandler,
-        DevAgentConfig config
-    ) {
+    public static final class PipelineRequest {
+
+        private final Path repoRoot;
+        private final Path worktreePath;
+        private final TaskId taskId;
+        private final String instruction;
+        private final CognitiveContext context;
+        private final @Nullable CommitSha baseCommit;
+        private final TargetDir targetDir;
+        private final boolean autoApprove;
+        private final boolean offline;
+        private final Predicate<ImplementationPlan> planApprovalHandler;
+        private final DevAgentConfig config;
+
+        private PipelineRequest(
+            Path repoRoot,
+            Path worktreePath,
+            TaskId taskId,
+            String instruction,
+            CognitiveContext context,
+            @Nullable CommitSha baseCommit,
+            TargetDir targetDir,
+            boolean autoApprove,
+            boolean offline,
+            Predicate<ImplementationPlan> planApprovalHandler,
+            DevAgentConfig config
+        ) {
+            this.repoRoot = repoRoot;
+            this.worktreePath = worktreePath;
+            this.taskId = taskId;
+            this.instruction = instruction;
+            this.context = context;
+            this.baseCommit = baseCommit;
+            this.targetDir = targetDir;
+            this.autoApprove = autoApprove;
+            this.offline = offline;
+            this.planApprovalHandler = planApprovalHandler;
+            this.config = config;
+        }
+
+        public Optional<CommitSha> baseCommit() {
+            return Optional.ofNullable(baseCommit);
+        }
+
+        public static PipelineRequestBuilder builder() {
+            return new PipelineRequestBuilder().targetDir(TargetDir.DEFAULT);
+        }
     }
 
     public CognitiveExecutionResult execute(PipelineRequest request) {
@@ -96,16 +142,17 @@ public class CognitiveTddPipeline {
         }
 
         PipelineRequest request = progress.request;
+        String baseCommit = request.baseCommit().map(CommitSha::value).orElse("");
         try {
             Optional<String> preCommitError = verificationService.evaluatePreCommitGate(
-                request.taskId(), request.worktreePath(), request.baseCommit(), request.config(), request.offline()
+                request.taskId(), request.worktreePath(), baseCommit, request.config(), request.offline()
             );
             if (preCommitError.isPresent()) {
                 return progress.failed(preCommitError.get());
             }
 
             progress.recordFirstCandidateSha(
-                verificationService.captureCandidateSnapshot(request.worktreePath(), request.baseCommit())
+                verificationService.captureCandidateSnapshot(request.worktreePath(), baseCommit)
             );
             return runInternalArchitectReviewLoop(progress);
         } catch (IllegalStateException e) {
@@ -125,14 +172,14 @@ public class CognitiveTddPipeline {
                 codeStepRunner.executeStep(taskId, prompt, request.context());
 
                 Optional<String> buildError = verificationService.verifyCompileAndTest(
-                    taskId, request.worktreePath(), TargetDir.of(request.targetDir())
+                    taskId, request.worktreePath(), request.targetDir()
                 );
                 if (buildError.isEmpty()) {
-                    circuitBreaker.recordSuccess(taskId.value());
+                    circuitBreaker.recordSuccess(taskId);
                     stepGreen = true;
                     break;
                 }
-                LoopAction action = circuitBreaker.recordFailure(taskId.value(), buildError.get(), request.worktreePath());
+                LoopAction action = circuitBreaker.recordFailure(taskId, buildError.get(), request.worktreePath());
                 if (action == LoopAction.TRIP_AND_HALT) {
                     return Optional.of("Inner TDD loop halted by circuit breaker: " + buildError.get());
                 }
@@ -147,10 +194,12 @@ public class CognitiveTddPipeline {
 
     private CognitiveExecutionResult runInternalArchitectReviewLoop(ImplementationProgress progress) {
         PipelineRequest request = progress.request;
-        String taskId = request.taskId().value();
+        TaskId taskId = request.taskId();
+
+        String baseCommit = request.baseCommit().map(CommitSha::value).orElse("");
 
         for (int attempt = 0; attempt <= progress.maxRetries; attempt++) {
-            String diff = verificationService.computeDiff(request.worktreePath(), request.baseCommit());
+            String diff = verificationService.computeDiff(request.worktreePath(), baseCommit);
             if (diff.isBlank()) {
                 return progress.succeeded("Cognitive TDD pipeline completed cleanly");
             }
@@ -185,7 +234,7 @@ public class CognitiveTddPipeline {
     private Optional<String> remediateGatekeeperRejection(ImplementationProgress progress, String rejectionDetail) {
         PipelineRequest request = progress.request;
         TaskId taskId = request.taskId();
-        LoopAction action = circuitBreaker.recordFailure(taskId.value(), rejectionDetail, request.worktreePath());
+        LoopAction action = circuitBreaker.recordFailure(taskId, rejectionDetail, request.worktreePath());
         if (action == LoopAction.TRIP_AND_HALT) {
             return Optional.of("ArchitectGatekeeper remediation halted by circuit breaker");
         }
@@ -195,7 +244,7 @@ public class CognitiveTddPipeline {
         codeStepRunner.executeStep(taskId, fixPrompt, request.context());
 
         Optional<String> buildError = verificationService.verifyCompileAndTest(
-            taskId, request.worktreePath(), TargetDir.of(request.targetDir())
+            taskId, request.worktreePath(), request.targetDir()
         );
         if (buildError.isPresent()) {
             Optional<String> buildHaltedReason = healPostGatekeeperBuild(progress, buildError.get());
@@ -204,7 +253,7 @@ public class CognitiveTddPipeline {
             }
         }
         return verificationService.evaluatePreCommitGate(
-            taskId, request.worktreePath(), request.baseCommit(), request.config(), request.offline()
+            taskId, request.worktreePath(), request.baseCommit().map(CommitSha::value).orElse(""), request.config(), request.offline()
         );
     }
 
@@ -218,7 +267,7 @@ public class CognitiveTddPipeline {
         for (int buildAttempt = 0; buildAttempt < progress.maxRetries && buildError.isPresent(); buildAttempt++) {
             progress.recordBuildNote(buildError.get());
             LoopAction buildAction = circuitBreaker.recordFailure(
-                taskId.value(), buildError.get(), request.worktreePath()
+                taskId, buildError.get(), request.worktreePath()
             );
             if (buildAction == LoopAction.TRIP_AND_HALT) {
                 return Optional.of("Post-gatekeeper build remediation halted by circuit breaker: " + buildError.get());
@@ -227,10 +276,10 @@ public class CognitiveTddPipeline {
                 + buildLoopFeedback(buildAction, buildError.get());
             codeStepRunner.executeStep(taskId, buildFixPrompt, request.context());
             buildError = verificationService.verifyCompileAndTest(
-                taskId, request.worktreePath(), TargetDir.of(request.targetDir())
+                taskId, request.worktreePath(), request.targetDir()
             );
             if (buildError.isEmpty()) {
-                circuitBreaker.recordSuccess(taskId.value());
+                circuitBreaker.recordSuccess(taskId);
             }
         }
         if (buildError.isPresent()) {
@@ -239,7 +288,7 @@ public class CognitiveTddPipeline {
         return Optional.empty();
     }
 
-    private void emitGatekeeperWarning(String taskId, String detail) {
+    private void emitGatekeeperWarning(TaskId taskId, String detail) {
         uiEvents.fire(UiEvent.warn(taskId, CognitivePhase.GATEKEEPER.name(), detail));
     }
 
@@ -283,7 +332,7 @@ public class CognitiveTddPipeline {
         private final PipelineRequest request;
         private final int maxRetries;
         private final String approvedPlanJson;
-        private String firstCandidateSha = "";
+        private @Nullable CommitSha firstCandidateSha;
         private int internalReviewTurns;
         private final Set<String> triggerSources = new LinkedHashSet<>();
         private final List<String> remediationNotes = new ArrayList<>();
@@ -294,8 +343,12 @@ public class CognitiveTddPipeline {
             this.approvedPlanJson = approvedPlanJson;
         }
 
-        private void recordFirstCandidateSha(String sha) {
-            this.firstCandidateSha = sha;
+        private void recordFirstCandidateSha(@Nullable String sha) {
+            if (isNull(sha) || sha.isBlank()) {
+                this.firstCandidateSha = null;
+            } else {
+                this.firstCandidateSha = CommitSha.of(sha);
+            }
         }
 
         private void recordGatekeeperRejection(String rejectionDetail) {

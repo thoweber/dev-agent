@@ -239,6 +239,5 @@ class GitHubJobLogDownloaderTest {
         assertThatThrownBy(() -> delegated.downloadJobLog(coord, 203L, "tok"))
             .isInstanceOf(RemoteException.class)
             .hasMessageContaining("HTTP 102");
-        assertThat(new GitHubJobLogDownloader()).isNotNull();
     }
 }

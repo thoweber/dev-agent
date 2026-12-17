@@ -99,9 +99,10 @@ class StatePersistenceIT {
     @Test
     @DisplayName("Given state change event - when fired - then updates H2 and projects Markdown journal")
     void testStateChangeEventProjectsMarkdown() throws Exception {
+        ProjectId projId = ProjectId.fromCoordinate("thoweber/dev-agent");
         QuarkusTransaction.requiringNew().run(() -> {
             TaskRunEntity task = new TaskRunEntity();
-            task.projectId = "thoweber/dev-agent";
+            task.projectId = projId.idString();
             task.taskId = "TASK-PROJECTION-01";
             task.userStory = "Verify dual representation";
             task.status = TaskStatus.PLANNING;
@@ -112,8 +113,8 @@ class StatePersistenceIT {
         });
 
         stateChangeEvent.fire(new TaskStateChangeEvent(
-            "thoweber/dev-agent",
-            "TASK-PROJECTION-01",
+            projId,
+            TaskId.of("TASK-PROJECTION-01"),
             TaskStatus.RED_TEST,
             "RED_TEST",
             "Added failing test with password=hunter2",
@@ -121,7 +122,7 @@ class StatePersistenceIT {
         ));
 
         TaskRunEntity updated = QuarkusTransaction.requiringNew().call(() -> {
-            TaskRunEntity t = TaskRunEntity.findByProjectAndTask("thoweber/dev-agent", "TASK-PROJECTION-01");
+            TaskRunEntity t = TaskRunEntity.findByProjectAndTask(projId.idString(), "TASK-PROJECTION-01");
             if (t != null && t.steps != null) {
                 t.steps.size(); // initialize collection
             }

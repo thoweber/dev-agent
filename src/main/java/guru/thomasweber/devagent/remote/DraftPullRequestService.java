@@ -171,8 +171,8 @@ public class DraftPullRequestService {
             .number(dto.number())
             .nodeId(dto.nodeId())
             .url(dto.htmlUrl())
-            .headBranch(resolvedHead)
-            .baseBranch(targetBranch)
+            .headBranch(BranchName.of(resolvedHead))
+            .baseBranch(BranchName.of(targetBranch))
             .draft(dto.draft())
             .build();
     }

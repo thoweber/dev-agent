@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.remote;
 
 import guru.thomasweber.devagent.model.CiCheckRun;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.GitHubCoordinate;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -42,7 +43,7 @@ public class GitHubCiGateway {
         this(new RemoteClientFactory(), new GitHubJobLogDownloader(), new RemoteLogSanitizer());
     }
 
-    public List<CiCheckRun> fetchCheckRuns(GitHubCoordinate coord, String token, String headSha) {
+    public List<CiCheckRun> fetchCheckRuns(GitHubCoordinate coord, String token, CommitSha headSha) {
         GitHubRestClient restClient = clientFactory.createGitHubRestClient(coord.apiBaseUrl());
         String authHeader = RemoteAuthHeaders.formatBearerAuth(token).orElse("");
         List<CiCheckRun> runs = new ArrayList<>();
@@ -50,7 +51,7 @@ public class GitHubCiGateway {
         boolean hasMorePages = true;
         while (page <= MAX_PAGES && hasMorePages) {
             GitHubDtos.CheckRunsResponse response = Objects.requireNonNullElseGet(
-                restClient.listCheckRuns(authHeader, coord.owner(), coord.repo(), headSha, PAGE_SIZE, page),
+                restClient.listCheckRuns(authHeader, coord.owner(), coord.repo(), headSha.value(), PAGE_SIZE, page),
                 () -> new GitHubDtos.CheckRunsResponse(0, List.of())
             );
             if (response.checkRuns().isEmpty()) {
@@ -72,10 +73,9 @@ public class GitHubCiGateway {
         CiCheckRun run,
         Path projectRoot
     ) {
-        Objects.requireNonNull(run, "run must not be null");
         String excerpt;
         try {
-            String raw = Objects.requireNonNullElse(logDownloader.downloadJobLog(coord, run.id(), token), "");
+            String raw = logDownloader.downloadJobLog(coord, run.id(), token);
             excerpt = logSanitizer.formatForPrompt(projectRoot, raw);
         } catch (RemoteException e) {
             excerpt = "Job log unavailable: " + redactMessage(Objects.requireNonNullElse(e.getMessage(), ""));

@@ -11,7 +11,7 @@ import java.time.Instant;
 @RegisterForReflection
 @Builder(toBuilder = true)
 public record ToolStartedEvent(
-    String taskId,
+    TaskId taskId,
     String phase,
     String toolName,
     String targetSummary,

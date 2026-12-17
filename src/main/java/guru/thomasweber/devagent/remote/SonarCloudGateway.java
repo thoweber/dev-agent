@@ -110,7 +110,7 @@ public class SonarCloudGateway {
             .rule(item.rule())
             .severity(item.severity())
             .component(item.component())
-            .line(item.line())
+            .line(Objects.requireNonNullElse(item.line(), 0))
             .message(item.message())
             .build();
     }

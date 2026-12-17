@@ -282,13 +282,6 @@ class AdrParserTest {
     }
 
     @Test
-    @DisplayName("Given default constructor - when instantiated - then initialized successfully")
-    void givenDefaultConstructor_whenInstantiated_thenNotNull() {
-        AdrParser defaultParser = new AdrParser();
-        assertThat(defaultParser).isNotNull();
-    }
-
-    @Test
     @DisplayName("Given file without markdown extension - when parseRecord - then preserves full name as ID fallback")
     void givenFileWithoutMdExtension_whenParseRecord_thenPreservesName() throws IOException {
         Path file = tempDir.resolve("plain-doc");

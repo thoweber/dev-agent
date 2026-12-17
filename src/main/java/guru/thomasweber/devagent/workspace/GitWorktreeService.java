@@ -70,7 +70,7 @@ public class GitWorktreeService {
         DevAgentConfig.IsolationConfig isolation,
         String targetDir
     ) {
-        return allocateWorktree(repoRoot, TaskId.of(taskId), storySlug, isolation, targetDir);
+        return allocateWorktree(repoRoot, TaskId.of(taskId), storySlug, isolation, TargetDir.of(targetDir));
     }
 
     public WorktreeAllocation allocateWorktree(
@@ -78,11 +78,11 @@ public class GitWorktreeService {
         TaskId taskId,
         String storySlug,
         DevAgentConfig.IsolationConfig isolation,
-        String targetDir
+        TargetDir targetDir
     ) {
         WorktreeLayout layout = WorktreeLayout.forRoot(repoRoot);
         Path canonicalRoot = layout.repoRoot();
-        gitExcludeManager.ensureExcluded(canonicalRoot, TargetDir.of(targetDir));
+        gitExcludeManager.ensureExcluded(canonicalRoot, targetDir);
 
         Path worktreeDir = layout.worktreeDir(taskId);
         String baseCommit = snapshotDiffHelper.resolveHeadCommit(canonicalRoot);

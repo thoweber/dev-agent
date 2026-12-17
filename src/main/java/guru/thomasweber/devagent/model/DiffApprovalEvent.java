@@ -11,7 +11,7 @@ import java.time.Instant;
 @RegisterForReflection
 @Builder(toBuilder = true)
 public record DiffApprovalEvent(
-    String taskId,
+    TaskId taskId,
     String relativePath,
     String unifiedDiff,
     boolean approved,

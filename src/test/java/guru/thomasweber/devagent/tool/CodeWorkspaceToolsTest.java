@@ -154,9 +154,6 @@ class CodeWorkspaceToolsTest {
         Files.createSymbolicLink(tempDir.resolve("link.txt"), outsideDir);
         Files.createSymbolicLink(tempDir.resolve("linkdir"), outsideDir);
 
-        CodeWorkspaceTools defaultTools = new CodeWorkspaceTools();
-        assertThat(defaultTools).isNotNull();
-
         CodeWorkspaceTools tools = new CodeWorkspaceTools(new WorkspaceContextResolver(tempDir));
         assertThat(tools.listWorkspaceFiles("   ", 2)).hasSize(2);
         assertThat(tools.listWorkspaceFiles(null, 0)).containsExactly("a.txt", "b.txt", "c.txt");

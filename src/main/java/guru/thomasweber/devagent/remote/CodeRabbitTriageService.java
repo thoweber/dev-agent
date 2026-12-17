@@ -22,12 +22,18 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import lombok.Builder;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.ToString;
+import lombok.experimental.Accessors;
 import org.jboss.logging.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.Objects;
 
 
@@ -133,18 +139,42 @@ public class CodeRabbitTriageService {
     }
 
     @RegisterForReflection
+    @Getter
+    @Accessors(fluent = true)
+    @EqualsAndHashCode
+    @ToString
     @Builder(toBuilder = true)
-    public record CodeRabbitTriageResult(
-        int resolvedThreads,
-        int deferredHumanThreads,
-        boolean pushedCommit,
-        boolean humanInterventionRequired,
-        String headSha,
-        String summary
-    ) {
+    public static final class CodeRabbitTriageResult {
+
+        private final int resolvedThreads;
+        private final int deferredHumanThreads;
+        private final boolean pushedCommit;
+        private final boolean humanInterventionRequired;
+        private final @Nullable CommitSha headSha;
+        private final String summary;
+
+        private CodeRabbitTriageResult(
+            int resolvedThreads,
+            int deferredHumanThreads,
+            boolean pushedCommit,
+            boolean humanInterventionRequired,
+            @Nullable CommitSha headSha,
+            String summary
+        ) {
+            this.resolvedThreads = resolvedThreads;
+            this.deferredHumanThreads = deferredHumanThreads;
+            this.pushedCommit = pushedCommit;
+            this.humanInterventionRequired = humanInterventionRequired;
+            this.headSha = headSha;
+            this.summary = summary;
+        }
+
+        public Optional<CommitSha> headSha() {
+            return Optional.ofNullable(headSha);
+        }
+
         public static CodeRabbitTriageResultBuilder builder() {
             return new CodeRabbitTriageResultBuilder()
-                .headSha("")
                 .summary("");
         }
     }
@@ -169,7 +199,7 @@ public class CodeRabbitTriageService {
                 .deferredHumanThreads(0)
                 .pushedCommit(false)
                 .humanInterventionRequired(false)
-                .headSha(request.headSha().value())
+                .headSha(request.headSha())
                 .summary("CodeRabbit triage disabled.")
                 .build();
         }
@@ -180,7 +210,7 @@ public class CodeRabbitTriageService {
             request.coordinate(),
             request.token(),
             request.pullRequest().number(),
-            request.headSha().value(),
+            request.headSha(),
             pollTimeout,
             pollInterval
         );
@@ -201,7 +231,7 @@ public class CodeRabbitTriageService {
             .deferredHumanThreads(runState.deferredCount)
             .pushedCommit(runState.pushedCommit)
             .humanInterventionRequired(runState.humanInterventionRequired)
-            .headSha(runState.currentSha.value())
+            .headSha(runState.currentSha)
             .summary("CodeRabbit triage complete: resolved=" + runState.resolvedCount + ", deferred=" + runState.deferredCount)
             .build();
     }
@@ -304,7 +334,7 @@ public class CodeRabbitTriageService {
         GitHubCoordinate coord,
         String token,
         long prNumber,
-        String headSha,
+        CommitSha headSha,
         Duration timeout,
         Duration pollInterval
     ) {

@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.remote;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
 import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
@@ -9,10 +10,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
 import static java.util.Objects.nonNull;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -50,7 +53,7 @@ class CodeRabbitGraphQlGatewayTest {
 
         CodeRabbitGraphQlGateway gateway = new CodeRabbitGraphQlGateway(factory, new SecretRedactionFilter());
         CodeRabbitGraphQlGateway.CodeRabbitPresenceState state = gateway.inspectPresence(
-            GitHubCoordinateMother.githubCom(), "tok", 42L, "sha-1"
+            GitHubCoordinateMother.githubCom(), "tok", 42L, CommitSha.of("sha-1")
         );
 
         assertThat(state).isEqualTo(CodeRabbitGraphQlGateway.CodeRabbitPresenceState.IN_PROGRESS);
@@ -69,7 +72,7 @@ class CodeRabbitGraphQlGatewayTest {
 
         CodeRabbitGraphQlGateway gateway = new CodeRabbitGraphQlGateway(factory, new SecretRedactionFilter());
 
-        assertThat(gateway.inspectPresence(GitHubCoordinateMother.githubCom(), "tok", 42L, "sha-1"))
+        assertThat(gateway.inspectPresence(GitHubCoordinateMother.githubCom(), "tok", 42L, CommitSha.of("sha-1")))
             .isEqualTo(CodeRabbitGraphQlGateway.CodeRabbitPresenceState.NOT_DETECTED);
     }
 
@@ -89,7 +92,7 @@ class CodeRabbitGraphQlGatewayTest {
                 .id(1L).user(new GitHubDtos.UserDto("coderabbitai[bot]", "Bot")).body("Summary complete").build()));
 
         CodeRabbitGraphQlGateway gateway = new CodeRabbitGraphQlGateway(factory, new SecretRedactionFilter());
-        assertThat(gateway.inspectPresence(GitHubCoordinateMother.githubCom(), "tok", 42L, "sha-1"))
+        assertThat(gateway.inspectPresence(GitHubCoordinateMother.githubCom(), "tok", 42L, CommitSha.of("sha-1")))
             .isEqualTo(CodeRabbitGraphQlGateway.CodeRabbitPresenceState.COMPLETED);
 
         ObjectMapper mapper = JacksonTestFixture.objectMapper();
@@ -123,7 +126,7 @@ class CodeRabbitGraphQlGatewayTest {
                 new GitHubDtos.CommitStatusResponse("success", "ci", "ok"),
                 new GitHubDtos.CommitStatusResponse("pending", "CodeRabbit", "running")
             ));
-        assertThat(gateway.inspectPresence(GitHubCoordinateMother.githubCom(), "tok", 42L, "sha-p"))
+        assertThat(gateway.inspectPresence(GitHubCoordinateMother.githubCom(), "tok", 42L, CommitSha.of("sha-p")))
             .isEqualTo(CodeRabbitGraphQlGateway.CodeRabbitPresenceState.IN_PROGRESS);
 
         when(restClient.listCommitStatuses(anyString(), eq("thoweber"), eq("dev-agent"), eq("sha-c"), eq(100)))
@@ -133,8 +136,33 @@ class CodeRabbitGraphQlGatewayTest {
                 GitHubDtos.IssueCommentResponse.builder().id(1L).user(null).body(null).build(),
                 GitHubDtos.IssueCommentResponse.builder().id(2L).user(new GitHubDtos.UserDto("coderabbitai[bot]", "Bot")).body("Review in progress").build()
             ));
-        assertThat(gateway.inspectPresence(GitHubCoordinateMother.githubCom(), "tok", 42L, "sha-c"))
+        assertThat(gateway.inspectPresence(GitHubCoordinateMother.githubCom(), "tok", 42L, CommitSha.of("sha-c")))
             .isEqualTo(CodeRabbitGraphQlGateway.CodeRabbitPresenceState.IN_PROGRESS);
-        assertThat(new CodeRabbitGraphQlGateway()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("Given unbounded distinct GraphQL cursors - when fetching review threads - then terminates at MAX_GRAPHQL_PAGES ceiling")
+    void givenUnboundedGraphQlCursors_whenFetchingThreads_thenTerminatesAtPageCeiling() {
+        RemoteClientFactory factory = mock(RemoteClientFactory.class);
+        GitHubGraphQlClient graphQlClient = mock(GitHubGraphQlClient.class);
+        when(factory.createGitHubGraphQlClient("https://api.github.com/graphql")).thenReturn(graphQlClient);
+
+        ObjectMapper mapper = JacksonTestFixture.objectMapper();
+        AtomicInteger pageCounter = new AtomicInteger(0);
+        when(graphQlClient.execute(eq("Bearer tok"), any()))
+            .thenAnswer(_ -> {
+                int page = pageCounter.incrementAndGet();
+                ObjectNode root = mapper.createObjectNode();
+                ObjectNode conn = root.putObject("data").putObject("repository").putObject("pullRequest").putObject("reviewThreads");
+                conn.putArray("nodes");
+                ObjectNode pageInfo = conn.putObject("pageInfo");
+                pageInfo.put("hasNextPage", true);
+                pageInfo.put("endCursor", "cursor-" + page);
+                return root;
+            });
+
+        CodeRabbitGraphQlGateway gateway = new CodeRabbitGraphQlGateway(factory, new SecretRedactionFilter());
+        assertThat(gateway.fetchAllReviewThreads(GitHubCoordinateMother.githubCom(), "tok", 42L)).isEmpty();
+        assertThat(pageCounter.get()).isEqualTo(20);
     }
 }

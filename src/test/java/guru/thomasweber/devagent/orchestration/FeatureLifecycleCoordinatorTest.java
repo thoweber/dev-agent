@@ -8,10 +8,8 @@ import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.CognitiveContext;
 import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.CognitiveExecutionResult;
-import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.ProjectId;
-import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
 import guru.thomasweber.devagent.model.TaskRun;
@@ -209,7 +207,7 @@ class FeatureLifecycleCoordinatorTest {
             CognitiveExecutionResult.builder()
                 .succeeded(true)
                 .approvedPlanJson("{\"summary\":\"Add endpoint\"}")
-                .firstCandidateSha("sha-cand-1")
+                .firstCandidateSha(CommitSha.of("sha-cand-1"))
                 .internalReviewTurns(1)
                 .triggerSources(List.of("ARCHITECT_GATE"))
                 .remediationNotes(List.of("Added @Blocking"))
@@ -224,8 +222,8 @@ class FeatureLifecycleCoordinatorTest {
                 .deliverySucceeded(true)
                 .promotedReady(true)
                 .pullRequest(PullRequestRefMother.ready(55L))
-                .initialPrSha("sha-pr-1")
-                .finalCommitSha("sha-final-2")
+                .initialPrSha(CommitSha.of("sha-pr-1"))
+                .finalCommitSha(CommitSha.of("sha-final-2"))
                 .remoteRemediationTurns(1)
                 .triggerSources(List.of("REMOTE_CI"))
                 .summaryMessage("PR #55 ready")
@@ -337,7 +335,7 @@ class FeatureLifecycleCoordinatorTest {
         when(cognitivePipeline.execute(any())).thenReturn(
             CognitiveExecutionResult.builder()
                 .succeeded(true)
-                .firstCandidateSha("sha-1")
+                .firstCandidateSha(CommitSha.of("sha-1"))
                 .internalReviewTurns(0)
                 .summaryMessage("Clean")
                 .build()
@@ -469,9 +467,9 @@ class FeatureLifecycleCoordinatorTest {
         RetrospectiveLearningCoordinator retroCoordinator = mock(RetrospectiveLearningCoordinator.class);
 
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(false);
-        when(persistenceService.saveTask(any())).thenReturn(null);
+        when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
         when(cognitivePipeline.execute(any())).thenReturn(
-            CognitiveExecutionResult.builder().succeeded(true).firstCandidateSha("sha-1").build()
+            CognitiveExecutionResult.builder().succeeded(true).firstCandidateSha(CommitSha.of("sha-1")).build()
         );
         when(orchestrator.deliver(any()))
             .thenReturn(RemoteDeliveryOutcome.builder().executed(false).skipped(true).summaryMessage("No remote").build())
@@ -520,7 +518,7 @@ class FeatureLifecycleCoordinatorTest {
         when(contextLoader.load(eq(tempDir), eq(worktreeDir), eq("Build service"), any())).thenReturn(loadedContext);
         CognitiveTddPipeline cognitivePipeline = mock(CognitiveTddPipeline.class);
         when(cognitivePipeline.execute(any())).thenReturn(
-            CognitiveExecutionResult.builder().succeeded(true).firstCandidateSha("sha-ctx").build()
+            CognitiveExecutionResult.builder().succeeded(true).firstCandidateSha(CommitSha.of("sha-ctx")).build()
         );
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
             JacksonTestFixture.stateSocketService(),
@@ -553,5 +551,7 @@ class FeatureLifecycleCoordinatorTest {
         verify(cognitivePipeline).execute(captor.capture());
         assertThat(captor.getValue().taskId().value()).isEqualTo("TASK-CTX-1");
         assertThat(captor.getValue().context()).isEqualTo(loadedContext);
+        assertThat(captor.getValue().targetDir()).isEqualTo(TargetDir.DEFAULT);
+        assertThat(captor.getValue().baseCommit()).isEmpty();
     }
 }

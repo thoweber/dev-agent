@@ -14,6 +14,7 @@ import guru.thomasweber.devagent.model.PullRequestRef;
 import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
 import guru.thomasweber.devagent.model.ReviewTriageAction;
 import guru.thomasweber.devagent.model.ReviewTriageDecision;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TokenDeltaEvent;
 import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
@@ -495,12 +496,12 @@ class RemoteDeliveryPipelineIT {
         uiEventDispatcher.registerSink(sink);
         try {
             uiEvents.fire(UiEvent.tokenDelta(
-                "TASK-CDI-1", "CODER", "qwen", "token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234"
+                TaskId.of("TASK-CDI-1"), "CODER", "qwen", "token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234"
             ));
             assertThat(observed)
                 .singleElement()
                 .isInstanceOfSatisfying(TokenDeltaEvent.class, token -> {
-                    assertThat(token.taskId()).isEqualTo("TASK-CDI-1");
+                    assertThat(token.taskId()).isEqualTo(TaskId.of("TASK-CDI-1"));
                     assertThat(token.deltaText()).contains("***REDACTED").doesNotContain("ghp_1234567890");
                 });
         } finally {

@@ -17,7 +17,7 @@ class UiEventModelsTest {
         Instant now = Instant.parse("2026-12-15T10:00:00Z");
 
         TokenDeltaEvent tokenEvent = TokenDeltaEvent.builder()
-            .taskId("TASK-501")
+            .taskId(TaskId.of("TASK-501"))
             .phase("CODER")
             .modelName("claude-3-5-sonnet")
             .deltaText("public class Foo {}")
@@ -25,7 +25,7 @@ class UiEventModelsTest {
             .build();
 
         ToolStartedEvent toolEvent = ToolStartedEvent.builder()
-            .taskId("TASK-501")
+            .taskId(TaskId.of("TASK-501"))
             .phase("CODER")
             .toolName("compileBackend")
             .targetSummary("module=core")
@@ -33,7 +33,7 @@ class UiEventModelsTest {
             .build();
 
         DiffApprovalEvent diffEvent = DiffApprovalEvent.builder()
-            .taskId("TASK-501")
+            .taskId(TaskId.of("TASK-501"))
             .relativePath("src/main/java/Foo.java")
             .unifiedDiff("+ return 1;")
             .approved(true)
@@ -42,7 +42,7 @@ class UiEventModelsTest {
             .build();
 
         DiagnosticEvent diagnosticEvent = DiagnosticEvent.builder()
-            .taskId("TASK-501")
+            .taskId(TaskId.of("TASK-501"))
             .phase("PRE_COMMIT")
             .level(DiagnosticLevel.WARN)
             .message("Potential high-entropy token")
@@ -50,12 +50,12 @@ class UiEventModelsTest {
             .build();
 
         CostUpdatedEvent costEvent = CostUpdatedEvent.builder()
-            .taskId("TASK-501")
-            .cognitivePhase(CognitivePhase.RETROSPECTIVE.name())
+            .taskId(TaskId.of("TASK-501"))
+            .cognitivePhase(CognitivePhase.RETROSPECTIVE)
             .modelName("gemini-2.5-pro")
             .promptTokens(1000)
             .completionTokens(250)
-            .costUsd(new BigDecimal("0.015000"))
+            .modelCost(ModelCost.of(1250L, new BigDecimal("0.015000")))
             .cacheHit(false)
             .timestamp(now)
             .build();

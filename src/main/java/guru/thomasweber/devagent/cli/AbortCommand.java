@@ -67,16 +67,15 @@ public class AbortCommand extends BaseTaskCommand {
             return;
         }
 
-        String trimmedId = taskId.trim();
+        TaskId safeTaskId = TaskId.of(taskId.trim());
         WorkspaceContextResolver resolver = getWorkspaceContextResolver();
         Path repoRoot = resolver.resolveRepoRoot();
-        socketService.resolveStateFile(repoRoot, trimmedId);
+        socketService.resolveStateFile(repoRoot, safeTaskId);
 
-        out.println("[dev-agent] Aborting background task: " + trimmedId);
+        out.println("[dev-agent] Aborting background task: " + safeTaskId.value());
 
-        Optional<WorktreeState> socketOpt = socketService.readState(repoRoot, trimmedId);
+        Optional<WorktreeState> socketOpt = socketService.readState(repoRoot, safeTaskId);
         ProjectId projectId = projectResolver.resolveForPath(repoRoot);
-        TaskId safeTaskId = TaskId.of(trimmedId);
         Optional<TaskRun> persistedOpt = findPersistedSafely(projectId, safeTaskId);
 
         Optional<WorkerProcess> processOpt = socketOpt
@@ -105,7 +104,7 @@ public class AbortCommand extends BaseTaskCommand {
 
         String branch = socketOpt.map(state -> state.branch().value())
             .orElseGet(() -> persistedOpt.map(run -> run.branch().value()).orElse(""));
-        worktreeService.removeWorktree(repoRoot, trimmedId, deleteBranch, branch);
+        worktreeService.removeWorktree(repoRoot, safeTaskId, deleteBranch, branch);
     }
 
     private TaskRun abortedRunFromPersisted(TaskRun persisted) {
