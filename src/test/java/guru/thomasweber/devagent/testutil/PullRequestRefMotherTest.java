@@ -1,5 +1,6 @@
 package guru.thomasweber.devagent.testutil;
 
+import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.PullRequestRef;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -15,7 +16,7 @@ class PullRequestRefMotherTest {
         PullRequestRef ready = PullRequestRefMother.ready(11L);
 
         assertThat(draft.draft()).isTrue();
-        assertThat(draft.baseBranch()).isEqualTo("main");
+        assertThat(draft.baseBranch()).isEqualTo(BranchName.of("main"));
         assertThat(ready.draft()).isFalse();
         assertThat(ready.number()).isEqualTo(11L);
     }

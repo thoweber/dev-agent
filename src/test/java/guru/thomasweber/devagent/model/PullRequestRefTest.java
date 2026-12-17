@@ -1,6 +1,5 @@
 package guru.thomasweber.devagent.model;
 
-import guru.thomasweber.devagent.testutil.PullRequestRefMother;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -9,14 +8,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PullRequestRefTest {
 
     @Test
-    @DisplayName("Given draft PullRequestRef - when promoted via toBuilder - then toggles draft flag")
-    void givenDraftPullRequest_whenPromoted_thenUpdatesDraftFlag() {
-        PullRequestRef draft = PullRequestRefMother.draft(42L);
-        PullRequestRef ready = draft.toBuilder().draft(false).build();
+    @DisplayName("Given PullRequestRef builder - when built with BranchName values - then preserves typed branches and defaults")
+    void givenBuilder_whenBuilt_thenPreservesTypedBranchesAndDefaults() {
+        PullRequestRef defaults = PullRequestRef.builder().number(42L).draft(true).build();
+        assertThat(defaults.number()).isEqualTo(42L);
+        assertThat(defaults.headBranch()).isEqualTo(BranchName.of("main"));
+        assertThat(defaults.baseBranch()).isEqualTo(BranchName.of("main"));
+        assertThat(defaults.draft()).isTrue();
 
-        assertThat(draft.draft()).isTrue();
-        assertThat(ready.draft()).isFalse();
-        assertThat(ready.number()).isEqualTo(42L);
-        assertThat(ready.nodeId()).isEqualTo("PR_kwDO42");
+        PullRequestRef updated = defaults.toBuilder()
+            .headBranch(BranchName.of("feature/TASK-42"))
+            .draft(false)
+            .build();
+        assertThat(updated.headBranch()).isEqualTo(BranchName.of("feature/TASK-42"));
+        assertThat(updated.draft()).isFalse();
     }
 }

@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.remote;
 
 import guru.thomasweber.devagent.model.CiCheckRun;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.GitHubCoordinate;
 import guru.thomasweber.devagent.testutil.CiCheckRunMother;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
@@ -49,7 +50,7 @@ class GitHubCiGatewayTest {
             .thenReturn(new GitHubDtos.CheckRunsResponse(101, List.of(secondPageItem)));
 
         GitHubCiGateway gateway = new GitHubCiGateway(factory, mock(GitHubJobLogDownloader.class), new RemoteLogSanitizer());
-        List<CiCheckRun> runs = gateway.fetchCheckRuns(GitHubCoordinateMother.githubCom(), "tok", "sha-1");
+        List<CiCheckRun> runs = gateway.fetchCheckRuns(GitHubCoordinateMother.githubCom(), "tok", CommitSha.of("sha-1"));
 
         assertThat(runs).hasSize(101);
         assertThat(runs.getFirst().name()).isEmpty();
@@ -100,8 +101,7 @@ class GitHubCiGatewayTest {
 
         GitHubCiGateway gateway = new GitHubCiGateway(factory, mock(GitHubJobLogDownloader.class), new RemoteLogSanitizer());
 
-        assertThat(gateway.fetchCheckRuns(GitHubCoordinateMother.githubCom(), "tok", "sha-empty")).isEmpty();
-        assertThat(gateway.fetchCheckRuns(GitHubCoordinateMother.githubCom(), "tok", "sha-empty")).isEmpty();
-        assertThat(new GitHubCiGateway()).isNotNull();
+        assertThat(gateway.fetchCheckRuns(GitHubCoordinateMother.githubCom(), "tok", CommitSha.of("sha-empty"))).isEmpty();
+        assertThat(gateway.fetchCheckRuns(GitHubCoordinateMother.githubCom(), "tok", CommitSha.of("sha-empty"))).isEmpty();
     }
 }

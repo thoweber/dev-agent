@@ -219,8 +219,8 @@ class DraftPullRequestServiceTest {
                 .story("A".repeat(120))
                 .build()
         );
-        assertThat(pr.headBranch()).isEqualTo("feature/TASK-50");
-        assertThat(pr.baseBranch()).isEqualTo("main");
+        assertThat(pr.headBranch()).isEqualTo(BranchName.of("feature/TASK-50"));
+        assertThat(pr.baseBranch()).isEqualTo(BranchName.of("main"));
 
         DevAgentConfig emptyLabels = configLoader.loadFromYaml("""
             agent:
@@ -239,9 +239,8 @@ class DraftPullRequestServiceTest {
                 .story("")
                 .build()
         );
-        assertThat(nonDraft.headBranch()).isEqualTo("feature/TASK-51");
+        assertThat(nonDraft.headBranch()).isEqualTo(BranchName.of("feature/TASK-51"));
         assertThat(nonDraft.draft()).isFalse();
         verify(restClient, never()).addLabels(any(), any(), any(), any(Long.class), any());
-        assertThat(new DraftPullRequestService()).isNotNull();
     }
 }

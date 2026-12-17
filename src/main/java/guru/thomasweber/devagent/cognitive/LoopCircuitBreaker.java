@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.cognitive;
 
 import guru.thomasweber.devagent.model.CircuitBreakerState;
 import guru.thomasweber.devagent.model.LoopAction;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.workspace.ProcessResult;
 import guru.thomasweber.devagent.workspace.SubprocessExecutor;
 import guru.thomasweber.devagent.workspace.WorktreeLayout;
@@ -32,7 +33,7 @@ public class LoopCircuitBreaker {
     public static final int MAX_POST_PIVOT_FAILURES = 3;
     public static final int MAX_HISTORY_SIZE = 50;
     public static final Duration ROLLBACK_TIMEOUT = Duration.ofSeconds(10);
-    private static final String DEFAULT_TASK_ID = "default";
+    private static final TaskId DEFAULT_TASK_ID = TaskId.of("default");
 
     private final ErrorSignatureExtractor signatureExtractor;
     private final SubprocessExecutor subprocessExecutor;
@@ -44,7 +45,7 @@ public class LoopCircuitBreaker {
         int consecutiveRepeatCount = 0;
     }
 
-    private final ConcurrentMap<String, TaskBreakerState> taskStates = new ConcurrentHashMap<>();
+    private final ConcurrentMap<TaskId, TaskBreakerState> taskStates = new ConcurrentHashMap<>();
 
     @Inject
     public LoopCircuitBreaker(ErrorSignatureExtractor signatureExtractor, SubprocessExecutor subprocessExecutor) {
@@ -61,21 +62,20 @@ public class LoopCircuitBreaker {
     }
 
     public LoopAction recordFailure(String rawOutput, Path workingDir) {
-        String taskId = resolveTaskId(workingDir);
+        TaskId taskId = resolveTaskId(workingDir);
         return recordFailure(taskId, rawOutput, workingDir);
     }
 
-    public LoopAction recordFailureForTask(String taskId, String rawOutput) {
+    public LoopAction recordFailureForTask(TaskId taskId, String rawOutput) {
         return recordFailureInternal(taskId, rawOutput, () -> false);
     }
 
-    public LoopAction recordFailure(String taskId, String rawOutput, Path workingDir) {
+    public LoopAction recordFailure(TaskId taskId, String rawOutput, Path workingDir) {
         return recordFailureInternal(taskId, rawOutput, () -> rollback(workingDir));
     }
 
-    private LoopAction recordFailureInternal(String taskId, String rawOutput, BooleanSupplier rollbackAction) {
-        String effectiveTaskId = normalizeTaskId(taskId);
-        TaskBreakerState taskState = taskStates.computeIfAbsent(effectiveTaskId, _ -> new TaskBreakerState());
+    private LoopAction recordFailureInternal(TaskId taskId, String rawOutput, BooleanSupplier rollbackAction) {
+        TaskBreakerState taskState = taskStates.computeIfAbsent(taskId, _ -> new TaskBreakerState());
         String sig = signatureExtractor.extractSignature(rawOutput);
 
         LockDecision decision;
@@ -176,15 +176,15 @@ public class LoopCircuitBreaker {
         recordSuccess(DEFAULT_TASK_ID);
     }
 
-    public void recordSuccess(String taskId) {
-        taskStates.remove(normalizeTaskId(taskId));
+    public void recordSuccess(TaskId taskId) {
+        taskStates.remove(taskId);
     }
 
     public void reset() {
         taskStates.clear();
     }
 
-    public void reset(String taskId) {
+    public void reset(TaskId taskId) {
         recordSuccess(taskId);
     }
 
@@ -192,8 +192,8 @@ public class LoopCircuitBreaker {
         return getState(DEFAULT_TASK_ID);
     }
 
-    public CircuitBreakerState getState(String taskId) {
-        TaskBreakerState taskState = taskStates.get(normalizeTaskId(taskId));
+    public CircuitBreakerState getState(TaskId taskId) {
+        TaskBreakerState taskState = taskStates.get(taskId);
         if (nonNull(taskState)) {
             synchronized (taskState) {
                 return taskState.state;
@@ -206,21 +206,14 @@ public class LoopCircuitBreaker {
         return getPostPivotFailures(DEFAULT_TASK_ID);
     }
 
-    public int getPostPivotFailures(String taskId) {
-        TaskBreakerState taskState = taskStates.get(normalizeTaskId(taskId));
+    public int getPostPivotFailures(TaskId taskId) {
+        TaskBreakerState taskState = taskStates.get(taskId);
         if (nonNull(taskState)) {
             synchronized (taskState) {
                 return taskState.postPivotFailures;
             }
         }
         return 0;
-    }
-
-    private static String normalizeTaskId(String taskId) {
-        if (!taskId.isBlank()) {
-            return taskId;
-        }
-        return DEFAULT_TASK_ID;
     }
 
     private boolean rollback(Path workingDir) {
@@ -234,12 +227,12 @@ public class LoopCircuitBreaker {
         return cleanResult.isSuccess();
     }
 
-    private String resolveTaskId(Path workingDir) {
+    private TaskId resolveTaskId(Path workingDir) {
         return findWorktreeTaskId(workingDir).orElse(DEFAULT_TASK_ID);
     }
 
-    private Optional<String> findWorktreeTaskId(Path workingDir) {
+    private Optional<TaskId> findWorktreeTaskId(Path workingDir) {
         return WorktreeLayout.detectWorktreeRoot(workingDir)
-                .map(root -> root.getFileName().toString());
+                .map(root -> TaskId.of(root.getFileName().toString()));
     }
 }

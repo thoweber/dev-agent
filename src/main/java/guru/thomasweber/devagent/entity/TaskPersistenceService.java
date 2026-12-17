@@ -66,16 +66,18 @@ public class TaskPersistenceService {
 
     @Transactional
     public TaskRun recordStateChange(TaskStateChangeEvent event, SanitizedOutput sanitizedSummary) {
+        String projectId = event.projectId().idString();
+        String taskId = event.taskId().value();
         TaskRunEntity entity = null;
         try {
-            entity = TaskRunEntity.findByProjectAndTask(event.projectId(), event.taskId());
+            entity = TaskRunEntity.findByProjectAndTask(projectId, taskId);
         } catch (IllegalStateException | NullPointerException e) {
             LOG.debugf(e, "Uninitialized persistence runtime fallback during recordStateChange: %s", e.getMessage());
         }
         if (isNull(entity)) {
             entity = new TaskRunEntity();
-            entity.projectId = event.projectId();
-            entity.taskId = event.taskId();
+            entity.projectId = projectId;
+            entity.taskId = taskId;
             entity.status = event.newStatus();
             entity.currentPhase = event.phaseName();
             entity.createdAt = event.timestamp();
@@ -143,7 +145,7 @@ public class TaskPersistenceService {
         TaskRunEntity.deleteAll();
     }
 
-    void persistEntity(PanacheEntityBase entity) {
+    private void persistEntity(PanacheEntityBase entity) {
         try {
             entity.persist();
         } catch (IllegalStateException | NullPointerException e) {

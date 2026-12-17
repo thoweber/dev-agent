@@ -1,9 +1,7 @@
-package guru.thomasweber.devagent.cli;
+package guru.thomasweber.devagent.cli.ui;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import guru.thomasweber.devagent.cli.ui.TerminalBadge;
-import guru.thomasweber.devagent.cli.ui.TerminalUi;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

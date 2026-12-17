@@ -3,7 +3,6 @@ package guru.thomasweber.devagent.model;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import lombok.Builder;
 
-import java.math.BigDecimal;
 import java.time.Instant;
 
 /**
@@ -12,12 +11,12 @@ import java.time.Instant;
 @RegisterForReflection
 @Builder(toBuilder = true)
 public record CostUpdatedEvent(
-    String taskId,
-    String cognitivePhase,
+    TaskId taskId,
+    CognitivePhase cognitivePhase,
     String modelName,
     int promptTokens,
     int completionTokens,
-    BigDecimal costUsd,
+    ModelCost modelCost,
     boolean cacheHit,
     Instant timestamp
 ) implements UiEvent {

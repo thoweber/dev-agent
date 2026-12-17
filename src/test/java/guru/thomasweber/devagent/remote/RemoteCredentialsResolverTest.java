@@ -28,6 +28,5 @@ class RemoteCredentialsResolverTest {
         assertThat(fallback.resolveSonarToken()).isEmpty();
         assertThat(emptyEnv.resolveGitHubToken()).isEmpty();
         assertThat(emptyEnv.resolveSonarToken()).isEmpty();
-        assertThat(new RemoteCredentialsResolver()).isNotNull();
     }
 }

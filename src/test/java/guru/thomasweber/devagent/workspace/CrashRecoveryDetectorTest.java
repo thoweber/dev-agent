@@ -132,11 +132,4 @@ class CrashRecoveryDetectorTest {
 
         assertThat(detector.isTaskResumable(task)).isTrue();
     }
-
-    @Test
-    @DisplayName("Given default constructor - initializes dependencies")
-    void testDefaultConstructor() {
-        CrashRecoveryDetector detector = new CrashRecoveryDetector();
-        assertThat(detector).isNotNull();
-    }
 }

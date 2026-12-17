@@ -11,7 +11,7 @@ import java.time.Instant;
 @RegisterForReflection
 public sealed interface UiEvent permits TokenDeltaEvent, ToolStartedEvent, DiffApprovalEvent, DiagnosticEvent, CostUpdatedEvent {
 
-    static DiagnosticEvent diagnostic(String taskId, String phase, DiagnosticLevel level, String message) {
+    static DiagnosticEvent diagnostic(TaskId taskId, String phase, DiagnosticLevel level, String message) {
         return DiagnosticEvent.builder()
             .taskId(taskId)
             .phase(phase)
@@ -21,19 +21,19 @@ public sealed interface UiEvent permits TokenDeltaEvent, ToolStartedEvent, DiffA
             .build();
     }
 
-    static DiagnosticEvent info(String taskId, String phase, String message) {
+    static DiagnosticEvent info(TaskId taskId, String phase, String message) {
         return diagnostic(taskId, phase, DiagnosticLevel.INFO, message);
     }
 
-    static DiagnosticEvent warn(String taskId, String phase, String message) {
+    static DiagnosticEvent warn(TaskId taskId, String phase, String message) {
         return diagnostic(taskId, phase, DiagnosticLevel.WARN, message);
     }
 
-    static DiagnosticEvent error(String taskId, String phase, String message) {
+    static DiagnosticEvent error(TaskId taskId, String phase, String message) {
         return diagnostic(taskId, phase, DiagnosticLevel.ERROR, message);
     }
 
-    static ToolStartedEvent toolStarted(String taskId, String phase, String toolName, String targetSummary) {
+    static ToolStartedEvent toolStarted(TaskId taskId, String phase, String toolName, String targetSummary) {
         return ToolStartedEvent.builder()
             .taskId(taskId)
             .phase(phase)
@@ -44,8 +44,8 @@ public sealed interface UiEvent permits TokenDeltaEvent, ToolStartedEvent, DiffA
     }
 
     static CostUpdatedEvent cost(
-        String taskId,
-        String cognitivePhase,
+        TaskId taskId,
+        CognitivePhase cognitivePhase,
         String modelName,
         int promptTokens,
         int completionTokens
@@ -54,27 +54,28 @@ public sealed interface UiEvent permits TokenDeltaEvent, ToolStartedEvent, DiffA
     }
 
     static CostUpdatedEvent cost(
-        String taskId,
-        String cognitivePhase,
+        TaskId taskId,
+        CognitivePhase cognitivePhase,
         String modelName,
         int promptTokens,
         int completionTokens,
         BigDecimal costUsd,
         boolean cacheHit
     ) {
+        long totalTokens = Math.max(0L, (long) promptTokens + completionTokens);
         return CostUpdatedEvent.builder()
             .taskId(taskId)
             .cognitivePhase(cognitivePhase)
             .modelName(modelName)
             .promptTokens(promptTokens)
             .completionTokens(completionTokens)
-            .costUsd(costUsd)
+            .modelCost(ModelCost.of(totalTokens, costUsd))
             .cacheHit(cacheHit)
             .timestamp(Instant.now())
             .build();
     }
 
-    static TokenDeltaEvent tokenDelta(String taskId, String phase, String modelName, String deltaText) {
+    static TokenDeltaEvent tokenDelta(TaskId taskId, String phase, String modelName, String deltaText) {
         return TokenDeltaEvent.builder()
             .taskId(taskId)
             .phase(phase)

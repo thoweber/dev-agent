@@ -146,7 +146,7 @@ class RetrospectiveLearningCoordinatorTest {
                 assertThat(cost.modelName()).isEqualTo("claude-sonnet-4-6");
                 assertThat(cost.promptTokens()).isEqualTo(320);
                 assertThat(cost.completionTokens()).isEqualTo(95);
-                assertThat(cost.costUsd()).isEqualByComparingTo("0.0025");
+                assertThat(cost.modelCost().usd()).isEqualByComparingTo("0.0025");
             });
     }
 

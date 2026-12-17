@@ -12,15 +12,15 @@ public record PullRequestRef(
     long number,
     String nodeId,
     String url,
-    String headBranch,
-    String baseBranch,
+    BranchName headBranch,
+    BranchName baseBranch,
     boolean draft
 ) {
     public static PullRequestRefBuilder builder() {
         return new PullRequestRefBuilder()
             .nodeId("")
             .url("")
-            .headBranch("")
-            .baseBranch("");
+            .headBranch(BranchName.of("main"))
+            .baseBranch(BranchName.of("main"));
     }
 }

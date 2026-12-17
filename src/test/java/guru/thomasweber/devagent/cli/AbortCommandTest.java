@@ -162,7 +162,7 @@ class AbortCommandTest {
             assertThat(exitCode).isZero();
             assertThat(command.isDeleteBranch()).isFalse();
             assertThat(sleeper.isAlive()).isFalse();
-            verify(worktreeService).removeWorktree(tempDir.toRealPath(), "TASK-KILL-1", false, "feature/TASK-KILL-1-demo");
+            verify(worktreeService).removeWorktree(tempDir.toRealPath(), TaskId.of("TASK-KILL-1"), false, "feature/TASK-KILL-1-demo");
             assertThat(socketService.readState(tempDir, "TASK-KILL-1"))
                 .isPresent()
                 .get()
@@ -198,7 +198,7 @@ class AbortCommandTest {
 
         assertThat(exitCode).isZero();
         assertThat(command.isDeleteBranch()).isTrue();
-        verify(worktreeService).removeWorktree(tempDir.toRealPath(), "TASK-DEL-1", true, "feature/TASK-DEL-1-old");
+        verify(worktreeService).removeWorktree(tempDir.toRealPath(), TaskId.of("TASK-DEL-1"), true, "feature/TASK-DEL-1-old");
     }
 
     @Test

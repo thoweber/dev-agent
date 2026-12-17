@@ -11,7 +11,7 @@ import java.time.Instant;
 @RegisterForReflection
 @Builder(toBuilder = true)
 public record DiagnosticEvent(
-    String taskId,
+    TaskId taskId,
     String phase,
     DiagnosticLevel level,
     String message,

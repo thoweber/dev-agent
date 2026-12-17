@@ -132,10 +132,13 @@ public class FeatureLifecycleCoordinator {
         );
         if (cognitiveResultOpt.isPresent() && !cognitiveResultOpt.get().succeeded()) {
             String failureSummary = cognitiveResultOpt.get().summaryMessage();
+            if (failureSummary.isBlank()) {
+                failureSummary = "Cognitive TDD execution failed";
+            }
             return initialState.toBuilder()
                 .status(TaskStatus.FAILED)
                 .updatedAt(Instant.now())
-                .lastMessage(ChatMessage.of(failureSummary.isBlank() ? "Cognitive TDD execution failed" : failureSummary))
+                .lastMessage(ChatMessage.of(failureSummary))
                 .build();
         }
 
@@ -188,10 +191,6 @@ public class FeatureLifecycleCoordinator {
             .build();
         worktreeTaskExecutor.writeHeartbeat(repoRoot, codingState);
         CognitiveContext context = contextLoader.load(repoRoot, executionRoot, request.instruction(), effectiveConfig);
-        String baseCommitValue = "";
-        if (nonNull(baseCommit)) {
-            baseCommitValue = baseCommit.value();
-        }
         CognitiveExecutionResult result = cognitivePipeline.execute(
             CognitiveTddPipeline.PipelineRequest.builder()
                 .repoRoot(repoRoot)
@@ -199,8 +198,8 @@ public class FeatureLifecycleCoordinator {
                 .taskId(codingState.taskId())
                 .instruction(request.instruction())
                 .context(context)
-                .baseCommit(baseCommitValue)
-                .targetDir(targetDir.value())
+                .baseCommit(baseCommit)
+                .targetDir(targetDir)
                 .autoApprove(request.autoApprove())
                 .offline(request.offline())
                 .planApprovalHandler(request.planApprovalHandler())
@@ -287,9 +286,9 @@ public class FeatureLifecycleCoordinator {
         if (deliveryOutcome.skipped()) {
             worktreeTaskExecutor.commitPendingLocalChangesSafely(executionRoot, terminalOutcome.taskId());
         }
-        String firstCandidateSha = cognitiveResult.firstCandidateSha();
-        String initialPrSha = resolveInitialPrSha(firstCandidateSha, deliveryOutcome);
-        String finalCommitSha = resolveFinalCommitSha(executionRoot, initialPrSha, deliveryOutcome);
+        CommitSha firstCandidateSha = cognitiveResult.firstCandidateSha().orElse(null);
+        CommitSha initialPrSha = deliveryOutcome.initialPrSha().orElse(firstCandidateSha);
+        CommitSha finalCommitSha = resolveFinalCommitSha(executionRoot, initialPrSha, deliveryOutcome);
         List<String> triggers = collectTriggers(cognitiveResult, deliveryOutcome);
         List<String> notes = collectNotes(cognitiveResult, deliveryOutcome);
 
@@ -302,9 +301,9 @@ public class FeatureLifecycleCoordinator {
                     .taskRunId(taskRunId)
                     .taskId(terminalOutcome.taskId())
                     .prNumber(extractPrNumber(deliveryOutcome).orElse(0))
-                    .firstCandidateSha(parseShaOrNull(firstCandidateSha))
-                    .initialPrSha(parseShaOrNull(initialPrSha))
-                    .finalCommitSha(parseShaOrNull(finalCommitSha))
+                    .firstCandidateSha(firstCandidateSha)
+                    .initialPrSha(initialPrSha)
+                    .finalCommitSha(finalCommitSha)
                     .internalReviewTurns(cognitiveResult.internalReviewTurns())
                     .remoteRemediationTurns(extractRemoteTurns(deliveryOutcome))
                     .triggerSources(triggers)
@@ -318,25 +317,23 @@ public class FeatureLifecycleCoordinator {
         }
     }
 
-    private static @Nullable CommitSha parseShaOrNull(@Nullable String raw) {
-        if (isNull(raw) || raw.isBlank()) {
+    private @Nullable CommitSha resolveFinalCommitSha(
+        Path executionRoot,
+        @Nullable CommitSha fallbackSha,
+        RemoteDeliveryOutcome deliveryOutcome
+    ) {
+        if (deliveryOutcome.finalCommitSha().isPresent()) {
+            return deliveryOutcome.finalCommitSha().get();
+        }
+        String fallback = "";
+        if (nonNull(fallbackSha)) {
+            fallback = fallbackSha.value();
+        }
+        String resolved = worktreeTaskExecutor.resolveCommitSafely(executionRoot, fallback);
+        if (isNull(resolved) || resolved.isBlank()) {
             return null;
         }
-        return CommitSha.of(raw);
-    }
-
-    private static String resolveInitialPrSha(String firstCandidateSha, RemoteDeliveryOutcome deliveryOutcome) {
-        if (!deliveryOutcome.initialPrSha().isBlank()) {
-            return deliveryOutcome.initialPrSha();
-        }
-        return firstCandidateSha;
-    }
-
-    private String resolveFinalCommitSha(Path executionRoot, String initialPrSha, RemoteDeliveryOutcome deliveryOutcome) {
-        if (!deliveryOutcome.finalCommitSha().isBlank()) {
-            return deliveryOutcome.finalCommitSha();
-        }
-        return worktreeTaskExecutor.resolveCommitSafely(executionRoot, initialPrSha);
+        return CommitSha.of(resolved);
     }
 
     private static Optional<Integer> extractPrNumber(RemoteDeliveryOutcome deliveryOutcome) {

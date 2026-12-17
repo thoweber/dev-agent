@@ -9,6 +9,7 @@ import lombok.experimental.Accessors;
 import org.jspecify.annotations.Nullable;
 
 import java.time.Instant;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -69,9 +70,9 @@ public final class LessonRetrospective {
         Instant reviewedAt
     ) {
         this.id = id;
-        this.projectId = projectId;
+        this.projectId = Objects.requireNonNull(projectId, "projectId must not be null");
         this.taskRunId = taskRunId;
-        this.taskId = taskId;
+        this.taskId = Objects.requireNonNull(taskId, "taskId must not be null");
         this.prNumber = prNumber;
         this.firstCandidateSha = firstCandidateSha;
         this.initialPrSha = initialPrSha;

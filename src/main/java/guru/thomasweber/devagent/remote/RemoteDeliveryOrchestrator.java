@@ -91,7 +91,7 @@ public class RemoteDeliveryOrchestrator {
         private final @Nullable CommitSha baseCommit;
         private final TargetDir targetDir;
         private final boolean offline;
-        private final DevAgentConfig config;
+        private final @Nullable DevAgentConfig config;
 
         private DeliveryRequest(
             Path repoRoot,
@@ -101,11 +101,11 @@ public class RemoteDeliveryOrchestrator {
             @Nullable CommitSha baseCommit,
             TargetDir targetDir,
             boolean offline,
-            DevAgentConfig config
+            @Nullable DevAgentConfig config
         ) {
-            this.repoRoot = repoRoot;
-            this.worktreePath = worktreePath;
-            this.state = state;
+            this.repoRoot = Objects.requireNonNull(repoRoot, "repoRoot must not be null");
+            this.worktreePath = Objects.requireNonNull(worktreePath, "worktreePath must not be null");
+            this.state = Objects.requireNonNull(state, "state must not be null");
             this.instruction = instruction;
             this.baseCommit = baseCommit;
             this.targetDir = targetDir;
@@ -119,6 +119,10 @@ public class RemoteDeliveryOrchestrator {
 
         public Optional<CommitSha> baseCommit() {
             return Optional.ofNullable(baseCommit);
+        }
+
+        public Optional<DevAgentConfig> config() {
+            return Optional.ofNullable(config);
         }
     }
 
@@ -185,8 +189,8 @@ public class RemoteDeliveryOrchestrator {
         phaseTracker.emitPhase(ctx.repoRoot(), ctx.state(), "PR_OPENING", "Pushing branch and opening Pull Request");
         gitWorktreeService.commitChanges(ctx.worktreePath(), "feat(" + ctx.state().taskId() + "): implement task changes");
         gitWorktreeService.pushBranch(ctx.worktreePath(), ctx.branch().value());
-        String initialPrSha = gitWorktreeService.resolveCurrentCommit(ctx.worktreePath());
-        String headSha = initialPrSha;
+        CommitSha initialPrSha = CommitSha.of(gitWorktreeService.resolveCurrentCommit(ctx.worktreePath()));
+        CommitSha headSha = initialPrSha;
 
         PullRequestRef pr = draftPullRequestService.ensureDraftPullRequest(
             DraftPullRequestService.DraftPrRequest.builder()
@@ -205,10 +209,10 @@ public class RemoteDeliveryOrchestrator {
             return failedOutcome(pr, FailureMetrics.builder()
                 .ciTurns(ciResult.turnsUsed())
                 .initialPrSha(initialPrSha)
-                .finalCommitSha(ciResult.headSha())
+                .finalCommitSha(ciResult.headSha().orElse(headSha))
                 .build(), ciResult.summary());
         }
-        headSha = ciResult.headSha();
+        headSha = ciResult.headSha().orElse(headSha);
         int totalCiTurns = ciResult.turnsUsed();
 
         phaseTracker.emitPhase(ctx.repoRoot(), ctx.state(), "SONAR_REMEDIATION", "Auditing SonarCloud Quality Gate for PR #" + pr.number());
@@ -219,12 +223,13 @@ public class RemoteDeliveryOrchestrator {
                 .ciTurns(totalCiTurns)
                 .sonarFixes(sonarResult.fixesApplied())
                 .initialPrSha(initialPrSha)
-                .finalCommitSha(sonarResult.headSha())
+                .finalCommitSha(sonarResult.headSha().orElse(headSha))
                 .build(), sonarResult.summary());
         }
         int totalSonarFixes = sonarResult.fixesApplied();
-        if (totalSonarFixes > 0 && !Objects.equals(sonarResult.headSha(), headSha)) {
-            headSha = sonarResult.headSha();
+        CommitSha sonarSha = sonarResult.headSha().orElse(headSha);
+        if (totalSonarFixes > 0 && !Objects.equals(sonarSha, headSha)) {
+            headSha = sonarSha;
             RemoteCiHealingService.CiHealingResult postSonarCi = runCiCheck(ctx, headSha);
             totalCiTurns += postSonarCi.turnsUsed();
             if (postSonarCi.status() != CiCheckStatus.PASSED) {
@@ -232,10 +237,10 @@ public class RemoteDeliveryOrchestrator {
                     .ciTurns(totalCiTurns)
                     .sonarFixes(totalSonarFixes)
                     .initialPrSha(initialPrSha)
-                    .finalCommitSha(postSonarCi.headSha())
+                    .finalCommitSha(postSonarCi.headSha().orElse(headSha))
                     .build(), postSonarCi.summary());
             }
-            headSha = postSonarCi.headSha();
+            headSha = postSonarCi.headSha().orElse(headSha);
         }
 
         return runCodeRabbitAndFinalize(ctx, pr, initialPrSha, headSha, sonarToken, totalCiTurns, totalSonarFixes);
@@ -249,7 +254,7 @@ public class RemoteDeliveryOrchestrator {
         if (!gitWorktreeService.isGitRepository(repoRoot) || !gitWorktreeService.hasRemote(repoRoot, "origin")) {
             return new Skipped(skipped("No Git origin remote configured; skipping remote delivery."));
         }
-        DevAgentConfig config = Objects.requireNonNullElseGet(request.config(), () -> configLoader.loadForWorkspace(repoRoot));
+        DevAgentConfig config = request.config().orElseGet(() -> configLoader.loadForWorkspace(repoRoot));
         Optional<GitHubCoordinate> coordOpt = remoteResolver.resolve(repoRoot, config.delivery().github());
         if (coordOpt.isEmpty()) {
             return new Skipped(skipped("Origin remote is not a configured GitHub repository."));
@@ -277,8 +282,8 @@ public class RemoteDeliveryOrchestrator {
     private RemoteDeliveryOutcome runCodeRabbitAndFinalize(
         DeliveryContext ctx,
         PullRequestRef pr,
-        String initialPrSha,
-        String headSha,
+        CommitSha initialPrSha,
+        CommitSha headSha,
         String sonarToken,
         int initialCiTurns,
         int initialSonarFixes
@@ -292,7 +297,7 @@ public class RemoteDeliveryOrchestrator {
                 .token(ctx.token())
                 .pullRequest(pr)
                 .branch(ctx.branch())
-                .headSha(CommitSha.of(headSha))
+                .headSha(headSha)
                 .rulesContext(ctx.rulesContext())
                 .targetDir(ctx.targetDir())
                 .deliveryConfig(ctx.config().delivery())
@@ -300,12 +305,12 @@ public class RemoteDeliveryOrchestrator {
         );
         int totalCiTurns = initialCiTurns;
         int totalSonarFixes = initialSonarFixes;
-        String finalCommitSha = headSha;
+        CommitSha finalCommitSha = headSha;
         if (triageResult.pushedCommit()) {
-            String nextSha = triageResult.headSha();
+            CommitSha nextSha = triageResult.headSha().orElse(headSha);
             RemoteCiHealingService.CiHealingResult postReviewCi = runCiCheck(ctx, nextSha);
             totalCiTurns += postReviewCi.turnsUsed();
-            finalCommitSha = postReviewCi.headSha();
+            finalCommitSha = postReviewCi.headSha().orElse(nextSha);
             if (postReviewCi.status() != CiCheckStatus.PASSED) {
                 return failedOutcome(
                     pr,
@@ -325,7 +330,7 @@ public class RemoteDeliveryOrchestrator {
                     ctx, pr, finalCommitSha, sonarToken
                 );
                 totalSonarFixes += postReviewSonar.fixesApplied();
-                finalCommitSha = postReviewSonar.headSha();
+                finalCommitSha = postReviewSonar.headSha().orElse(finalCommitSha);
                 if (!postReviewSonar.passed()) {
                     return failedOutcome(
                         pr,
@@ -381,7 +386,7 @@ public class RemoteDeliveryOrchestrator {
             .build();
     }
 
-    private RemoteCiHealingService.CiHealingResult runCiCheck(DeliveryContext ctx, String headSha) {
+    private RemoteCiHealingService.CiHealingResult runCiCheck(DeliveryContext ctx, CommitSha headSha) {
         return ciHealingService.pollAndHeal(
             RemoteCiHealingService.CiHealingRequest.builder()
                 .repoRoot(ctx.repoRoot())
@@ -390,7 +395,7 @@ public class RemoteDeliveryOrchestrator {
                 .token(ctx.token())
                 .taskId(ctx.state().taskId())
                 .branch(ctx.branch())
-                .headSha(CommitSha.of(headSha))
+                .headSha(headSha)
                 .baseCommit(ctx.baseCommit().orElse(null))
                 .rulesContext(ctx.rulesContext())
                 .targetDir(ctx.targetDir())
@@ -403,7 +408,7 @@ public class RemoteDeliveryOrchestrator {
     private SonarCloudRemediationService.SonarRemediationResult runSonarCheck(
         DeliveryContext ctx,
         PullRequestRef pr,
-        String headSha,
+        CommitSha headSha,
         String sonarToken
     ) {
         return sonarRemediationService.remediateIfNeeded(
@@ -415,7 +420,7 @@ public class RemoteDeliveryOrchestrator {
                 .taskId(ctx.state().taskId())
                 .pullRequest(pr)
                 .branch(ctx.branch())
-                .headSha(CommitSha.of(headSha))
+                .headSha(headSha)
                 .baseCommit(ctx.baseCommit().orElse(null))
                 .rulesContext(ctx.rulesContext())
                 .targetDir(ctx.targetDir())
@@ -432,8 +437,8 @@ public class RemoteDeliveryOrchestrator {
         int sonarFixes,
         int resolvedThreads,
         int deferredThreads,
-        String initialPrSha,
-        String finalCommitSha
+        CommitSha initialPrSha,
+        CommitSha finalCommitSha
     ) {}
 
     private static RemoteDeliveryOutcome failedOutcome(

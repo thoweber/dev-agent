@@ -164,8 +164,6 @@ class SessionLoggingLifecycleTest {
     @Test
     @DisplayName("Given null parseResult, root-only standalone command, and symlinked dev-agent.yaml - when handled - then behaves safely")
     void givenNullAndStandaloneAndSymlinkYaml_whenOnParseResult_thenHandlesSafely() throws IOException {
-        assertThat(new SessionLoggingLifecycle()).isNotNull();
-
         assertThatThrownBy(() -> lifecycle.onParseResult(null)).isInstanceOf(NullPointerException.class);
         assertThat(loggingService.currentHandle()).isEmpty();
 

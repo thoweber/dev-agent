@@ -22,10 +22,8 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 class TaskPersistenceServiceTest {
@@ -179,9 +177,10 @@ class TaskPersistenceServiceTest {
     @DisplayName("Given recordStateChange with new and existing entities - persists changes and audit steps")
     void testRecordStateChange() {
         Instant now = Instant.parse("2026-10-25T12:00:00Z");
+        ProjectId orgRepo = ProjectId.fromCoordinate("org/repo");
         TaskStateChangeEvent event = TaskStateChangeEvent.builder()
-            .projectId("org/repo")
-            .taskId("TASK-1")
+            .projectId(orgRepo)
+            .taskId(TaskId.of("TASK-1"))
             .newStatus(TaskStatus.RED_TEST)
             .phaseName("RED_TEST")
             .stepSummary("Red test phase started")
@@ -190,7 +189,7 @@ class TaskPersistenceServiceTest {
 
         try (MockedStatic<TaskRunEntity> mockedTask = mockStatic(TaskRunEntity.class)) {
             // Case 1: Entity does not exist yet (new entity)
-            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask("org/repo", "TASK-1"))
+            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask(orgRepo.idString(), "TASK-1"))
                 .thenReturn(null);
 
             SanitizedOutput summary = new SanitizedOutput("Sanitized summary text");
@@ -217,7 +216,7 @@ class TaskPersistenceServiceTest {
             existing.updatedAt = now;
             existing.steps = null;
 
-            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask("org/repo", "TASK-1"))
+            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask(orgRepo.idString(), "TASK-1"))
                 .thenReturn(existing);
 
             TaskRun updated = service.recordStateChange(event, new SanitizedOutput("   "));
@@ -234,7 +233,7 @@ class TaskPersistenceServiceTest {
             existing.taskId = "TASK-1";
             existing.steps = null;
 
-            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask("org/repo", "TASK-1"))
+            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask(orgRepo.idString(), "TASK-1"))
                 .thenReturn(existing);
 
             TaskRun updated = service.recordStateChange(event, new SanitizedOutput("Valid step summary"));
@@ -303,32 +302,19 @@ class TaskPersistenceServiceTest {
         }
     }
 
-
-
-    @Test
-    @DisplayName("Given persistEntity - handles successful persistence and defensive exception catches")
-    void testPersistEntity() {
-        TaskRunEntity mockEntity = mock(TaskRunEntity.class);
-        service.persistEntity(mockEntity);
-        verify(mockEntity).persist();
-
-        TaskRunEntity throwingEntity = mock(TaskRunEntity.class);
-        doThrow(new IllegalStateException("Panache not ready")).when(throwingEntity).persist();
-        service.persistEntity(throwingEntity);
-    }
-
     @Test
     @DisplayName("Given uninitialized entity findByProjectAndTask - recordStateChange and saveTask fall back cleanly")
     void testRecordStateChangeAndSaveTaskPanacheExceptions() {
+        ProjectId orgRepo = ProjectId.fromCoordinate("org/repo");
         TaskStateChangeEvent event = TaskStateChangeEvent.builder()
-            .projectId("org/repo")
-            .taskId("TASK-EX")
+            .projectId(orgRepo)
+            .taskId(TaskId.of("TASK-EX"))
             .newStatus(TaskStatus.RED_TEST)
             .phaseName("RED_TEST")
             .build();
 
         try (MockedStatic<TaskRunEntity> mockedTask = mockStatic(TaskRunEntity.class)) {
-            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask("org/repo", "TASK-EX"))
+            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask(orgRepo.idString(), "TASK-EX"))
                 .thenThrow(new IllegalStateException("Uninitialized Arc"));
 
             TaskRun run = service.recordStateChange(event, SanitizedOutput.empty());
@@ -337,7 +323,6 @@ class TaskPersistenceServiceTest {
         }
 
         try (MockedStatic<TaskRunEntity> mockedTask = mockStatic(TaskRunEntity.class)) {
-            ProjectId orgRepo = ProjectId.fromCoordinate("org/repo");
             mockedTask.when(() -> TaskRunEntity.findByProjectAndTask(orgRepo.idString(), "TASK-EX"))
                 .thenThrow(new IllegalStateException("Uninitialized Arc"));
 

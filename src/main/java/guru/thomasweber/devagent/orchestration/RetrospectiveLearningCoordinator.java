@@ -83,8 +83,8 @@ public class RetrospectiveLearningCoordinator {
                 }
             }
             fireEvent(UiEvent.cost(
-                request.taskId().value(),
-                CognitivePhase.RETROSPECTIVE.name(),
+                request.taskId(),
+                CognitivePhase.RETROSPECTIVE,
                 modelName,
                 promptTokens,
                 completionTokens,
@@ -92,13 +92,13 @@ public class RetrospectiveLearningCoordinator {
                 false
             ));
             fireEvent(UiEvent.info(
-                request.taskId().value(),
+                request.taskId(),
                 CognitivePhase.RETROSPECTIVE.name(),
                 "Retrospective completed with outcome " + retro.ruleOutcome()
             ));
         } else {
             fireEvent(UiEvent.info(
-                request.taskId().value(),
+                request.taskId(),
                 CognitivePhase.RETROSPECTIVE.name(),
                 "Clean run fast skip: conductPostMortem skipped at $0.00"
             ));

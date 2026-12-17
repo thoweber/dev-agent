@@ -11,8 +11,8 @@ import java.time.Instant;
 @RegisterForReflection
 @Builder(toBuilder = true)
 public record TaskStateChangeEvent(
-    String projectId,
-    String taskId,
+    ProjectId projectId,
+    TaskId taskId,
     TaskStatus newStatus,
     String phaseName,
     String stepSummary,
@@ -20,8 +20,6 @@ public record TaskStateChangeEvent(
 ) {
     public static TaskStateChangeEventBuilder builder() {
         return new TaskStateChangeEventBuilder()
-            .projectId("")
-            .taskId("")
             .newStatus(TaskStatus.PLANNING)
             .phaseName("")
             .stepSummary("")

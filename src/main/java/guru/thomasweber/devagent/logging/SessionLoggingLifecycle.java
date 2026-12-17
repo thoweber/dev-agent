@@ -14,7 +14,6 @@ import org.jboss.logging.Logger;
 import picocli.CommandLine.ParseResult;
 
 import java.nio.file.Path;
-import java.util.Objects;
 
 
 /**
@@ -39,7 +38,6 @@ public class SessionLoggingLifecycle {
     }
 
     public void onParseResult(@Observes ParseResult parseResult) {
-        Objects.requireNonNull(parseResult, "parseResult must not be null");
         ParseResult leaf = resolveLeafParseResult(parseResult);
         int cliVerbosity = resolveCliVerbosity(parseResult);
         Path repoRoot = resolveRepoRoot(parseResult, leaf);
@@ -50,7 +48,7 @@ public class SessionLoggingLifecycle {
             SessionLoggingRequest.builder()
                 .workspaceRoot(repoRoot)
                 .cliVerbosityCount(cliVerbosity)
-                .loggingConfig(configOutcome.config().logging())
+                .loggingSettings(SessionLoggingService.toSettings(configOutcome.config().logging()))
                 .commandName(commandName)
                 .build()
         );

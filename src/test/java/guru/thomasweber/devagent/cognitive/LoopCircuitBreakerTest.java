@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.cognitive;
 
 import guru.thomasweber.devagent.model.CircuitBreakerState;
 import guru.thomasweber.devagent.model.LoopAction;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.workspace.ProcessResult;
 import guru.thomasweber.devagent.workspace.SubprocessExecutor;
 import org.junit.jupiter.api.BeforeEach;
@@ -62,7 +63,7 @@ class LoopCircuitBreakerTest {
         LoopAction action = circuitBreaker.recordFailure("error A", worktreeDir);
 
         assertThat(action).isEqualTo(LoopAction.CONTINUE);
-        assertThat(circuitBreaker.getState("task-101")).isEqualTo(CircuitBreakerState.NORMAL);
+        assertThat(circuitBreaker.getState(TaskId.of("task-101"))).isEqualTo(CircuitBreakerState.NORMAL);
     }
 
     @Test
@@ -72,7 +73,7 @@ class LoopCircuitBreakerTest {
         LoopAction action = circuitBreaker.recordFailure("error A", worktreeDir);
 
         assertThat(action).isEqualTo(LoopAction.INJECT_WARNING);
-        assertThat(circuitBreaker.getState("task-101")).isEqualTo(CircuitBreakerState.WARNING);
+        assertThat(circuitBreaker.getState(TaskId.of("task-101"))).isEqualTo(CircuitBreakerState.WARNING);
     }
 
     @Test
@@ -85,7 +86,7 @@ class LoopCircuitBreakerTest {
 
         LoopAction action4 = circuitBreaker.recordFailure("error B", worktreeDir);
         assertThat(action4).isEqualTo(LoopAction.ROLLBACK_AND_PIVOT);
-        assertThat(circuitBreaker.getState("task-101")).isEqualTo(CircuitBreakerState.PIVOT_ACTIVE);
+        assertThat(circuitBreaker.getState(TaskId.of("task-101"))).isEqualTo(CircuitBreakerState.PIVOT_ACTIVE);
 
         verify(subprocessExecutor).execute(
             eq(List.of("git", "reset", "--hard")),
@@ -111,7 +112,7 @@ class LoopCircuitBreakerTest {
         LoopAction action = circuitBreaker.recordFailure("error B", worktreeDir);
 
         assertThat(action).isEqualTo(LoopAction.TRIP_AND_HALT);
-        assertThat(circuitBreaker.getState("task-101")).isEqualTo(CircuitBreakerState.TRIPPED);
+        assertThat(circuitBreaker.getState(TaskId.of("task-101"))).isEqualTo(CircuitBreakerState.TRIPPED);
     }
 
     @Test
@@ -157,7 +158,7 @@ class LoopCircuitBreakerTest {
         circuitBreaker.recordFailure("error B", worktreeDir);
         circuitBreaker.recordFailure("error A", worktreeDir);
         circuitBreaker.recordFailure("error B", worktreeDir);
-        assertThat(circuitBreaker.getState("task-101")).isEqualTo(CircuitBreakerState.PIVOT_ACTIVE);
+        assertThat(circuitBreaker.getState(TaskId.of("task-101"))).isEqualTo(CircuitBreakerState.PIVOT_ACTIVE);
 
         // Reset invocation count on mock
         clearInvocations(subprocessExecutor);
@@ -165,18 +166,18 @@ class LoopCircuitBreakerTest {
         // Failure 1 post-pivot
         LoopAction act1 = circuitBreaker.recordFailure("error C", worktreeDir);
         assertThat(act1).isEqualTo(LoopAction.CONTINUE);
-        assertThat(circuitBreaker.getPostPivotFailures("task-101")).isEqualTo(1);
-        assertThat(circuitBreaker.getState("task-101")).isEqualTo(CircuitBreakerState.PIVOT_ACTIVE);
+        assertThat(circuitBreaker.getPostPivotFailures(TaskId.of("task-101"))).isEqualTo(1);
+        assertThat(circuitBreaker.getState(TaskId.of("task-101"))).isEqualTo(CircuitBreakerState.PIVOT_ACTIVE);
 
         // Failure 2 post-pivot
         LoopAction act2 = circuitBreaker.recordFailure("error D", worktreeDir);
         assertThat(act2).isEqualTo(LoopAction.CONTINUE);
-        assertThat(circuitBreaker.getPostPivotFailures("task-101")).isEqualTo(2);
+        assertThat(circuitBreaker.getPostPivotFailures(TaskId.of("task-101"))).isEqualTo(2);
 
         // Failure 3 post-pivot -> EXHAUSTION!
         LoopAction act3 = circuitBreaker.recordFailure("error E", worktreeDir);
         assertThat(act3).isEqualTo(LoopAction.TRIP_AND_HALT);
-        assertThat(circuitBreaker.getState("task-101")).isEqualTo(CircuitBreakerState.TRIPPED);
+        assertThat(circuitBreaker.getState(TaskId.of("task-101"))).isEqualTo(CircuitBreakerState.TRIPPED);
 
         // Verify git reset was NOT called during trip (diagnostic state preserved)
         verify(subprocessExecutor, never()).execute(any(), any(), any());
@@ -184,7 +185,7 @@ class LoopCircuitBreakerTest {
         // Further failure remains TRIPPED until explicit reset
         LoopAction actAfterTrip = circuitBreaker.recordFailure("error F", worktreeDir);
         assertThat(actAfterTrip).isEqualTo(LoopAction.TRIP_AND_HALT);
-        assertThat(circuitBreaker.getState("task-101")).isEqualTo(CircuitBreakerState.TRIPPED);
+        assertThat(circuitBreaker.getState(TaskId.of("task-101"))).isEqualTo(CircuitBreakerState.TRIPPED);
     }
 
     @Test
@@ -198,16 +199,16 @@ class LoopCircuitBreakerTest {
         // Task 1 fails with A -> A (WARNING)
         circuitBreaker.recordFailure("error A", worktree1);
         circuitBreaker.recordFailure("error A", worktree1);
-        assertThat(circuitBreaker.getState("task-1")).isEqualTo(CircuitBreakerState.WARNING);
+        assertThat(circuitBreaker.getState(TaskId.of("task-1"))).isEqualTo(CircuitBreakerState.WARNING);
 
         // Task 2 fails with error A for the first time -> Should be CONTINUE and NORMAL!
         LoopAction task2Action = circuitBreaker.recordFailure("error A", worktree2);
         assertThat(task2Action).isEqualTo(LoopAction.CONTINUE);
-        assertThat(circuitBreaker.getState("task-2")).isEqualTo(CircuitBreakerState.NORMAL);
+        assertThat(circuitBreaker.getState(TaskId.of("task-2"))).isEqualTo(CircuitBreakerState.NORMAL);
 
         // Resetting task 1 does not affect task 2
-        circuitBreaker.reset("task-1");
-        assertThat(circuitBreaker.getState("task-1")).isEqualTo(CircuitBreakerState.NORMAL);
+        circuitBreaker.reset(TaskId.of("task-1"));
+        assertThat(circuitBreaker.getState(TaskId.of("task-1"))).isEqualTo(CircuitBreakerState.NORMAL);
     }
 
     @Test
@@ -215,12 +216,12 @@ class LoopCircuitBreakerTest {
     void givenFailures_whenRecordSuccess_thenResetsState() {
         circuitBreaker.recordFailure("error A", worktreeDir);
         circuitBreaker.recordFailure("error A", worktreeDir);
-        assertThat(circuitBreaker.getState("task-101")).isEqualTo(CircuitBreakerState.WARNING);
+        assertThat(circuitBreaker.getState(TaskId.of("task-101"))).isEqualTo(CircuitBreakerState.WARNING);
 
-        circuitBreaker.recordSuccess("task-101");
+        circuitBreaker.recordSuccess(TaskId.of("task-101"));
 
-        assertThat(circuitBreaker.getState("task-101")).isEqualTo(CircuitBreakerState.NORMAL);
-        assertThat(circuitBreaker.getPostPivotFailures("task-101")).isZero();
+        assertThat(circuitBreaker.getState(TaskId.of("task-101"))).isEqualTo(CircuitBreakerState.NORMAL);
+        assertThat(circuitBreaker.getPostPivotFailures(TaskId.of("task-101"))).isZero();
 
         // Following failure should be treated as a fresh first failure
         LoopAction nextAction = circuitBreaker.recordFailure("error A", worktreeDir);
@@ -232,7 +233,7 @@ class LoopCircuitBreakerTest {
     void givenFailuresAcrossTasks_whenManualReset_thenClearsAllTaskStates() {
         circuitBreaker.recordFailure("error A", worktreeDir);
         circuitBreaker.reset();
-        assertThat(circuitBreaker.getState("task-101")).isEqualTo(CircuitBreakerState.NORMAL);
+        assertThat(circuitBreaker.getState(TaskId.of("task-101"))).isEqualTo(CircuitBreakerState.NORMAL);
     }
 
     @Test
@@ -259,7 +260,7 @@ class LoopCircuitBreakerTest {
         LoopAction action3 = circuitBreaker.recordFailure("error 3", worktreeDir);
 
         assertThat(action3).isEqualTo(LoopAction.CONTINUE);
-        assertThat(circuitBreaker.getState("task-101")).isEqualTo(CircuitBreakerState.NORMAL);
+        assertThat(circuitBreaker.getState(TaskId.of("task-101"))).isEqualTo(CircuitBreakerState.NORMAL);
     }
 
     @Test
@@ -284,18 +285,16 @@ class LoopCircuitBreakerTest {
     }
 
     @Test
-    @DisplayName("Given null or blank task IDs - when accessing breaker - then delegates to default task state")
-    void givenNullOrBlankTaskIds_whenAccessingBreaker_thenDelegatesToDefaultTask() {
-        assertThat(circuitBreaker.getState("   ")).isEqualTo(CircuitBreakerState.NORMAL);
-        assertThat(circuitBreaker.getState("")).isEqualTo(CircuitBreakerState.NORMAL);
-        assertThat(circuitBreaker.getPostPivotFailures("   ")).isZero();
-        assertThat(circuitBreaker.getPostPivotFailures("")).isZero();
+    @DisplayName("Given default task ID - when accessing breaker - then tracks and resets default task state")
+    void givenDefaultTaskId_whenAccessingBreaker_thenTracksAndResetsDefaultTask() {
+        TaskId defaultTask = TaskId.of("default");
+        assertThat(circuitBreaker.getState(defaultTask)).isEqualTo(CircuitBreakerState.NORMAL);
+        assertThat(circuitBreaker.getPostPivotFailures(defaultTask)).isZero();
 
-        circuitBreaker.recordSuccess("   ");
-        circuitBreaker.recordSuccess("");
-        circuitBreaker.reset("");
-        circuitBreaker.recordFailureForTask("", "error blank task");
-        circuitBreaker.recordFailureForTask("   ", "error whitespace task");
+        circuitBreaker.recordFailureForTask(defaultTask, "error default task");
+        circuitBreaker.recordSuccess(defaultTask);
+        circuitBreaker.reset(defaultTask);
+        assertThat(circuitBreaker.getState(defaultTask)).isEqualTo(CircuitBreakerState.NORMAL);
     }
 
     @Test
@@ -303,7 +302,7 @@ class LoopCircuitBreakerTest {
     void givenNestedWorktreeSubdir_whenRecordFailure_thenResolvesParentTaskId() {
         Path subDir = worktreeDir.resolve("src/main/java");
         circuitBreaker.recordFailure("error sub", subDir);
-        assertThat(circuitBreaker.getState("task-101")).isEqualTo(CircuitBreakerState.NORMAL);
+        assertThat(circuitBreaker.getState(TaskId.of("task-101"))).isEqualTo(CircuitBreakerState.NORMAL);
     }
 
     @Test
@@ -319,11 +318,11 @@ class LoopCircuitBreakerTest {
             return;
         }
 
-        circuitBreaker.recordFailureForTask("task-symlink", "error A");
-        circuitBreaker.recordFailureForTask("task-symlink", "error B");
-        circuitBreaker.recordFailureForTask("task-symlink", "error A");
+        circuitBreaker.recordFailureForTask(TaskId.of("task-symlink"), "error A");
+        circuitBreaker.recordFailureForTask(TaskId.of("task-symlink"), "error B");
+        circuitBreaker.recordFailureForTask(TaskId.of("task-symlink"), "error A");
 
-        assertThatThrownBy(() -> circuitBreaker.recordFailure("task-symlink", "error B", symlinkWorktree))
+        assertThatThrownBy(() -> circuitBreaker.recordFailure(TaskId.of("task-symlink"), "error B", symlinkWorktree))
                 .isInstanceOf(SecurityException.class)
                 .hasMessageContaining("Forbidden symbolic link in worktree path");
 
@@ -354,6 +353,6 @@ class LoopCircuitBreakerTest {
         assertThat(circuitBreaker.recordFailure("error A", worktreeDir)).isEqualTo(LoopAction.CONTINUE);
         assertThat(circuitBreaker.recordFailure("error A", worktreeDir)).isEqualTo(LoopAction.INJECT_WARNING);
         assertThat(circuitBreaker.recordFailure("error A", worktreeDir)).isEqualTo(LoopAction.ROLLBACK_AND_PIVOT);
-        assertThat(circuitBreaker.getState("task-101")).isEqualTo(CircuitBreakerState.PIVOT_ACTIVE);
+        assertThat(circuitBreaker.getState(TaskId.of("task-101"))).isEqualTo(CircuitBreakerState.PIVOT_ACTIVE);
     }
 }
