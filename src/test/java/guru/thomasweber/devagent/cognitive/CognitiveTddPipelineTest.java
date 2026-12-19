@@ -193,6 +193,20 @@ class CognitiveTddPipelineTest {
         assertThat(result.firstCandidateSha()).contains(CommitSha.of("candidate-sha-1"));
         assertThat(result.internalReviewTurns()).isZero();
         assertThat(result.approvedPlanJson()).contains("Implement health check endpoint");
+        assertCleanRunCostEvents(uiEvents);
+        verify(breaker, times(3)).recordSuccess(TaskId.of("TASK-100"));
+
+        InOrder order = inOrder(planner, coder, buildService, preCommitGate, gitService, gatekeeper);
+        order.verify(planner).draftPlan(anyString(), anyString(), anyString(), anyString());
+        order.verify(coder).executeImplementationStep(eq("TASK-100"), anyString(), anyString(), anyString(), anyString());
+        order.verify(buildService).compile(worktreeDir, "", TargetDir.DEFAULT);
+        order.verify(buildService).test(worktreeDir, "", "*Test", TargetDir.DEFAULT);
+        order.verify(preCommitGate).evaluate(eq("TASK-100"), eq(worktreeDir), eq("+ class Health {}"), any(), eq(false));
+        order.verify(gitService).createCandidateSnapshot(worktreeDir);
+        order.verify(gatekeeper).evaluate(eq("+ class Health {}"), anyList());
+    }
+
+    private static void assertCleanRunCostEvents(RecordingCdiEvent<UiEvent> uiEvents) {
         assertThat(uiEvents.events())
             .filteredOn(CostUpdatedEvent.class::isInstance)
             .map(CostUpdatedEvent.class::cast)
@@ -214,16 +228,6 @@ class CognitiveTddPipelineTest {
                 assertThat(e.cognitivePhase()).isEqualTo(CognitivePhase.GATEKEEPER);
                 assertThat(e.cacheHit()).isTrue();
             });
-        verify(breaker, times(3)).recordSuccess(TaskId.of("TASK-100"));
-
-        InOrder order = inOrder(planner, coder, buildService, preCommitGate, gitService, gatekeeper);
-        order.verify(planner).draftPlan(anyString(), anyString(), anyString(), anyString());
-        order.verify(coder).executeImplementationStep(eq("TASK-100"), anyString(), anyString(), anyString(), anyString());
-        order.verify(buildService).compile(worktreeDir, "", TargetDir.DEFAULT);
-        order.verify(buildService).test(worktreeDir, "", "*Test", TargetDir.DEFAULT);
-        order.verify(preCommitGate).evaluate(eq("TASK-100"), eq(worktreeDir), eq("+ class Health {}"), any(), eq(false));
-        order.verify(gitService).createCandidateSnapshot(worktreeDir);
-        order.verify(gatekeeper).evaluate(eq("+ class Health {}"), anyList());
     }
 
     @Test

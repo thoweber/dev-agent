@@ -77,7 +77,8 @@ class BudgetSnapshotTest {
     @Test
     @DisplayName("Given negative ceiling values - when evaluating budget snapshot - then rejects invalid limits")
     void testRejectsNegativeLimits() {
-        assertThatThrownBy(() -> BudgetSnapshot.evaluate(TASK_ID, ModelCost.ZERO, new BigDecimal("-0.01"), 100L))
+        BigDecimal negativeUsd = new BigDecimal("-0.01");
+        assertThatThrownBy(() -> BudgetSnapshot.evaluate(TASK_ID, ModelCost.ZERO, negativeUsd, 100L))
             .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> BudgetSnapshot.evaluate(TASK_ID, ModelCost.ZERO, BigDecimal.ONE, -1L))
             .isInstanceOf(IllegalArgumentException.class);

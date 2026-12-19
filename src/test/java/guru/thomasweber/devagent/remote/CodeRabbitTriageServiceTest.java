@@ -16,6 +16,7 @@ import guru.thomasweber.devagent.testutil.ArchitecturalRecordMother;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
 import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.PullRequestRefMother;
+import guru.thomasweber.devagent.testutil.RecordingCdiEvent;
 import guru.thomasweber.devagent.testutil.ReviewThreadMother;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.TargetDir;
@@ -495,7 +496,7 @@ class CodeRabbitTriageServiceTest {
         );
         assertThat(new CodeRabbitTriageService(
             gateway, triageAi, mock(RemoteRemediationAiService.class), adrRetriever,
-            new VerifiedBranchPublisher(new GitWorktreeService()), new SecretRedactionFilter()
+            new VerifiedBranchPublisher(new GitWorktreeService()), new SecretRedactionFilter(), new RecordingCdiEvent<>()
         )).isNotNull();
     }
 

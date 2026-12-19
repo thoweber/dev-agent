@@ -16,6 +16,7 @@ import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.spi.build.SanitizedLog;
 import guru.thomasweber.devagent.testutil.GateVerdictMother;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
+import guru.thomasweber.devagent.testutil.RecordingCdiEvent;
 import guru.thomasweber.devagent.workspace.BackendBuildService;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
@@ -99,7 +100,7 @@ class RemoteCiHealingServiceTest {
         assertThat(new RemoteCiHealingService(
             new GitHubCiGateway(), mock(RemoteRemediationAiService.class),
             new AdrContextRetriever(), new VerifiedBranchPublisher(new GitWorktreeService()),
-            mock(LoopCircuitBreaker.class)
+            mock(LoopCircuitBreaker.class), new RecordingCdiEvent<>()
         )).isNotNull();
     }
 

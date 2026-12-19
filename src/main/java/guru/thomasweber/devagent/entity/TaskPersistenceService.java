@@ -177,31 +177,38 @@ public class TaskPersistenceService {
         if (nonNull(entity.steps)) {
             Map<Long, StepAuditPayloadEntity> payloadsByStepId = batchLoadPayloads(entity.steps);
             for (StepAuditEntity stepEntity : entity.steps) {
-                String sanitizedInput = Objects.requireNonNullElse(stepEntity.sanitizedInput, "");
-                String outputSummary = Objects.requireNonNullElse(stepEntity.outputSummary, "");
-                StepAuditPayloadEntity payload = nonNull(stepEntity.id) ? payloadsByStepId.get(stepEntity.id) : null;
-                if (nonNull(payload)) {
-                    String expandedIn = payload.decompressInput();
-                    if (!expandedIn.isEmpty()) {
-                        sanitizedInput = expandedIn;
-                    }
-                    String expandedOut = payload.decompressOutput();
-                    if (!expandedOut.isEmpty()) {
-                        outputSummary = expandedOut;
-                    }
-                }
-                stepAudits.add(StepAudit.builder()
-                    .id(Objects.requireNonNullElse(stepEntity.id, 0L))
-                    .toolName(Objects.requireNonNullElse(stepEntity.toolName, ""))
-                    .sanitizedInput(sanitizedInput)
-                    .outputSummary(outputSummary)
-                    .durationMs(stepEntity.durationMs)
-                    .exitCode(stepEntity.exitCode)
-                    .createdAt(Objects.requireNonNullElse(stepEntity.createdAt, Instant.EPOCH))
-                    .build());
+                stepAudits.add(toStepAudit(stepEntity, payloadsByStepId));
             }
         }
         return toDomain(entity, stepAudits);
+    }
+
+    private static StepAudit toStepAudit(
+        StepAuditEntity stepEntity,
+        Map<Long, StepAuditPayloadEntity> payloadsByStepId
+    ) {
+        String sanitizedInput = Objects.requireNonNullElse(stepEntity.sanitizedInput, "");
+        String outputSummary = Objects.requireNonNullElse(stepEntity.outputSummary, "");
+        StepAuditPayloadEntity payload = nonNull(stepEntity.id) ? payloadsByStepId.get(stepEntity.id) : null;
+        if (nonNull(payload)) {
+            String expandedIn = payload.decompressInput();
+            if (!expandedIn.isEmpty()) {
+                sanitizedInput = expandedIn;
+            }
+            String expandedOut = payload.decompressOutput();
+            if (!expandedOut.isEmpty()) {
+                outputSummary = expandedOut;
+            }
+        }
+        return StepAudit.builder()
+            .id(Objects.requireNonNullElse(stepEntity.id, 0L))
+            .toolName(Objects.requireNonNullElse(stepEntity.toolName, ""))
+            .sanitizedInput(sanitizedInput)
+            .outputSummary(outputSummary)
+            .durationMs(stepEntity.durationMs)
+            .exitCode(stepEntity.exitCode)
+            .createdAt(Objects.requireNonNullElse(stepEntity.createdAt, Instant.EPOCH))
+            .build();
     }
 
     private Map<Long, StepAuditPayloadEntity> batchLoadPayloads(List<StepAuditEntity> steps) {
@@ -221,7 +228,7 @@ public class TaskPersistenceService {
         }
         try {
             List<StepAuditPayloadEntity> payloads = StepAuditPayloadEntity.findByStepAuditIds(candidateIds);
-            Map<Long, StepAuditPayloadEntity> map = new HashMap<>(payloads.size());
+            Map<Long, StepAuditPayloadEntity> map = HashMap.newHashMap(payloads.size());
             for (StepAuditPayloadEntity payload : payloads) {
                 if (nonNull(payload.stepAudit) && nonNull(payload.stepAudit.id)) {
                     map.put(payload.stepAudit.id, payload);

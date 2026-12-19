@@ -19,7 +19,7 @@ import java.util.zip.GZIPOutputStream;
 public final class PayloadCodec {
 
     public static final String CODEC_GZIP = "GZIP";
-    public static final int DEFAULT_MAX_UNCOMPRESSED_BYTES = (int) PathGuard.DEFAULT_MAX_TEXT_FILE_BYTES;
+    public static final int DEFAULT_MAX_UNCOMPRESSED_BYTES = PathGuard.DEFAULT_MAX_TEXT_FILE_BYTES;
     private static final int BUFFER_SIZE = 4096;
 
     private PayloadCodec() {

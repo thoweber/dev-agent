@@ -38,6 +38,7 @@ import java.util.concurrent.Callable;
 public class DoctorCommand extends BaseAgentCommand implements Callable<Integer> {
 
     private static final String JDBC_FILE_PREFIX = "jdbc:h2:file:";
+    private static final String WORKTREES_CHECK = "worktrees";
 
     @Option(names = {"--fix"}, description = "Prune terminal orphaned worktrees, tombstone expired payloads, and compact H2 if needed")
     private boolean fix;
@@ -100,18 +101,18 @@ public class DoctorCommand extends BaseAgentCommand implements Callable<Integer>
 
     private DoctorCheckResult buildWorktreeCheck(List<String> orphans, boolean fixApplied) {
         if (orphans.isEmpty()) {
-            return DoctorCheckResult.ok("worktrees", "No orphaned worktrees found");
+            return DoctorCheckResult.ok(WORKTREES_CHECK, "No orphaned worktrees found");
         }
         if (fixApplied) {
             return DoctorCheckResult.builder()
-                .name("worktrees")
+                .name(WORKTREES_CHECK)
                 .status(DoctorCheckResult.CheckStatus.OK)
                 .detail("Pruned " + orphans.size() + " orphaned worktree(s): " + String.join(", ", orphans))
                 .fixApplied("pruned")
                 .build();
         }
         return DoctorCheckResult.warn(
-            "worktrees",
+            WORKTREES_CHECK,
             "Found " + orphans.size() + " orphaned worktree(s): " + String.join(", ", orphans) + " (run with --fix)"
         );
     }
@@ -122,11 +123,15 @@ public class DoctorCommand extends BaseAgentCommand implements Callable<Integer>
         DoctorCheckResult.CheckStatus status = needsAttention
             ? DoctorCheckResult.CheckStatus.WARN
             : DoctorCheckResult.CheckStatus.OK;
+        String fixLabel = "";
+        if (fixApplied) {
+            fixLabel = dbReport.compacted() ? "compacted" : "maintained";
+        }
         return DoctorCheckResult.builder()
             .name("database")
             .status(status)
             .detail(dbReport.summary())
-            .fixApplied(fixApplied ? (dbReport.compacted() ? "compacted" : "maintained") : "")
+            .fixApplied(fixLabel)
             .build();
     }
 
