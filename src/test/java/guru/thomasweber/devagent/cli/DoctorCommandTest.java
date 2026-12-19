@@ -1,5 +1,7 @@
 package guru.thomasweber.devagent.cli;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import guru.thomasweber.devagent.entity.DatabaseMaintenanceService;
 import guru.thomasweber.devagent.model.DatabaseHealthReport;
 import guru.thomasweber.devagent.model.DoctorCheckResult;
@@ -175,5 +177,58 @@ class DoctorCommandTest {
             .contains(Path.of("/tmp/custom.mv.db"));
         assertThat(DoctorCommand.parseH2FilePath("jdbc:h2:mem:dev_agent_test;DB_CLOSE_DELAY=-1")).isEmpty();
         assertThat(DoctorCommand.parseH2FilePath("jdbc:h2:file:;AUTO_SERVER=TRUE")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Given JSON serialization error and compacted fix report - when doctor runs - then logs error cleanly and records compacted fix")
+    void testRunCompactedAndJsonSerializationError() throws Exception {
+        ToolchainDoctorService toolchain = mock(ToolchainDoctorService.class);
+        OrphanWorktreePruner pruner = mock(OrphanWorktreePruner.class);
+        DatabaseMaintenanceService maintenance = mock(DatabaseMaintenanceService.class);
+        when(toolchain.checkToolchain(any())).thenReturn(List.of());
+        when(pruner.pruneOrphans(any())).thenReturn(List.of());
+        when(maintenance.maintain(any(), eq(Duration.ofDays(7)), eq(DatabaseMaintenanceService.COMPACTION_THRESHOLD_BYTES)))
+            .thenReturn(DatabaseHealthReport.builder()
+                .dbPath(tempDir.resolve("agent.mv.db"))
+                .compacted(true)
+                .summary("Compacted OK")
+                .build());
+
+        ObjectMapper failingMapper = mock(ObjectMapper.class);
+        when(failingMapper.writeValueAsString(any()))
+            .thenThrow(new JsonProcessingException("boom") {});
+
+        DoctorCommand cmd = new DoctorCommand(toolchain, pruner, maintenance, failingMapper);
+        StringWriter err = new StringWriter();
+        CommandLine cli = new CommandLine(cmd);
+        cli.setErr(new PrintWriter(err));
+
+        int exitCode = cli.execute("--dir=" + tempDir, "--fix", "--json");
+        assertThat(exitCode).isZero();
+        assertThat(err.toString()).contains("Failed to serialize doctor report");
+
+        StringWriter runOut = new StringWriter();
+        CommandLine runCli = new CommandLine(new DoctorCommand(toolchain, pruner, maintenance, JacksonTestFixture.objectMapper()));
+        runCli.setOut(new PrintWriter(runOut));
+        runCli.parseArgs("--dir=" + tempDir, "--fix");
+        ((DoctorCommand) runCli.getCommand()).run();
+        assertThat(runOut.toString()).contains("HEALTHY", "Compacted OK");
+    }
+
+    @Test
+    @DisplayName("Given quarkus.datasource.jdbc.url system property override - when resolving DB file - then returns configured file path")
+    void testResolveConfiguredDbFileFromSystemProperty() {
+        String customPath = tempDir.resolve("override-agent.mv.db").toString();
+        String prev = System.getProperty("quarkus.datasource.jdbc.url");
+        System.setProperty("quarkus.datasource.jdbc.url", "jdbc:h2:file:" + customPath + ";AUTO_SERVER=TRUE");
+        try {
+            assertThat(DoctorCommand.resolveConfiguredDbFile()).isEqualTo(Path.of(customPath));
+        } finally {
+            if (prev == null) {
+                System.clearProperty("quarkus.datasource.jdbc.url");
+            } else {
+                System.setProperty("quarkus.datasource.jdbc.url", prev);
+            }
+        }
     }
 }
