@@ -1,6 +1,6 @@
 # Cycle 6 Implementation Plan: Native Hardening, Operational Hygiene & Quarkus v1.0
 
-> **Status:** **v1.0 Release (Locked)** — Follows completion of Cycle 5B.
+> **Status:** **DONE** — Completed Cycle 6 deliverables targeting `dev-agent` v1.0.
 
 ---
 

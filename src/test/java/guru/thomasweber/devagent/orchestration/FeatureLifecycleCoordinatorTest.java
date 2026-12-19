@@ -3,23 +3,27 @@ package guru.thomasweber.devagent.orchestration;
 import guru.thomasweber.devagent.cognitive.CognitiveContextLoader;
 import guru.thomasweber.devagent.cognitive.CognitiveTddPipeline;
 import guru.thomasweber.devagent.cognitive.RetrospectiveDistillationService;
+import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.CognitiveContext;
 import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.CognitiveExecutionResult;
+import guru.thomasweber.devagent.model.CognitivePhase;
 import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
+import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.remote.RemoteDeliveryOrchestrator;
 import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.LessonRetrospectiveMother;
 import guru.thomasweber.devagent.testutil.PullRequestRefMother;
+import guru.thomasweber.devagent.testutil.RecordingCdiEvent;
 import guru.thomasweber.devagent.testutil.TaskRunMother;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import guru.thomasweber.devagent.workspace.BackendBuildService;
@@ -38,6 +42,7 @@ import org.mockito.ArgumentCaptor;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -603,5 +608,119 @@ class FeatureLifecycleCoordinatorTest {
             ArgumentCaptor.forClass(RetrospectiveDistillationService.DistillationRequest.class);
         verify(retroCoordinator).recordAndDistill(retroCaptor.capture());
         assertThat(retroCaptor.getValue().finalCommitSha()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Given budget rollback policy - when cost exceeds ceiling during cognitive stage - then rolls back worktree and marks FAILED")
+    void givenBudgetRollback_whenExceeded_thenRollsBackAndMarksFailed() throws IOException {
+        Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-BUD-1"));
+        TaskId taskId = TaskId.of("TASK-BUD-1");
+        CommitSha baseCommit = CommitSha.of("abc1234");
+        GitWorktreeService worktreeService = mock(GitWorktreeService.class);
+        BackendBuildService buildService = mock(BackendBuildService.class);
+        RecordingCdiEvent<UiEvent> events = new RecordingCdiEvent<>();
+        TaskBudgetTracker budgetTracker = new TaskBudgetTracker(events);
+
+        Files.createDirectories(tempDir.resolve(".agents"));
+        Files.writeString(tempDir.resolve(".agents/dev-agent.yaml"), """
+            agent:
+              budget:
+                max-task-cost-usd: 2.00
+                max-task-tokens: 250000
+                on-limit-exceeded: rollback
+            """);
+        DevAgentConfig config = new DevAgentConfigLoader().loadForWorkspace(tempDir);
+
+        CognitiveTddPipeline cognitivePipeline = mock(CognitiveTddPipeline.class);
+        when(cognitivePipeline.execute(any())).thenAnswer(inv -> {
+            budgetTracker.onUiEvent(UiEvent.cost(taskId, CognitivePhase.CODER, "coder", 50_000, 10_000, new BigDecimal("2.50"), false));
+            return CognitiveExecutionResult.builder().succeeded(true).build();
+        });
+
+        WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
+            JacksonTestFixture.stateSocketService(),
+            mock(StateSyncService.class),
+            buildService,
+            mock(DesktopAlertService.class),
+            mock(TaskPersistenceService.class),
+            worktreeService
+        );
+        FeatureLifecycleCoordinator coordinator = new FeatureLifecycleCoordinator(
+            executor, cognitivePipeline, null, null, budgetTracker, new DevAgentConfigLoader()
+        );
+        StringWriter out = new StringWriter();
+
+        WorktreeState outcome = coordinator.execute(
+            WorktreeTaskExecutor.ExecutionRequest.builder()
+                .repoRoot(tempDir)
+                .executionRoot(worktreeDir)
+                .initialState(WorktreeStateMother.builder("TASK-BUD-1").build())
+                .baseCommit(baseCommit)
+                .instruction("Exceed budget")
+                .config(config)
+                .out(new PrintWriter(out))
+                .build()
+        );
+
+        assertThat(outcome.status()).isEqualTo(TaskStatus.FAILED);
+        assertThat(outcome.modelCost().usd()).isEqualByComparingTo(new BigDecimal("2.50"));
+        assertThat(outcome.modelCost().tokens()).isEqualTo(60_000L);
+        assertThat(outcome.lastMessage().value()).contains("Budget ceiling exceeded", "rolled back");
+        verify(worktreeService).resetToBase(worktreeDir, baseCommit.value(), TargetDir.DEFAULT_VALUE);
+        verify(buildService, never()).compile(any(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("Given budget halt policy - when tokens exceed ceiling - then retains worktree changes and marks FAILED")
+    void givenBudgetHalt_whenTokensExceeded_thenRetainsWorktreeAndMarksFailed() throws IOException {
+        Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-BUD-2"));
+        TaskId taskId = TaskId.of("TASK-BUD-2");
+        CommitSha baseCommit = CommitSha.of("def5678");
+        GitWorktreeService worktreeService = mock(GitWorktreeService.class);
+        TaskBudgetTracker budgetTracker = new TaskBudgetTracker(new RecordingCdiEvent<>());
+
+        Files.createDirectories(tempDir.resolve(".agents"));
+        Files.writeString(tempDir.resolve(".agents/dev-agent.yaml"), """
+            agent:
+              budget:
+                max-task-cost-usd: 10.00
+                max-task-tokens: 100000
+                on-limit-exceeded: halt
+            """);
+        DevAgentConfig config = new DevAgentConfigLoader().loadForWorkspace(tempDir);
+
+        CognitiveTddPipeline cognitivePipeline = mock(CognitiveTddPipeline.class);
+        when(cognitivePipeline.execute(any())).thenAnswer(inv -> {
+            budgetTracker.onUiEvent(UiEvent.cost(taskId, CognitivePhase.PLANNING, "planner", 120_000, 0, new BigDecimal("0.30"), false));
+            return CognitiveExecutionResult.builder().succeeded(true).build();
+        });
+
+        WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
+            JacksonTestFixture.stateSocketService(),
+            mock(StateSyncService.class),
+            mock(BackendBuildService.class),
+            mock(DesktopAlertService.class),
+            mock(TaskPersistenceService.class),
+            worktreeService
+        );
+        FeatureLifecycleCoordinator coordinator = new FeatureLifecycleCoordinator(
+            executor, cognitivePipeline, null, null, budgetTracker, new DevAgentConfigLoader()
+        );
+
+        WorktreeState outcome = coordinator.execute(
+            WorktreeTaskExecutor.ExecutionRequest.builder()
+                .repoRoot(tempDir)
+                .executionRoot(worktreeDir)
+                .initialState(WorktreeStateMother.builder("TASK-BUD-2").build())
+                .baseCommit(baseCommit)
+                .instruction("Exceed token limit")
+                .config(config)
+                .build()
+        );
+
+        assertThat(outcome.status()).isEqualTo(TaskStatus.FAILED);
+        assertThat(outcome.lastMessage().value()).contains("Budget ceiling exceeded", "retained");
+        verify(worktreeService, never()).resetToBase(any(), anyString(), anyString());
+        assertThat(outcome.modelCost().tokens()).isEqualTo(120_000L);
     }
 }

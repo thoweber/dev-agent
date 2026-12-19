@@ -6,6 +6,15 @@ import io.quarkus.test.junit.main.QuarkusMainLauncher;
 import org.jboss.logging.Logger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import static guru.thomasweber.devagent.testutil.CliOutputAssert.assertThatCli;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -23,36 +32,61 @@ class NativeDevAgentIT extends DevAgentIT {
 
     @Test
     @DisplayName("Given compiled native binary - when querying version - then cold start latency satisfies SLA")
-    void testNativeColdStartSla(QuarkusMainLauncher launcher) {
-        long start = System.nanoTime();
-        LaunchResult result = launcher.launch("--version");
-        long durationMs = (System.nanoTime() - start) / 1_000_000;
+    void testNativeColdStartSla(QuarkusMainLauncher launcher) throws Exception {
+        CliProbe probe = runProbe(launcher, "--version");
 
-        assertThatCli(result.exitCode(), result.getOutput())
+        assertThatCli(probe.exitCode(), probe.output())
             .isSuccess()
             .containsAnsiFree("dev-agent 1.0.0-SNAPSHOT");
 
-        verifyColdStartSlaIfEnforced("--version", durationMs);
+        verifyColdStartSlaIfEnforced("--version", probe.durationMs());
     }
 
     @Test
     @DisplayName("Given compiled native binary - when querying status --json - then completes under 50ms SLA with valid JSON")
-    void testNativeStatusJsonColdStartSla(QuarkusMainLauncher launcher) {
-        long startNanos = System.nanoTime();
-        LaunchResult result = launcher.launch("status", "--json");
-        long durationMs = (System.nanoTime() - startNanos) / 1_000_000L;
+    void testNativeStatusJsonColdStartSla(QuarkusMainLauncher launcher) throws Exception {
+        CliProbe probe = runProbe(launcher, "status", "--json");
 
-        assertThat(result.exitCode()).isZero();
-        assertThat(result.getOutput()).contains("\"activeTasks\"");
+        assertThat(probe.exitCode()).isZero();
+        assertThat(probe.output()).contains("\"activeTasks\"");
 
-        verifyColdStartSlaIfEnforced("status --json", durationMs);
+        verifyColdStartSlaIfEnforced("status --json", probe.durationMs());
+    }
+
+    private record CliProbe(int exitCode, String output, long durationMs) {
+    }
+
+    private static CliProbe runProbe(QuarkusMainLauncher launcher, String... args) throws IOException, InterruptedException {
+        String nativeImagePath = System.getProperty("native.image.path", "");
+        if (isNativeMode() && !nativeImagePath.isBlank() && Files.isExecutable(Path.of(nativeImagePath))) {
+            List<String> command = new ArrayList<>();
+            command.add(nativeImagePath);
+            command.addAll(List.of(args));
+            // Measure direct binary execution without QuarkusMainLauncher's forced target/quarkus.log overhead
+            long start = System.nanoTime();
+            Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            boolean finished = process.waitFor(5, TimeUnit.SECONDS);
+            long durationMs = (System.nanoTime() - start) / 1_000_000L;
+            if (!finished) {
+                process.destroyForcibly();
+                throw new IllegalStateException("Native binary timed out executing: " + String.join(" ", command));
+            }
+            return new CliProbe(process.exitValue(), output, durationMs);
+        }
+        long start = System.nanoTime();
+        LaunchResult result = launcher.launch(args);
+        long durationMs = (System.nanoTime() - start) / 1_000_000L;
+        return new CliProbe(result.exitCode(), result.getOutput(), durationMs);
+    }
+
+    private static boolean isNativeMode() {
+        String packageType = System.getProperty("quarkus.package.type", "");
+        return "native".equalsIgnoreCase(packageType) || Boolean.getBoolean("quarkus.native");
     }
 
     private static void verifyColdStartSlaIfEnforced(String command, long durationMs) {
-        String packageType = System.getProperty("quarkus.package.type", "");
-        boolean isNativeProfile = "native".equalsIgnoreCase(packageType)
-            || Boolean.getBoolean("quarkus.native");
-        if (!isNativeProfile) {
+        if (!isNativeMode()) {
             return;
         }
         boolean enforceSla = Boolean.parseBoolean(System.getProperty("native.enforce-cold-start-sla", "true"));
@@ -81,5 +115,24 @@ class NativeDevAgentIT extends DevAgentIT {
 
         assertThat(result.exitCode()).isZero();
         assertThat(result.getOutput()).contains("--offline", "--yes");
+    }
+
+    @Test
+    @DisplayName("Given compiled native binary - when running init --type rest-panache - then extracts bundled harness-templates resources")
+    void testNativeInitFromBundledHarnessTemplates(QuarkusMainLauncher launcher, @TempDir Path tempDir) {
+        LaunchResult result = launcher.launch("init", "--dir=" + tempDir, "--type=rest-panache");
+
+        assertThat(result.exitCode()).isZero();
+        assertThat(Files.exists(tempDir.resolve(".agents/dev-agent.yaml"))).isTrue();
+        assertThat(Files.exists(tempDir.resolve(".agents/rules/01-quarkus-panache-invariants.md"))).isTrue();
+        assertThat(Files.exists(tempDir.resolve(".agents/rules/02-rest-validation-rules.md"))).isTrue();
+    }
+
+    @Test
+    @DisplayName("Given compiled native binary - when querying doctor --json - then emits valid diagnostic JSON report")
+    void testNativeDoctorJsonEmitsReport(QuarkusMainLauncher launcher, @TempDir Path tempDir) {
+        LaunchResult result = launcher.launch("doctor", "--dir=" + tempDir, "--json");
+
+        assertThat(result.getOutput()).contains("\"checks\"", "\"worktrees\"", "\"database\"");
     }
 }

@@ -99,16 +99,10 @@ public class DesktopAlertService {
             return List.of("osascript", "-e", script);
         }
         if (osName.contains("win")) {
-            String safeTitle = escapePowerShellSingleQuoted(title);
-            String safeBody = escapePowerShellSingleQuoted(body);
-            String psScript = "$xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent("
-                + "[Windows.UI.Notifications.ToastTemplateType]::ToastText02); "
-                + "$nodes = $xml.GetElementsByTagName('text'); "
-                + "$nodes.Item(0).AppendChild($xml.CreateTextNode('" + safeTitle + "')) | Out-Null; "
-                + "$nodes.Item(1).AppendChild($xml.CreateTextNode('" + safeBody + "')) | Out-Null; "
-                + "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml); "
-                + "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('dev-agent').Show($toast)";
-            return List.of("powershell", "-NoProfile", "-Command", psScript);
+            return buildWindowsToastCommand("powershell", title, body);
+        }
+        if (isSet("WSL_DISTRO_NAME")) {
+            return buildWindowsToastCommand("powershell.exe", title, body);
         }
         if (!hasLinuxDisplaySession()) {
             LOG.debug("Skipping desktop notification in headless Linux session");
@@ -119,6 +113,19 @@ public class DesktopAlertService {
             urgency = "normal";
         }
         return List.of("notify-send", "--app-name=dev-agent", "--urgency=" + urgency, "--", title, body);
+    }
+
+    private List<String> buildWindowsToastCommand(String executable, String title, String body) {
+        String safeTitle = escapePowerShellSingleQuoted(title);
+        String safeBody = escapePowerShellSingleQuoted(body);
+        String psScript = "$xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent("
+            + "[Windows.UI.Notifications.ToastTemplateType]::ToastText02); "
+            + "$nodes = $xml.GetElementsByTagName('text'); "
+            + "$nodes.Item(0).AppendChild($xml.CreateTextNode('" + safeTitle + "')) | Out-Null; "
+            + "$nodes.Item(1).AppendChild($xml.CreateTextNode('" + safeBody + "')) | Out-Null; "
+            + "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml); "
+            + "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('dev-agent').Show($toast)";
+        return List.of(executable, "-NoProfile", "-Command", psScript);
     }
 
     private boolean hasLinuxDisplaySession() {

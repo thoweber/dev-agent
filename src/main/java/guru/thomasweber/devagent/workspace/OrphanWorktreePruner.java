@@ -1,0 +1,148 @@
+package guru.thomasweber.devagent.workspace;
+
+import guru.thomasweber.devagent.model.TaskId;
+import guru.thomasweber.devagent.model.WorkerProcess;
+import guru.thomasweber.devagent.model.WorktreeState;
+import io.quarkus.runtime.annotations.RegisterForReflection;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import org.jboss.logging.Logger;
+
+import java.io.IOException;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Stream;
+
+/**
+ * Detects and optionally prunes orphaned worktree directories under
+ * {@code .git/dev-agent-worktrees/<taskId>/} while strictly preserving live workers
+ * and validating {@link TaskId} allowlist + symlink absence (ADR-003, ADR-004).
+ */
+@ApplicationScoped
+@RegisterForReflection
+public class OrphanWorktreePruner {
+
+    private static final Logger LOG = Logger.getLogger(OrphanWorktreePruner.class);
+    private static final Duration GIT_PRUNE_TIMEOUT = Duration.ofSeconds(10);
+
+    private final StateSocketService socketService;
+    private final SubprocessExecutor subprocessExecutor;
+
+    @Inject
+    public OrphanWorktreePruner(StateSocketService socketService, SubprocessExecutor subprocessExecutor) {
+        this.socketService = socketService;
+        this.subprocessExecutor = subprocessExecutor;
+    }
+
+    public List<String> findOrphans(Path repoRoot) {
+        return scan(repoRoot, false);
+    }
+
+    public List<String> pruneOrphans(Path repoRoot) {
+        return scan(repoRoot, true);
+    }
+
+    private List<String> scan(Path repoRoot, boolean applyFix) {
+        WorktreeLayout layout = WorktreeLayout.forRoot(repoRoot);
+        Path worktreesRoot = layout.worktreesRoot();
+        WorktreeLayout.validateNoSymlinks(layout.repoRoot(), worktreesRoot);
+        if (!Files.isDirectory(worktreesRoot, LinkOption.NOFOLLOW_LINKS)) {
+            return List.of();
+        }
+
+        List<String> orphans = new ArrayList<>();
+        try (Stream<Path> entries = Files.list(worktreesRoot)) {
+            List<Path> candidates = entries.toList();
+            for (Path candidate : candidates) {
+                if (Files.isSymbolicLink(candidate)) {
+                    LOG.warnf("Skipping forbidden symlink in worktrees directory: %s", candidate);
+                    continue;
+                }
+                if (!Files.isDirectory(candidate, LinkOption.NOFOLLOW_LINKS)) {
+                    continue;
+                }
+                Path fileName = candidate.getFileName();
+                if (fileName == null) {
+                    continue;
+                }
+                Optional<TaskId> validTaskId = parseTaskIdSafely(fileName.toString());
+                if (validTaskId.isEmpty()) {
+                    LOG.warnf("Skipping invalid worktree directory name: %s", fileName);
+                    continue;
+                }
+                TaskId taskId = validTaskId.get();
+                if (!isOrphaned(repoRoot, taskId)) {
+                    continue;
+                }
+                if (applyFix) {
+                    deleteRecursivelyNoFollow(layout.worktreeDir(taskId));
+                }
+                orphans.add(taskId.value());
+            }
+        } catch (IOException ex) {
+            LOG.debugf(ex, "Failed to scan worktrees directory %s", worktreesRoot);
+            return List.of();
+        }
+
+        if (applyFix && !orphans.isEmpty()) {
+            subprocessExecutor.execute(List.of("git", "worktree", "prune"), repoRoot, GIT_PRUNE_TIMEOUT);
+        }
+        return List.copyOf(orphans);
+    }
+
+    private boolean isOrphaned(Path repoRoot, TaskId taskId) {
+        Optional<WorktreeState> stateOpt;
+        try {
+            stateOpt = socketService.readState(repoRoot, taskId);
+        } catch (RuntimeException _) {
+            return true;
+        }
+        if (stateOpt.isEmpty()) {
+            return true;
+        }
+        WorktreeState state = stateOpt.get();
+        boolean processAlive = WorkerProcess.fromState(state).map(WorkerProcess::isAlive).orElse(false);
+        if (processAlive) {
+            return false;
+        }
+        return state.status().isTerminal() || state.pid().isPresent();
+    }
+
+    private static Optional<TaskId> parseTaskIdSafely(String rawName) {
+        try {
+            return Optional.of(TaskId.of(rawName));
+        } catch (RuntimeException _) {
+            return Optional.empty();
+        }
+    }
+
+    private static void deleteRecursivelyNoFollow(Path directory) throws IOException {
+        if (!Files.exists(directory, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        Files.walkFileTree(directory, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                Files.deleteIfExists(file);
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult postVisitDirectory(Path dir, IOException exc) throws IOException {
+                if (exc != null) {
+                    throw exc;
+                }
+                Files.deleteIfExists(dir);
+                return FileVisitResult.CONTINUE;
+            }
+        });
+    }
+}

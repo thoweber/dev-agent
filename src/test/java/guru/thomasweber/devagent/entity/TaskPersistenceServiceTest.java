@@ -358,4 +358,64 @@ class TaskPersistenceServiceTest {
             verifyNoInteractions(candidate.steps);
         }
     }
+
+    @Test
+    @DisplayName("Given oversized sanitized output - recordStateChange compresses payload and toDomain transparently decompresses it")
+    void testOversizedPayloadCompressionAndDecompression() {
+        ProjectId orgRepo = ProjectId.fromCoordinate("org/repo");
+        String longOutput = "OVERFLOW_LOG_LINE_".repeat(300);
+        SanitizedOutput sanitized = SanitizedOutput.of(longOutput, new SecretRedactionFilter());
+        TaskStateChangeEvent event = TaskStateChangeEvent.builder()
+            .projectId(orgRepo)
+            .taskId(TaskId.of("TASK-OVF"))
+            .newStatus(TaskStatus.VERIFYING)
+            .phaseName("COMPILE")
+            .timestamp(Instant.now())
+            .build();
+
+        try (MockedStatic<TaskRunEntity> mockedTask = mockStatic(TaskRunEntity.class)) {
+            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask(orgRepo.idString(), "TASK-OVF"))
+                .thenReturn(null);
+            TaskRun recorded = service.recordStateChange(event, sanitized);
+            assertThat(recorded.steps()).singleElement().satisfies(step ->
+                assertThat(step.outputSummary()).hasSize(TaskPersistenceService.INLINE_PAYLOAD_THRESHOLD_CHARS)
+            );
+        }
+
+        TaskRunEntity parent = new TaskRunEntity();
+        parent.id = 77L;
+        parent.projectId = orgRepo.idString();
+        parent.taskId = "TASK-OVF";
+        parent.status = TaskStatus.VERIFYING;
+        parent.currentPhase = "COMPILE";
+        parent.createdAt = Instant.now();
+        parent.updatedAt = Instant.now();
+
+        StepAuditEntity step = new StepAuditEntity();
+        step.id = 99L;
+        step.taskRun = parent;
+        step.toolName = "COMPILE";
+        step.setOutputSummary(new SanitizedOutput("truncated"));
+        step.createdAt = Instant.now();
+        parent.steps = List.of(step);
+
+        StepAuditPayloadEntity payload = new StepAuditPayloadEntity();
+        payload.stepAudit = step;
+        payload.setCompressedInput(SanitizedOutput.of("full-input", new SecretRedactionFilter()));
+        payload.setCompressedOutput(sanitized);
+        payload.createdAt = Instant.now();
+        assertThat(payload.decompressInput()).isEqualTo("full-input");
+        assertThat(payload.decompressOutput()).isEqualTo(longOutput);
+
+        try (MockedStatic<StepAuditPayloadEntity> mockedPayload = mockStatic(StepAuditPayloadEntity.class)) {
+            mockedPayload.when(() -> StepAuditPayloadEntity.findByStepAuditId(99L))
+                .thenReturn(Optional.of(payload));
+
+            TaskRun domain = service.toDomain(parent);
+            assertThat(domain.steps()).singleElement().satisfies(s -> {
+                assertThat(s.sanitizedInput()).isEqualTo("full-input");
+                assertThat(s.outputSummary()).isEqualTo(longOutput);
+            });
+        }
+    }
 }

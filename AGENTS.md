@@ -53,6 +53,8 @@ Remote CI/CD runs are too slow for autonomous iteration. Execute these fast loca
   `./mvnw clean verify`
 * **Docker Mandrel Native Binary & L3 CLI Verification ($\sim 4\text{ min}$):**  
   `./mvnw verify -Dnative`
+* **Install Native Binary Globally (`~/.local/bin/dev-agent`):**  
+  `./scripts/install.sh [--dry-run] [--source <path>] [--dest <dir>]`
 * **Clean Worktree Check Before Commit/PR:** Remove temporary review or retrospective files (such as `review.md` or `learnings.md`) before committing or opening a PR once all findings are resolved.
 * **SonarCloud Quality Gate Analysis:**  
   `./mvnw sonar:sonar -Dsonar.qualitygate.wait=true`
