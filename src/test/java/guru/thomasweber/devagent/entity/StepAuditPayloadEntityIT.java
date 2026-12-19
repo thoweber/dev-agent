@@ -1,0 +1,159 @@
+package guru.thomasweber.devagent.entity;
+
+import guru.thomasweber.devagent.model.DatabaseHealthReport;
+import guru.thomasweber.devagent.model.ProjectId;
+import guru.thomasweber.devagent.model.TaskId;
+import guru.thomasweber.devagent.model.TaskRun;
+import guru.thomasweber.devagent.model.TaskStateChangeEvent;
+import guru.thomasweber.devagent.model.TaskStatus;
+import guru.thomasweber.devagent.workspace.SanitizedOutput;
+import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
+import io.quarkus.narayana.jta.QuarkusTransaction;
+import io.quarkus.test.junit.QuarkusTest;
+import jakarta.inject.Inject;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@QuarkusTest
+class StepAuditPayloadEntityIT {
+
+    @Inject
+    TaskPersistenceService persistenceService;
+
+    @Inject
+    DatabaseMaintenanceService maintenanceService;
+
+    @TempDir
+    Path tempDir;
+
+    @BeforeEach
+    void cleanup() {
+        QuarkusTransaction.requiringNew().run(() -> {
+            StepAuditPayloadEntity.deleteAll();
+            StepAuditEntity.deleteAll();
+            TaskRunEntity.deleteAll();
+        });
+    }
+
+    @Test
+    @DisplayName("Given step output exceeding 4096 chars - when recorded via TaskPersistenceService - then compresses into StepAuditPayloadEntity and round-trips transparently")
+    void testOversizedPayloadCompressionRoundTrip() {
+        ProjectId projectId = ProjectId.fromCoordinate("github.com/test/cycle6-lob");
+        TaskId taskId = TaskId.of("TASK-LOB-1");
+        SecretRedactionFilter filter = new SecretRedactionFilter();
+        String longOutput = ("BUILD OUTPUT line with secret ghp_1234567890abcdefghijklmnopqrstuvwxyz\n").repeat(120);
+        SanitizedOutput sanitized = SanitizedOutput.of(longOutput, filter);
+
+        TaskStateChangeEvent event = TaskStateChangeEvent.builder()
+            .projectId(projectId)
+            .taskId(taskId)
+            .newStatus(TaskStatus.VERIFYING)
+            .phaseName("MAVEN_COMPILE")
+            .timestamp(Instant.now())
+            .build();
+
+        persistenceService.recordStateChange(event, sanitized);
+
+        long payloadCount = QuarkusTransaction.requiringNew().call(() -> StepAuditPayloadEntity.count());
+        assertThat(payloadCount).isEqualTo(1L);
+
+        StepAuditPayloadEntity stored = QuarkusTransaction.requiringNew().call(() ->
+            StepAuditPayloadEntity.<StepAuditPayloadEntity>findAll().firstResult()
+        );
+        assertThat(stored.codec).isEqualTo(PayloadCodec.CODEC_GZIP);
+        assertThat(stored.outputBlob).isNotNull();
+        assertThat(stored.outputBlob.length).isLessThan(sanitized.value().length() / 4);
+        assertThat(stored.decompressOutput()).doesNotContain("ghp_1234567890abcdefghijklmnopqrstuvwxyz");
+        assertThat(stored.decompressOutput()).isEqualTo(sanitized.value());
+
+        TaskRun reloaded = persistenceService.findByProjectAndTask(projectId, taskId).orElseThrow();
+        assertThat(reloaded.steps()).hasSize(1);
+        assertThat(reloaded.steps().getFirst().outputSummary()).isEqualTo(sanitized.value());
+    }
+
+    @Test
+    @DisplayName("Given expired and fresh payload rows - when pruneExpiredPayloads runs - then deletes only rows older than retention cutoff")
+    void testPruneExpiredPayloads() {
+        SecretRedactionFilter filter = new SecretRedactionFilter();
+        Instant now = Instant.now();
+
+        QuarkusTransaction.requiringNew().run(() -> {
+            TaskRunEntity task = new TaskRunEntity();
+            task.projectId = ProjectId.fromCoordinate("github.com/test/cycle6-prune").idString();
+            task.taskId = "TASK-PRUNE-1";
+            task.status = TaskStatus.COMPLETED;
+            task.currentPhase = "DONE";
+            task.createdAt = now;
+            task.updatedAt = now;
+            task.persist();
+
+            StepAuditEntity oldStep = new StepAuditEntity();
+            oldStep.taskRun = task;
+            oldStep.toolName = "OLD_TOOL";
+            oldStep.createdAt = now.minus(10, ChronoUnit.DAYS);
+            oldStep.persist();
+
+            StepAuditPayloadEntity oldPayload = new StepAuditPayloadEntity();
+            oldPayload.stepAudit = oldStep;
+            oldPayload.setCompressedInput(SanitizedOutput.of("old-input-secret", filter));
+            oldPayload.setCompressedOutput(SanitizedOutput.of("old-output", filter));
+            oldPayload.createdAt = now.minus(10, ChronoUnit.DAYS);
+            oldPayload.persist();
+
+            StepAuditEntity freshStep = new StepAuditEntity();
+            freshStep.taskRun = task;
+            freshStep.toolName = "FRESH_TOOL";
+            freshStep.createdAt = now;
+            freshStep.persist();
+
+            StepAuditPayloadEntity freshPayload = new StepAuditPayloadEntity();
+            freshPayload.stepAudit = freshStep;
+            freshPayload.setCompressedOutput(SanitizedOutput.of("fresh-output", filter));
+            freshPayload.createdAt = now;
+            freshPayload.persist();
+        });
+
+        long deleted = maintenanceService.pruneExpiredPayloads(Duration.ofDays(7));
+        assertThat(deleted).isEqualTo(1L);
+        long remaining = QuarkusTransaction.requiringNew().call(() -> StepAuditPayloadEntity.count());
+        assertThat(remaining).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("Given missing database file - when inspect runs - then reports not created without failing")
+    void testInspectMissingDatabaseFile() {
+        Path missingDb = tempDir.resolve("nonexistent-agent.mv.db");
+
+        DatabaseHealthReport report = maintenanceService.inspect(missingDb, Duration.ofDays(7));
+
+        assertThat(report.sizeBytes()).isZero();
+        assertThat(report.compacted()).isFalse();
+        assertThat(report.summary()).contains("not created yet");
+    }
+
+    @Test
+    @DisplayName("Given small database file below threshold - when maintain runs - then skips compaction safely")
+    void testMaintainSkipsCompactionBelowThreshold() throws IOException {
+        Path dbFile = tempDir.resolve("small-agent.mv.db");
+        Files.writeString(dbFile, "placeholder-bytes");
+
+        DatabaseHealthReport report = maintenanceService.maintain(
+            dbFile, Duration.ofDays(7), DatabaseMaintenanceService.COMPACTION_THRESHOLD_BYTES
+        );
+
+        assertThat(report.compacted()).isFalse();
+        assertThat(report.sizeBytes()).isGreaterThan(0L);
+        assertThat(report.summary()).contains("compaction not required");
+    }
+}

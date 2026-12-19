@@ -229,4 +229,33 @@ class DesktopAlertServiceTest {
         dbusService.notifyTaskOutcome(tempDir, WorktreeStateMother.builder("TASK-610").status(TaskStatus.FAILED).build());
         verify(executor, times(2)).execute(any(), any(), eq(Duration.ofSeconds(3)));
     }
+
+    @Test
+    @DisplayName("Given WSL2 environment with WSL_DISTRO_NAME set - when notifyTaskOutcome called - then dispatches redacted powershell.exe toast")
+    @SuppressWarnings("unchecked")
+    void givenWsl2Environment_whenNotifyCalled_thenDispatchesPowerShellExeToast() {
+        System.setProperty("os.name", "Linux");
+        SubprocessExecutor executor = mock(SubprocessExecutor.class);
+        when(executor.execute(any(), any(), any(Duration.class))).thenReturn(ProcessResultMother.success(""));
+
+        DesktopAlertService service = new DesktopAlertService(
+            executor,
+            new SecretRedactionFilter(),
+            new DevAgentConfigLoader(),
+            Map.of("WSL_DISTRO_NAME", "Ubuntu-24.04")::get
+        );
+
+        WorktreeState state = WorktreeStateMother.builder("TASK-WSL-1")
+            .status(TaskStatus.COMPLETED)
+            .lastMessage(ChatMessage.of("Done with token ghp_1234567890abcdefghijklmnopqrstuvwxyz"))
+            .build();
+        service.notifyTaskOutcome(tempDir, state);
+
+        ArgumentCaptor<List<String>> cmdCaptor = ArgumentCaptor.forClass(List.class);
+        verify(executor).execute(cmdCaptor.capture(), eq(tempDir), eq(Duration.ofSeconds(3)));
+        assertThat(cmdCaptor.getValue().get(0)).isEqualTo("powershell.exe");
+        assertThat(cmdCaptor.getValue().get(3))
+            .contains("ToastNotificationManager")
+            .doesNotContain("ghp_1234567890abcdefghijklmnopqrstuvwxyz");
+    }
 }

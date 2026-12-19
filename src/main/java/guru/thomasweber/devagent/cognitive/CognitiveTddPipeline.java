@@ -23,6 +23,7 @@ import lombok.ToString;
 import lombok.experimental.Accessors;
 import org.jspecify.annotations.Nullable;
 
+import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -205,8 +206,18 @@ public class CognitiveTddPipeline {
                 return progress.succeeded("Cognitive TDD pipeline completed cleanly");
             }
 
+            LlmTelemetryRecorder.startCapture();
+            GateVerdict evaluated;
+            Optional<LlmTelemetryRecorder.TokenTelemetry> telemetryOpt;
+            try {
+                evaluated = architectGatekeeper.evaluate(diff, request.context().adrs());
+                telemetryOpt = LlmTelemetryRecorder.consumeCapture();
+            } finally {
+                LlmTelemetryRecorder.clear();
+            }
+            emitGatekeeperCost(taskId, telemetryOpt.orElse(null));
             GateVerdict verdict = Objects.requireNonNullElseGet(
-                architectGatekeeper.evaluate(diff, request.context().adrs()),
+                evaluated,
                 () -> GateVerdict.builder().approved(true).summary("Approved by ArchitectGatekeeper").build()
             );
             if (verdict.approved()) {
@@ -291,6 +302,15 @@ public class CognitiveTddPipeline {
 
     private void emitGatekeeperWarning(TaskId taskId, String detail) {
         uiEvents.fire(UiEvent.warn(taskId, CognitivePhase.GATEKEEPER.name(), detail));
+    }
+
+    private void emitGatekeeperCost(TaskId taskId, LlmTelemetryRecorder.@Nullable TokenTelemetry telemetry) {
+        if (telemetry != null) {
+            String modelName = telemetry.modelName().isBlank() ? "gatekeeper" : telemetry.modelName();
+            uiEvents.fire(UiEvent.cost(taskId, CognitivePhase.GATEKEEPER, modelName, telemetry.promptTokens(), telemetry.completionTokens()));
+        } else {
+            uiEvents.fire(UiEvent.cost(taskId, CognitivePhase.GATEKEEPER, "gatekeeper", 0, 0, BigDecimal.ZERO, true));
+        }
     }
 
     private static boolean confirmPlanIfApproved(PipelineRequest request, ImplementationPlan plan) {

@@ -5,6 +5,7 @@ import guru.thomasweber.devagent.cognitive.CognitiveTddPipeline;
 import guru.thomasweber.devagent.cognitive.RetrospectiveDistillationService;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.BudgetExceededException;
 import guru.thomasweber.devagent.model.ChatMessage;
 import guru.thomasweber.devagent.model.CognitiveContext;
 import guru.thomasweber.devagent.model.CognitiveExecutionResult;
@@ -52,9 +53,28 @@ public class FeatureLifecycleCoordinator {
     private final @Nullable CognitiveTddPipeline cognitivePipeline;
     private final @Nullable RemoteDeliveryOrchestrator remoteDeliveryOrchestrator;
     private final @Nullable RetrospectiveLearningCoordinator retrospectiveCoordinator;
+    private final @Nullable TaskBudgetTracker budgetTracker;
     private final DevAgentConfigLoader configLoader;
 
     @Inject
+    public FeatureLifecycleCoordinator(
+        WorktreeTaskExecutor worktreeTaskExecutor,
+        CognitiveContextLoader contextLoader,
+        CognitiveTddPipeline cognitivePipeline,
+        RemoteDeliveryOrchestrator remoteDeliveryOrchestrator,
+        RetrospectiveLearningCoordinator retrospectiveCoordinator,
+        TaskBudgetTracker budgetTracker,
+        DevAgentConfigLoader configLoader
+    ) {
+        this.worktreeTaskExecutor = worktreeTaskExecutor;
+        this.contextLoader = contextLoader;
+        this.cognitivePipeline = cognitivePipeline;
+        this.remoteDeliveryOrchestrator = remoteDeliveryOrchestrator;
+        this.retrospectiveCoordinator = retrospectiveCoordinator;
+        this.budgetTracker = budgetTracker;
+        this.configLoader = configLoader;
+    }
+
     public FeatureLifecycleCoordinator(
         WorktreeTaskExecutor worktreeTaskExecutor,
         CognitiveContextLoader contextLoader,
@@ -68,6 +88,7 @@ public class FeatureLifecycleCoordinator {
         this.cognitivePipeline = cognitivePipeline;
         this.remoteDeliveryOrchestrator = remoteDeliveryOrchestrator;
         this.retrospectiveCoordinator = retrospectiveCoordinator;
+        this.budgetTracker = null;
         this.configLoader = configLoader;
     }
 
@@ -78,12 +99,30 @@ public class FeatureLifecycleCoordinator {
         RetrospectiveLearningCoordinator retrospectiveCoordinator,
         DevAgentConfigLoader configLoader
     ) {
+        this.worktreeTaskExecutor = worktreeTaskExecutor;
+        this.contextLoader = new CognitiveContextLoader();
+        this.cognitivePipeline = cognitivePipeline;
+        this.remoteDeliveryOrchestrator = remoteDeliveryOrchestrator;
+        this.retrospectiveCoordinator = retrospectiveCoordinator;
+        this.budgetTracker = null;
+        this.configLoader = configLoader;
+    }
+
+    public FeatureLifecycleCoordinator(
+        WorktreeTaskExecutor worktreeTaskExecutor,
+        CognitiveTddPipeline cognitivePipeline,
+        RemoteDeliveryOrchestrator remoteDeliveryOrchestrator,
+        RetrospectiveLearningCoordinator retrospectiveCoordinator,
+        TaskBudgetTracker budgetTracker,
+        DevAgentConfigLoader configLoader
+    ) {
         this(
             worktreeTaskExecutor,
             new CognitiveContextLoader(),
             cognitivePipeline,
             remoteDeliveryOrchestrator,
             retrospectiveCoordinator,
+            budgetTracker,
             configLoader
         );
     }
@@ -94,6 +133,7 @@ public class FeatureLifecycleCoordinator {
         this.cognitivePipeline = null;
         this.remoteDeliveryOrchestrator = null;
         this.retrospectiveCoordinator = null;
+        this.budgetTracker = null;
         this.configLoader = new DevAgentConfigLoader();
     }
 
@@ -127,6 +167,53 @@ public class FeatureLifecycleCoordinator {
         CommitSha baseCommit = worktreeTaskExecutor.resolveEffectiveBaseCommit(request, initialState, executionRoot)
             .orElse(null);
 
+        try {
+            if (nonNull(budgetTracker)) {
+                return budgetTracker.runWithinBudget(
+                    initialState.taskId(),
+                    effectiveConfig.budget(),
+                    () -> executeBudgetedStages(request, repoRoot, executionRoot, initialState, targetDir, baseCommit, effectiveConfig)
+                );
+            }
+            return executeBudgetedStages(request, repoRoot, executionRoot, initialState, targetDir, baseCommit, effectiveConfig);
+        } catch (BudgetExceededException ex) {
+            return handleBudgetExceeded(request, executionRoot, initialState, targetDir, baseCommit, effectiveConfig, ex);
+        }
+    }
+
+    private WorktreeState handleBudgetExceeded(
+        WorktreeTaskExecutor.ExecutionRequest request,
+        Path executionRoot,
+        WorktreeState initialState,
+        TargetDir targetDir,
+        @Nullable CommitSha baseCommit,
+        DevAgentConfig effectiveConfig,
+        BudgetExceededException ex
+    ) {
+        boolean shouldRollback = "rollback".equalsIgnoreCase(effectiveConfig.budget().onLimitExceeded());
+        if (shouldRollback && nonNull(baseCommit)) {
+            worktreeTaskExecutor.rollbackToBaseSafely(executionRoot, baseCommit, targetDir);
+        }
+        String suffix = shouldRollback ? " (worktree rolled back to base commit)" : " (worktree changes retained)";
+        String summary = ex.getMessage() + suffix;
+        request.out().println("[dev-agent] " + summary);
+        return initialState.toBuilder()
+            .status(TaskStatus.FAILED)
+            .modelCost(ex.snapshot().consumed())
+            .updatedAt(Instant.now())
+            .lastMessage(ChatMessage.of(summary))
+            .build();
+    }
+
+    private WorktreeState executeBudgetedStages(
+        WorktreeTaskExecutor.ExecutionRequest request,
+        Path repoRoot,
+        Path executionRoot,
+        WorktreeState initialState,
+        TargetDir targetDir,
+        @Nullable CommitSha baseCommit,
+        DevAgentConfig effectiveConfig
+    ) {
         Optional<CognitiveExecutionResult> cognitiveResultOpt = executeCognitiveStage(
             request, repoRoot, executionRoot, initialState, targetDir, baseCommit, effectiveConfig
         );

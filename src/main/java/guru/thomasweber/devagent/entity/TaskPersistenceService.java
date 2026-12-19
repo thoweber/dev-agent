@@ -5,6 +5,7 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.transaction.Transactional;
 import org.jboss.logging.Logger;
+import org.jspecify.annotations.Nullable;
 import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.Pid;
@@ -34,6 +35,7 @@ import static java.util.Objects.nonNull;
 public class TaskPersistenceService {
 
     private static final Logger LOG = Logger.getLogger(TaskPersistenceService.class);
+    static final int INLINE_PAYLOAD_THRESHOLD_CHARS = 4096;
 
     @Transactional
     public Optional<TaskRun> findByProjectAndTask(ProjectId projectId, TaskId taskId) {
@@ -95,11 +97,26 @@ public class TaskPersistenceService {
             StepAuditEntity step = new StepAuditEntity();
             step.taskRun = entity;
             step.toolName = event.phaseName();
-            step.setOutputSummary(sanitizedSummary);
+            String rawSummary = sanitizedSummary.value();
+            boolean overflow = rawSummary.length() > INLINE_PAYLOAD_THRESHOLD_CHARS;
+            if (overflow) {
+                step.setOutputSummary(new SanitizedOutput(
+                    rawSummary.substring(0, INLINE_PAYLOAD_THRESHOLD_CHARS)
+                ));
+            } else {
+                step.setOutputSummary(sanitizedSummary);
+            }
             step.exitCode = 0;
             step.durationMs = 0L;
             step.createdAt = event.timestamp();
             persistEntity(step);
+            if (overflow) {
+                StepAuditPayloadEntity payload = new StepAuditPayloadEntity();
+                payload.stepAudit = step;
+                payload.setCompressedOutput(sanitizedSummary);
+                payload.createdAt = event.timestamp();
+                persistEntity(payload);
+            }
             if (isNull(entity.steps)) {
                 entity.steps = new ArrayList<>();
             }
@@ -141,6 +158,7 @@ public class TaskPersistenceService {
 
     @Transactional
     public void deleteAll() {
+        StepAuditPayloadEntity.deleteAll();
         StepAuditEntity.deleteAll();
         TaskRunEntity.deleteAll();
     }
@@ -157,11 +175,26 @@ public class TaskPersistenceService {
         List<StepAudit> stepAudits = new ArrayList<>();
         if (nonNull(entity.steps)) {
             for (StepAuditEntity stepEntity : entity.steps) {
+                String sanitizedInput = Objects.requireNonNullElse(stepEntity.sanitizedInput, "");
+                String outputSummary = Objects.requireNonNullElse(stepEntity.outputSummary, "");
+                if (nonNull(stepEntity.id)) {
+                    StepAuditPayloadEntity payload = findPayloadSafely(stepEntity.id);
+                    if (nonNull(payload)) {
+                        String expandedIn = payload.decompressInput();
+                        if (!expandedIn.isEmpty()) {
+                            sanitizedInput = expandedIn;
+                        }
+                        String expandedOut = payload.decompressOutput();
+                        if (!expandedOut.isEmpty()) {
+                            outputSummary = expandedOut;
+                        }
+                    }
+                }
                 stepAudits.add(StepAudit.builder()
                     .id(Objects.requireNonNullElse(stepEntity.id, 0L))
                     .toolName(Objects.requireNonNullElse(stepEntity.toolName, ""))
-                    .sanitizedInput(Objects.requireNonNullElse(stepEntity.sanitizedInput, ""))
-                    .outputSummary(Objects.requireNonNullElse(stepEntity.outputSummary, ""))
+                    .sanitizedInput(sanitizedInput)
+                    .outputSummary(outputSummary)
                     .durationMs(stepEntity.durationMs)
                     .exitCode(stepEntity.exitCode)
                     .createdAt(Objects.requireNonNullElse(stepEntity.createdAt, Instant.EPOCH))
@@ -169,6 +202,14 @@ public class TaskPersistenceService {
             }
         }
         return toDomain(entity, stepAudits);
+    }
+
+    private @Nullable StepAuditPayloadEntity findPayloadSafely(Long stepAuditId) {
+        try {
+            return StepAuditPayloadEntity.findByStepAuditId(stepAuditId).orElse(null);
+        } catch (IllegalStateException | NullPointerException _) {
+            return null;
+        }
     }
 
     private TaskRun toDomainSummary(TaskRunEntity entity) {

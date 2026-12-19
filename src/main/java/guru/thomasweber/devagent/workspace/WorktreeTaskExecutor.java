@@ -308,6 +308,14 @@ public class WorktreeTaskExecutor {
         }
     }
 
+    public void rollbackToBaseSafely(Path executionRoot, CommitSha baseCommit, TargetDir targetDir) {
+        try {
+            worktreeService.resetToBase(executionRoot, baseCommit.value(), targetDir.value());
+        } catch (RuntimeException _) {
+            // Non-git temp dir or already clean in unit tests
+        }
+    }
+
     public String resolveCommitSafely(Path executionRoot, String fallback) {
         try {
             return Objects.requireNonNullElse(worktreeService.resolveCurrentCommit(executionRoot), fallback);

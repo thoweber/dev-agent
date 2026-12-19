@@ -4,12 +4,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import guru.thomasweber.devagent.cli.AbortCommand;
+import guru.thomasweber.devagent.cli.DoctorCommand;
 import guru.thomasweber.devagent.cli.FeatureCommand;
 import guru.thomasweber.devagent.cli.LogsCommand;
 import guru.thomasweber.devagent.cli.ResumeCommand;
 import guru.thomasweber.devagent.cli.StatusCommand;
 import guru.thomasweber.devagent.cli.WorkerCommand;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.entity.DatabaseMaintenanceService;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.orchestration.FeatureLifecycleCoordinator;
 import guru.thomasweber.devagent.workspace.BackendBuildService;
@@ -19,11 +21,13 @@ import guru.thomasweber.devagent.workspace.DetachedWorkerLauncher;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.LocalWorkerLimiter;
 import guru.thomasweber.devagent.workspace.MarkdownParserService;
+import guru.thomasweber.devagent.workspace.OrphanWorktreePruner;
 import guru.thomasweber.devagent.workspace.ProjectIdResolver;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import guru.thomasweber.devagent.workspace.StateSocketService;
 import guru.thomasweber.devagent.workspace.StateSyncService;
 import guru.thomasweber.devagent.workspace.SubprocessExecutor;
+import guru.thomasweber.devagent.workspace.ToolchainDoctorService;
 import guru.thomasweber.devagent.workspace.WorkspaceContextResolver;
 import guru.thomasweber.devagent.workspace.WorktreeTaskExecutor;
 import picocli.CommandLine;
@@ -91,6 +95,15 @@ public final class JacksonTestFixture {
                 }
                 if (cls == LogsCommand.class) {
                     return cls.cast(new LogsCommand(socketService, new SecretRedactionFilter()));
+                }
+                if (cls == DoctorCommand.class) {
+                    SubprocessExecutor subprocessExecutor = new SubprocessExecutor();
+                    return cls.cast(new DoctorCommand(
+                        new ToolchainDoctorService(subprocessExecutor),
+                        new OrphanWorktreePruner(socketService, subprocessExecutor),
+                        new DatabaseMaintenanceService(),
+                        objectMapper()
+                    ));
                 }
                 if (cls == AbortCommand.class) {
                     return cls.cast(new AbortCommand(

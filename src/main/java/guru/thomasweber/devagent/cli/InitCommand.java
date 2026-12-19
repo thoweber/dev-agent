@@ -103,97 +103,13 @@ public class InitCommand extends BaseAgentCommand implements Callable<Integer> {
     }
 
     private String generateYamlConfig(ArchetypeType archetype) {
-        return String.format("""
-            # ==============================================================================
-            # Quarkus Dev-Agent Declarative Configuration (.agents/dev-agent.yaml)
-            # Archetype: %s
-            # ==============================================================================
-
-            agent:
-              max-concurrent-workers: 2
-              workspace:
-                backend-root: "."
-              build:
-                backend:
-                  target-dir: "target-agent"
-                  dev-services:
-                    enabled: false
-              contract:
-                enabled: %b
-              knowledge:
-                rules-paths:
-                  - ".agents/rules/**/*.md"
-                  - "docs/adr/*.md"
-                retrieval:
-                  engine: "bm25"
-                  max-adrs-per-prompt: 4
-              isolation:
-                use-worktrees: true
-                branch-template: "feature/{task-id}-{story-slug}"
-              delivery:
-                github:
-                  target-branch: "main"
-                  draft: true
-                  labels: ["dev-agent"]
-                  api-base-url: "https://api.github.com"
-                ci:
-                  enabled: true
-                  timeout: "20m"
-                  poll-interval: "20s"
-                sonar:
-                  enabled: false
-                  host-url: "https://sonarcloud.io"
-                coderabbit:
-                  enabled: true
-                  max-bot-turns: 2
-                  poll-timeout: "10m"
-                  poll-interval: "20s"
-              budget:
-                max-task-cost-usd: 2.00
-                max-task-tokens: 250000
-              notifications:
-                desktop-enabled: true
-                on-success: true
-                on-failure: true
-            """, archetype.getId(), archetype == ArchetypeType.FULLSTACK_ANGULAR);
+        return ArchetypeTemplateLoader.loadYamlConfig(archetype);
     }
 
     private void scaffoldArchetypeRules(Path rulesDir, ArchetypeType archetype, WorkspaceJailValidator jail) throws IOException {
-        switch (archetype) {
-            case REST_PANACHE -> {
-                writeRuleIfMissing(rulesDir.resolve(RULE_QUARKUS_PANACHE), """
-                    # Rule: Quarkus Panache & Persistence Best Practices
-                    * Use Active Record or Repository pattern consistently.
-                    * In micro-TDD loops, ensure dev-services are suppressed in favor of in-memory H2.
-                    """, jail);
-                writeRuleIfMissing(rulesDir.resolve(RULE_REST_VALIDATION), """
-                    # Rule: REST API & DTO Invariants
-                    * All endpoint inputs must have Jakarta Validation annotations (@NotNull, @Valid, @Size).
-                    * Return Response.created() or Response.ok() with explicit entity DTOs.
-                    """, jail);
-            }
-            case REACTIVE_MESSAGING -> writeRuleIfMissing(rulesDir.resolve(RULE_REACTIVE_MESSAGING), """
-                # Rule: Reactive Messaging & Mutiny Streams
-                * Never block Vert.x event loops. Use @Blocking only when invoking legacy blocking I/O.
-                * Prefer Uni and Multi types for reactive asynchronous pipelines.
-                """, jail);
-            case FULLSTACK_ANGULAR -> {
-                writeRuleIfMissing(rulesDir.resolve(RULE_ANGULAR_SIGNALS), """
-                    # Rule: Angular Standalone & Signals Reactivity
-                    * Components must be standalone: standalone: true.
-                    * Bridge OpenAPI RxJS observables to Signals using toSignal() from @angular/core/rxjs-interop.
-                    """, jail);
-                writeRuleIfMissing(rulesDir.resolve(RULE_CONTRACT_SYNC), """
-                    # Rule: Contract Synchronization
-                    * Generated TypeScript API clients reside strictly in frontend/src/app/core/api/generated/.
-                    * Never commit manual modifications directly inside generated client directories.
-                    """, jail);
-            }
-            case MODULITH -> writeRuleIfMissing(rulesDir.resolve(RULE_MODULITH_BOUNDARIES), """
-                # Rule: Modulith Package Boundaries
-                * Enforce hexagonal isolation between module packages.
-                * Cross-module communication must proceed through published events or SPI interfaces.
-                """, jail);
+        for (String ruleFile : getManagedRuleFilesForArchetype(archetype)) {
+            String content = ArchetypeTemplateLoader.loadRule(archetype, ruleFile);
+            writeRuleIfMissing(rulesDir.resolve(ruleFile), content, jail);
         }
     }
 

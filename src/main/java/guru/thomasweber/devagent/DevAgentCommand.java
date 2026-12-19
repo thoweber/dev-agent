@@ -11,6 +11,7 @@ import guru.thomasweber.devagent.cli.StatusCommand;
 import guru.thomasweber.devagent.cli.LogsCommand;
 import guru.thomasweber.devagent.cli.ResumeCommand;
 import guru.thomasweber.devagent.cli.AbortCommand;
+import guru.thomasweber.devagent.cli.DoctorCommand;
 import guru.thomasweber.devagent.cli.MetricsCommand;
 import guru.thomasweber.devagent.cli.WorkerCommand;
 
@@ -31,6 +32,7 @@ import guru.thomasweber.devagent.cli.WorkerCommand;
         LogsCommand.class,
         ResumeCommand.class,
         AbortCommand.class,
+        DoctorCommand.class,
         MetricsCommand.class,
         WorkerCommand.class
     }

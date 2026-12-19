@@ -1,0 +1,51 @@
+# ==============================================================================
+# Quarkus Dev-Agent Declarative Configuration (.agents/dev-agent.yaml)
+# Archetype: {{ARCHETYPE_ID}}
+# ==============================================================================
+
+agent:
+  max-concurrent-workers: 2
+  workspace:
+    backend-root: "."
+  build:
+    backend:
+      target-dir: "target-agent"
+      dev-services:
+        enabled: false
+  contract:
+    enabled: {{CONTRACT_ENABLED}}
+  knowledge:
+    rules-paths:
+      - ".agents/rules/**/*.md"
+      - "docs/adr/*.md"
+    retrieval:
+      engine: "bm25"
+      max-adrs-per-prompt: 4
+  isolation:
+    use-worktrees: true
+    branch-template: "feature/{task-id}-{story-slug}"
+  delivery:
+    github:
+      target-branch: "main"
+      draft: true
+      labels: ["dev-agent"]
+      api-base-url: "https://api.github.com"
+    ci:
+      enabled: true
+      timeout: "20m"
+      poll-interval: "20s"
+    sonar:
+      enabled: false
+      host-url: "https://sonarcloud.io"
+    coderabbit:
+      enabled: true
+      max-bot-turns: 2
+      poll-timeout: "10m"
+      poll-interval: "20s"
+  budget:
+    max-task-cost-usd: 2.00
+    max-task-tokens: 250000
+  notifications:
+    desktop-enabled: true
+    on-success: true
+    on-failure: true
