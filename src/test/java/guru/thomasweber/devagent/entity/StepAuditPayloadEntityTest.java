@@ -6,9 +6,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class StepAuditPayloadEntityTest {
 
@@ -53,5 +55,15 @@ class StepAuditPayloadEntityTest {
     @DisplayName("Given empty step ID list - when finding payloads by IDs - then returns empty list without querying")
     void testFindByStepAuditIdsEmptyShortCircuits() {
         assertThat(StepAuditPayloadEntity.findByStepAuditIds(List.of())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Given uninitialized Panache runtime - when invoking active-record query helpers - then fails explicitly")
+    void testActiveRecordHelpersWithoutPanache() {
+        Instant cutoff = Instant.EPOCH;
+        assertThatThrownBy(() -> StepAuditPayloadEntity.findByStepAuditId(1L)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> StepAuditPayloadEntity.findByStepAuditIds(List.of(1L))).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> StepAuditPayloadEntity.countOlderThan(cutoff)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> StepAuditPayloadEntity.deleteOlderThan(cutoff)).isInstanceOf(IllegalStateException.class);
     }
 }

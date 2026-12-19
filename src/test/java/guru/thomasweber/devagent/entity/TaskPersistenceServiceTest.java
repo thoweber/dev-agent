@@ -432,5 +432,12 @@ class TaskPersistenceServiceTest {
         String truncated = TaskPersistenceService.truncateCodePointSafe(withEmoji, 4096);
         assertThat(truncated).hasSize(4095);
         assertThat(Character.isHighSurrogate(truncated.charAt(truncated.length() - 1))).isFalse();
+        assertThat(TaskPersistenceService.truncateCodePointSafe("short", 4096)).isEqualTo("short");
+
+        try (MockedStatic<StepAuditPayloadEntity> mockedPayload = mockStatic(StepAuditPayloadEntity.class)) {
+            mockedPayload.when(() -> StepAuditPayloadEntity.findByStepAuditIds(List.of(99L)))
+                .thenThrow(new IllegalStateException("no persistence"));
+            assertThat(service.toDomain(parent).steps()).hasSize(2);
+        }
     }
 }
