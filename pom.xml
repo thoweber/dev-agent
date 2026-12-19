@@ -33,7 +33,7 @@
         <errorprone.version>2.54.0</errorprone.version>
         <nullaway.version>0.14.1</nullaway.version>
         <commonmark.version>0.24.0</commonmark.version>
-        <spotless-plugin.version>3.9.0</spotless-plugin.version>
+        <spotless-plugin.version>3.12.0</spotless-plugin.version>
 
         <!-- SonarCloud Configuration -->
         <sonar.version>5.8.0.7211</sonar.version>
