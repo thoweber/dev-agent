@@ -68,6 +68,8 @@ class StepAuditPayloadEntityIT {
 
         persistenceService.recordStateChange(event, sanitized);
 
+        // Lambda required: Panache bytecode enhancer rewrites static calls in lambdas, not method references
+        @SuppressWarnings("java:S1612")
         long payloadCount = QuarkusTransaction.requiringNew().call(() -> StepAuditPayloadEntity.count());
         assertThat(payloadCount).isEqualTo(1L);
 
@@ -75,8 +77,7 @@ class StepAuditPayloadEntityIT {
             StepAuditPayloadEntity.<StepAuditPayloadEntity>findAll().firstResult()
         );
         assertThat(stored.codec).isEqualTo(PayloadCodec.CODEC_GZIP);
-        assertThat(stored.outputBlob).isNotNull();
-        assertThat(stored.outputBlob.length).isLessThan(sanitized.value().length() / 4);
+        assertThat(stored.outputBlob).isNotNull().hasSizeLessThan(sanitized.value().length() / 4);
         assertThat(stored.decompressOutput()).doesNotContain("ghp_1234567890abcdefghijklmnopqrstuvwxyz");
         assertThat(stored.decompressOutput()).isEqualTo(sanitized.value());
 
@@ -129,6 +130,8 @@ class StepAuditPayloadEntityIT {
 
         long deleted = maintenanceService.pruneExpiredPayloads(Duration.ofDays(7));
         assertThat(deleted).isEqualTo(1L);
+        // Lambda required: Panache bytecode enhancer rewrites static calls in lambdas, not method references
+        @SuppressWarnings("java:S1612")
         long remaining = QuarkusTransaction.requiringNew().call(() -> StepAuditPayloadEntity.count());
         assertThat(remaining).isEqualTo(1L);
     }

@@ -2,8 +2,6 @@ package guru.thomasweber.devagent;
 
 import java.util.Set;
 
-import static java.util.Objects.isNull;
-
 /**
  * Classifies CLI invocations before Quarkus runtime bootstrap so read-only and diagnostic
  * subcommands skip eager Agroal/Hibernate/H2 initialization and satisfy the &lt;50 ms cold-start SLA
@@ -31,38 +29,32 @@ public final class FastPathDetector {
         if (args.length == 0) {
             return true;
         }
-        String subcommand = null;
+        String subcommand = "";
         boolean hasFix = false;
         boolean skipNext = false;
 
         for (String arg : args) {
             if (skipNext) {
                 skipNext = false;
-                continue;
-            }
-            if (VALUE_OPTIONS.contains(arg)) {
+            } else if (VALUE_OPTIONS.contains(arg)) {
                 skipNext = true;
-                continue;
-            }
-            if (isHelpOrVersionFlag(arg)) {
+            } else if (isHelpOrVersionFlag(arg)) {
                 return true;
-            }
-            if ("--fix".equals(arg)) {
+            } else if ("--fix".equals(arg)) {
                 hasFix = true;
-                continue;
-            }
-            if (arg.startsWith("-")) {
-                continue;
-            }
-            if (isNull(subcommand)) {
+            } else if (isPositionalCandidate(arg, subcommand)) {
                 subcommand = arg;
             }
         }
+        return isDbFreeSubcommand(subcommand, hasFix);
+    }
 
-        if (isNull(subcommand)) {
-            return true;
-        }
-        if (ALWAYS_DB_FREE_COMMANDS.contains(subcommand)) {
+    private static boolean isPositionalCandidate(String arg, String currentSubcommand) {
+        return currentSubcommand.isEmpty() && !arg.startsWith("-");
+    }
+
+    private static boolean isDbFreeSubcommand(String subcommand, boolean hasFix) {
+        if (subcommand.isEmpty() || ALWAYS_DB_FREE_COMMANDS.contains(subcommand)) {
             return true;
         }
         return "doctor".equals(subcommand) && !hasFix;

@@ -151,7 +151,7 @@ class OrphanWorktreePrunerTest {
     void testSecurityExceptionPropagatesWithoutDeleting() throws IOException {
         Path dir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-SYM"));
         StateSocketService socketService = mock(StateSocketService.class);
-        when(socketService.readState(eq(tempDir), eq(TaskId.of("TASK-SYM"))))
+        when(socketService.readState(tempDir, TaskId.of("TASK-SYM")))
             .thenThrow(new SecurityException("Forbidden symlink detected"));
         SubprocessExecutor executor = mock(SubprocessExecutor.class);
         OrphanWorktreePruner pruner = new OrphanWorktreePruner(socketService, executor);

@@ -25,7 +25,7 @@ class PayloadCodecTest {
         String raw = ("[INFO] Running unit tests — UTF-8 check: äöüß\n").repeat(200);
         byte[] compressed = PayloadCodec.compress(raw);
 
-        assertThat(compressed.length).isLessThan(raw.getBytes(StandardCharsets.UTF_8).length / 5);
+        assertThat(compressed).hasSizeLessThan(raw.getBytes(StandardCharsets.UTF_8).length / 5);
         assertThat(PayloadCodec.decompress(compressed)).isEqualTo(raw);
     }
 
@@ -43,7 +43,7 @@ class PayloadCodecTest {
     @Test
     @DisplayName("Given invalid maxBytes or corrupt GZIP bytes - when decompressing - then fails explicitly")
     void testRejectsInvalidArgsAndCorruptData() {
-        byte[] invalid = new byte[] {1, 2, 3, 4};
+        byte[] invalid = {1, 2, 3, 4};
 
         assertThatThrownBy(() -> PayloadCodec.decompress(invalid, 0))
             .isInstanceOf(IllegalArgumentException.class);

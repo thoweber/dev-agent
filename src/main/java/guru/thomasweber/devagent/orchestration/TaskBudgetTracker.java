@@ -54,7 +54,7 @@ public class TaskBudgetTracker {
         if (!accumulator.taskId.equals(costEvent.taskId())) {
             return;
         }
-        BudgetSnapshot snapshot = accumulator.record(costEvent.modelCost());
+        BudgetSnapshot snapshot = accumulator.accumulate(costEvent.modelCost());
         if (snapshot.exceeded()) {
             String message = "Budget ceiling exceeded for " + snapshot.taskId() + ": " + snapshot.breachReason();
             uiEvents.fire(UiEvent.error(snapshot.taskId(), costEvent.cognitivePhase().name(), message));
@@ -82,7 +82,7 @@ public class TaskBudgetTracker {
             this.maxTokens = maxTokens;
         }
 
-        private BudgetSnapshot record(ModelCost delta) {
+        private BudgetSnapshot accumulate(ModelCost delta) {
             ModelCost updated = consumed.updateAndGet(current -> current.add(delta.tokens(), delta.usd()));
             return BudgetSnapshot.evaluate(taskId, updated, maxUsd, maxTokens);
         }

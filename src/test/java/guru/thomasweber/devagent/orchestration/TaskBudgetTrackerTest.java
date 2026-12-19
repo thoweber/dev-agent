@@ -76,7 +76,9 @@ class TaskBudgetTrackerTest {
         RecordingCdiEvent<UiEvent> events = new RecordingCdiEvent<>();
         TaskBudgetTracker tracker = new TaskBudgetTracker(events);
 
-        assertThatThrownBy(() -> tracker.runWithinBudget(TASK_ID, budgetConfig(2.00, 250_000L, "rollback"), () -> {
+        DevAgentConfig.BudgetConfig cfg = budgetConfig(2.00, 250_000L, "rollback");
+
+        assertThatThrownBy(() -> tracker.runWithinBudget(TASK_ID, cfg, () -> {
             tracker.onUiEvent(UiEvent.cost(TASK_ID, CognitivePhase.PLANNING, "planner", 1_000, 500, new BigDecimal("1.25"), false));
             tracker.onUiEvent(UiEvent.cost(TASK_ID, CognitivePhase.CODER, "coder", 2_000, 1_000, new BigDecimal("0.90"), false));
             return "unreachable";
@@ -101,7 +103,7 @@ class TaskBudgetTrackerTest {
 
     @Test
     @DisplayName("Given concurrent scopes on different threads - when accumulating usage - then budgets remain strictly isolated")
-    void testConcurrentScopesIsolated() throws Exception {
+    void testConcurrentScopesIsolated() {
         RecordingCdiEvent<UiEvent> events = new RecordingCdiEvent<>();
         TaskBudgetTracker tracker = new TaskBudgetTracker(events);
         DevAgentConfig.BudgetConfig cfgA = budgetConfig(5.00, 100_000L, "rollback");

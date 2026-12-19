@@ -46,8 +46,9 @@ class ToolchainDoctorServiceTest {
         ToolchainDoctorService service = new ToolchainDoctorService(executor);
         List<DoctorCheckResult> results = service.checkToolchain(tempDir);
 
-        assertThat(results).hasSize(4);
-        assertThat(results).allMatch(r -> r.status() == DoctorCheckResult.CheckStatus.OK);
+        assertThat(results)
+            .hasSize(4)
+            .allMatch(r -> r.status() == DoctorCheckResult.CheckStatus.OK);
         assertThat(results.get(0).detail()).isEqualTo("git version 2.47.0");
         assertThat(results.get(1).detail()).isEqualTo("openjdk version \"25\"");
     }

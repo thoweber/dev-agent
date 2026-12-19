@@ -839,7 +839,7 @@ class FeatureLifecycleCoordinatorTest {
             .doesNotContain("rolled back");
 
         doThrow(new RuntimeException("git reset failed"))
-            .when(worktreeService).resetToBase(eq(worktreeDir), eq("abc1234"), eq(TargetDir.DEFAULT_VALUE));
+            .when(worktreeService).resetToBase(worktreeDir, "abc1234", TargetDir.DEFAULT_VALUE);
         WorktreeState failedReset = coordinator.execute(
             WorktreeTaskExecutor.ExecutionRequest.builder()
                 .repoRoot(tempDir)
@@ -872,7 +872,7 @@ class FeatureLifecycleCoordinatorTest {
         TaskBudgetTracker budgetTracker = new TaskBudgetTracker(new RecordingCdiEvent<>());
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         doThrow(new SecurityException("symlink escape"))
-            .when(worktreeService).resetToBase(eq(worktreeDir), eq("abc1234"), eq(TargetDir.DEFAULT_VALUE));
+            .when(worktreeService).resetToBase(worktreeDir, "abc1234", TargetDir.DEFAULT_VALUE);
         CognitiveTddPipeline cognitivePipeline = mock(CognitiveTddPipeline.class);
         when(cognitivePipeline.execute(any())).thenAnswer(inv -> {
             budgetTracker.onUiEvent(UiEvent.cost(taskId, CognitivePhase.CODER, "coder", 5_000, 0, new BigDecimal("1.00"), false));

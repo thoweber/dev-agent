@@ -64,32 +64,8 @@ public class OrphanWorktreePruner {
 
         List<String> orphans = new ArrayList<>();
         try (Stream<Path> entries = Files.list(worktreesRoot)) {
-            List<Path> candidates = entries.toList();
-            for (Path candidate : candidates) {
-                if (Files.isSymbolicLink(candidate)) {
-                    LOG.warnf("Skipping forbidden symlink in worktrees directory: %s", candidate);
-                    continue;
-                }
-                if (!Files.isDirectory(candidate, LinkOption.NOFOLLOW_LINKS)) {
-                    continue;
-                }
-                Path fileName = candidate.getFileName();
-                if (isNull(fileName)) {
-                    continue;
-                }
-                Optional<TaskId> validTaskId = parseTaskIdSafely(fileName.toString());
-                if (validTaskId.isEmpty()) {
-                    LOG.warnf("Skipping invalid worktree directory name: %s", fileName);
-                    continue;
-                }
-                TaskId taskId = validTaskId.get();
-                if (!isOrphaned(repoRoot, taskId)) {
-                    continue;
-                }
-                if (applyFix) {
-                    deleteRecursivelyNoFollow(layout.worktreeDir(taskId));
-                }
-                orphans.add(taskId.value());
+            for (Path candidate : entries.toList()) {
+                inspectCandidate(repoRoot, layout, candidate, applyFix).ifPresent(orphans::add);
             }
         } catch (IOException ex) {
             LOG.debugf(ex, "Failed to scan worktrees directory %s", worktreesRoot);
@@ -100,6 +76,30 @@ public class OrphanWorktreePruner {
             subprocessExecutor.execute(List.of("git", "worktree", "prune"), repoRoot, GIT_PRUNE_TIMEOUT);
         }
         return List.copyOf(orphans);
+    }
+
+    private Optional<String> inspectCandidate(Path repoRoot, WorktreeLayout layout, Path candidate, boolean applyFix) throws IOException {
+        if (Files.isSymbolicLink(candidate)) {
+            LOG.warnf("Skipping forbidden symlink in worktrees directory: %s", candidate);
+            return Optional.empty();
+        }
+        if (!Files.isDirectory(candidate, LinkOption.NOFOLLOW_LINKS)) {
+            return Optional.empty();
+        }
+        Path fileName = candidate.getFileName();
+        Optional<TaskId> validTaskId = isNull(fileName) ? Optional.empty() : parseTaskIdSafely(fileName.toString());
+        if (validTaskId.isEmpty()) {
+            LOG.warnf("Skipping invalid worktree directory name: %s", fileName);
+            return Optional.empty();
+        }
+        TaskId taskId = validTaskId.get();
+        if (!isOrphaned(repoRoot, taskId)) {
+            return Optional.empty();
+        }
+        if (applyFix) {
+            deleteRecursivelyNoFollow(layout.worktreeDir(taskId));
+        }
+        return Optional.of(taskId.value());
     }
 
     private boolean isOrphaned(Path repoRoot, TaskId taskId) {
@@ -145,6 +145,7 @@ public class OrphanWorktreePruner {
             }
 
             @Override
+            @SuppressWarnings("java:S2589")
             public FileVisitResult postVisitDirectory(Path dir, IOException exc) throws IOException {
                 if (nonNull(exc)) {
                     throw exc;
