@@ -97,11 +97,9 @@ public class CognitivePlanner {
     }
 
     private void emitCostEvent(TaskId taskId, LlmTelemetryRecorder.TokenTelemetry telemetry) {
-        String modelName = "planner";
-        if (!telemetry.modelName().isBlank()) {
-            modelName = telemetry.modelName();
+        if (nonNull(uiEvents)) {
+            LlmTelemetryRecorder.emitCostEvent(taskId, CognitivePhase.PLANNING, "planner", telemetry, uiEvents);
         }
-        fireEvent(UiEvent.cost(taskId, CognitivePhase.PLANNING, modelName, telemetry.promptTokens(), telemetry.completionTokens()));
     }
 
     private String serializePlan(ImplementationPlan plan) {

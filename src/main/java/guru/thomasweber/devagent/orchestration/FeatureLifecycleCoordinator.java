@@ -191,10 +191,16 @@ public class FeatureLifecycleCoordinator {
         BudgetExceededException ex
     ) {
         boolean shouldRollback = "rollback".equalsIgnoreCase(effectiveConfig.budget().onLimitExceeded());
-        if (shouldRollback && nonNull(baseCommit)) {
-            worktreeTaskExecutor.rollbackToBaseSafely(executionRoot, baseCommit, targetDir);
+        String suffix;
+        if (!shouldRollback) {
+            suffix = " (worktree changes retained)";
+        } else if (isNull(baseCommit)) {
+            suffix = " (rollback skipped: missing base commit)";
+        } else if (worktreeTaskExecutor.rollbackToBaseSafely(executionRoot, baseCommit, targetDir)) {
+            suffix = " (worktree rolled back to base commit)";
+        } else {
+            suffix = " (rollback failed)";
         }
-        String suffix = shouldRollback ? " (worktree rolled back to base commit)" : " (worktree changes retained)";
         String summary = ex.getMessage() + suffix;
         request.out().println("[dev-agent] " + summary);
         return initialState.toBuilder()
@@ -398,6 +404,8 @@ public class FeatureLifecycleCoordinator {
                     .config(config.learning())
                     .build()
             );
+        } catch (BudgetExceededException ex) {
+            throw ex;
         } catch (RuntimeException e) {
             LOG.warnf("Retrospective learning skipped for task %s (%s)", terminalOutcome.taskId(), e.getClass().getSimpleName());
             // Non-blocking fallback so retrospective I/O errors never mask task completion

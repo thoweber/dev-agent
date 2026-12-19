@@ -2,10 +2,12 @@ package guru.thomasweber.devagent.remote;
 
 import guru.thomasweber.devagent.cognitive.AdrContextRetriever;
 import guru.thomasweber.devagent.cognitive.CodeRabbitTriageAiService;
+import guru.thomasweber.devagent.cognitive.LlmTelemetryRecorder;
 import guru.thomasweber.devagent.cognitive.RemoteRemediationAiService;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.model.ArchitecturalRecord;
 import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.CognitivePhase;
 import guru.thomasweber.devagent.model.CommitMessage;
 import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.workspace.TargetDir;
@@ -16,10 +18,13 @@ import guru.thomasweber.devagent.model.ReviewComment;
 import guru.thomasweber.devagent.model.ReviewThread;
 import guru.thomasweber.devagent.model.ReviewTriageAction;
 import guru.thomasweber.devagent.model.ReviewTriageDecision;
+import guru.thomasweber.devagent.model.TaskId;
+import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.tool.CodeWorkspaceTools;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Event;
 import jakarta.inject.Inject;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
@@ -60,8 +65,28 @@ public class CodeRabbitTriageService {
     private final VerifiedBranchPublisher branchPublisher;
     private final SecretRedactionFilter secretFilter;
     private final PollingBackoff pollingBackoff;
+    private final @Nullable Event<UiEvent> uiEvents;
 
     @Inject
+    public CodeRabbitTriageService(
+        CodeRabbitGraphQlGateway gateway,
+        CodeRabbitTriageAiService triageAiService,
+        RemoteRemediationAiService remediationAiService,
+        AdrContextRetriever adrRetriever,
+        VerifiedBranchPublisher branchPublisher,
+        SecretRedactionFilter secretFilter,
+        Event<UiEvent> uiEvents
+    ) {
+        this.gateway = gateway;
+        this.triageAiService = triageAiService;
+        this.remediationAiService = remediationAiService;
+        this.adrRetriever = adrRetriever;
+        this.branchPublisher = branchPublisher;
+        this.secretFilter = secretFilter;
+        this.pollingBackoff = PollingBackoff.systemDefault();
+        this.uiEvents = uiEvents;
+    }
+
     public CodeRabbitTriageService(
         CodeRabbitGraphQlGateway gateway,
         CodeRabbitTriageAiService triageAiService,
@@ -117,6 +142,7 @@ public class CodeRabbitTriageService {
         this.branchPublisher = branchPublisher;
         this.secretFilter = secretFilter;
         this.pollingBackoff = pollingBackoff;
+        this.uiEvents = null;
     }
 
     @RegisterForReflection
@@ -124,6 +150,7 @@ public class CodeRabbitTriageService {
     public record CodeRabbitTriageRequest(
         Path repoRoot,
         Path worktreePath,
+        TaskId taskId,
         GitHubCoordinate coordinate,
         String token,
         PullRequestRef pullRequest,
@@ -134,7 +161,9 @@ public class CodeRabbitTriageService {
         DevAgentConfig.DeliveryConfig deliveryConfig
     ) {
         public static CodeRabbitTriageRequestBuilder builder() {
-            return new CodeRabbitTriageRequestBuilder().targetDir(TargetDir.DEFAULT);
+            return new CodeRabbitTriageRequestBuilder()
+                .taskId(TaskId.of("TASK-0"))
+                .targetDir(TargetDir.DEFAULT);
         }
     }
 
@@ -264,7 +293,13 @@ public class CodeRabbitTriageService {
         List<ArchitecturalRecord> adrs = adrRetriever.retrieveTopAdrs(request.repoRoot(), queryText, 4);
         String formattedAdrs = adrRetriever.formatAdrs(adrs);
         ReviewTriageDecision decision = Objects.requireNonNullElseGet(
-            triageAiService.classify(threadContext, formattedAdrs),
+            LlmTelemetryRecorder.runWithCostTelemetry(
+                request.taskId(),
+                CognitivePhase.REMEDIATION,
+                "triage",
+                uiEvents,
+                () -> triageAiService.classify(threadContext, formattedAdrs)
+            ),
             () -> ReviewTriageDecision.builder().build()
         );
         executeTriageAction(request, thread, threadContext, formattedAdrs, decision, decision.action(), runState);
@@ -306,8 +341,14 @@ public class CodeRabbitTriageService {
         ReviewTriageDecision decision,
         TriageRunState runState
     ) {
-        CodeWorkspaceTools.runInRemoteRemediationScope(() ->
-            remediationAiService.applyReviewFix(threadContext, request.rulesContext(), formattedAdrs)
+        LlmTelemetryRecorder.runWithCostTelemetry(
+            request.taskId(),
+            CognitivePhase.REMEDIATION,
+            "remediation",
+            uiEvents,
+            () -> CodeWorkspaceTools.runInRemoteRemediationScope(() ->
+                remediationAiService.applyReviewFix(threadContext, request.rulesContext(), formattedAdrs)
+            )
         );
         VerifiedBranchPublisher.VerificationOutcome commitOutcome = branchPublisher.verifyCommitAndPush(
             VerifiedBranchPublisher.PublishRequest.builder()

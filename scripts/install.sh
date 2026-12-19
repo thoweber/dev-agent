@@ -24,11 +24,21 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --source)
-      SOURCE_PATH="${2:-}"
+      if [[ $# -lt 2 || -z "${2:-}" ]]; then
+        echo "Error: --source requires a value." >&2
+        usage >&2
+        exit 2
+      fi
+      SOURCE_PATH="$2"
       shift 2
       ;;
     --dest)
-      DEST_DIR="${2:-}"
+      if [[ $# -lt 2 || -z "${2:-}" ]]; then
+        echo "Error: --dest requires a value." >&2
+        usage >&2
+        exit 2
+      fi
+      DEST_DIR="$2"
       shift 2
       ;;
     --dry-run)

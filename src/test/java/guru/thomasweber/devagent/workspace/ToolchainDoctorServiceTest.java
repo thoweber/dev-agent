@@ -74,4 +74,26 @@ class ToolchainDoctorServiceTest {
         assertThat(results.get(2).status()).isEqualTo(DoctorCheckResult.CheckStatus.OK);
         assertThat(results.get(3).status()).isEqualTo(DoctorCheckResult.CheckStatus.WARN);
     }
+
+    @Test
+    @DisplayName("Given symlink mvnw and single-line version output - when checking toolchain - then falls back to mvn and trims cleanly")
+    void testSymlinkMvnwFallsBackToMvn() throws IOException {
+        Path realFile = Files.writeString(tempDir.resolve("real-mvn"), "#!/bin/sh\n");
+        Files.createSymbolicLink(tempDir.resolve("mvnw"), realFile);
+        SubprocessExecutor executor = mock(SubprocessExecutor.class);
+        when(executor.execute(eq(List.of("git", "--version")), eq(tempDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("git version 2.47.0"));
+        when(executor.execute(eq(List.of("java", "-version")), eq(tempDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("openjdk 25"));
+        when(executor.execute(eq(List.of("mvn", "--version")), eq(tempDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("Apache Maven 3.10.3"));
+        when(executor.execute(eq(List.of("bwrap", "--version")), eq(tempDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success("bubblewrap 0.11.0"));
+
+        ToolchainDoctorService service = new ToolchainDoctorService(executor);
+        List<DoctorCheckResult> results = service.checkToolchain(tempDir);
+
+        assertThat(results.get(2).status()).isEqualTo(DoctorCheckResult.CheckStatus.OK);
+        assertThat(results.get(2).detail()).isEqualTo("Apache Maven 3.10.3");
+    }
 }

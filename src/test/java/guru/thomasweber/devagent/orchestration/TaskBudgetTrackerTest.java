@@ -127,5 +127,29 @@ class TaskBudgetTrackerTest {
         CompletableFuture.allOf(f1, f2).join();
         assertThat(tokensA.get()).isEqualTo(10_000L);
         assertThat(tokensB.get()).isEqualTo(42_000L);
+        assertThat(tracker.currentSnapshot()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Given active budget scope - when token ceiling breached below USD limit - then emits ERROR diagnostic, throws, and unbinds scope")
+    void testTokenOnlyBreachAndScopeCleanup() {
+        RecordingCdiEvent<UiEvent> events = new RecordingCdiEvent<>();
+        TaskBudgetTracker tracker = new TaskBudgetTracker(events);
+        DevAgentConfig.BudgetConfig cfg = budgetConfig(5.00, 10_000L, "rollback");
+
+        assertThatThrownBy(() -> tracker.runWithinBudget(TASK_ID, cfg, () -> {
+            tracker.onUiEvent(UiEvent.cost(TASK_ID, CognitivePhase.CODER, "coder", 12_000, 500, new BigDecimal("0.05"), false));
+            return "unreachable";
+        }))
+            .isInstanceOf(BudgetExceededException.class)
+            .satisfies(ex -> assertThat(((BudgetExceededException) ex).snapshot().breachReason()).contains("tokens"));
+
+        assertThat(tracker.currentSnapshot()).isEmpty();
+        assertThat(events.events())
+            .singleElement()
+            .isInstanceOfSatisfying(DiagnosticEvent.class, diag -> {
+                assertThat(diag.level()).isEqualTo(DiagnosticLevel.ERROR);
+                assertThat(diag.message()).contains("tokens");
+            });
     }
 }

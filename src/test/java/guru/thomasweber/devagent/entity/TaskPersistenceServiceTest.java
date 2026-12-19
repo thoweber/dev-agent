@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 class TaskPersistenceServiceTest {
@@ -360,7 +361,7 @@ class TaskPersistenceServiceTest {
     }
 
     @Test
-    @DisplayName("Given oversized sanitized output - recordStateChange compresses payload and toDomain transparently decompresses it")
+    @DisplayName("Given oversized sanitized output - when recorded and reloaded - then compresses payload and batches lookups without N+1")
     void testOversizedPayloadCompressionAndDecompression() {
         ProjectId orgRepo = ProjectId.fromCoordinate("org/repo");
         String longOutput = "OVERFLOW_LOG_LINE_".repeat(300);
@@ -395,7 +396,7 @@ class TaskPersistenceServiceTest {
         step.id = 99L;
         step.taskRun = parent;
         step.toolName = "COMPILE";
-        step.setOutputSummary(new SanitizedOutput("truncated"));
+        step.setOutputSummary(new SanitizedOutput("t".repeat(TaskPersistenceService.INLINE_PAYLOAD_THRESHOLD_CHARS)));
         step.createdAt = Instant.now();
         parent.steps = List.of(step);
 
@@ -408,14 +409,28 @@ class TaskPersistenceServiceTest {
         assertThat(payload.decompressOutput()).isEqualTo(longOutput);
 
         try (MockedStatic<StepAuditPayloadEntity> mockedPayload = mockStatic(StepAuditPayloadEntity.class)) {
-            mockedPayload.when(() -> StepAuditPayloadEntity.findByStepAuditId(99L))
-                .thenReturn(Optional.of(payload));
+            mockedPayload.when(() -> StepAuditPayloadEntity.findByStepAuditIds(List.of(99L)))
+                .thenReturn(List.of(payload));
+
+            StepAuditEntity inlineStep = new StepAuditEntity();
+            inlineStep.id = 100L;
+            inlineStep.taskRun = parent;
+            inlineStep.toolName = "LINT";
+            inlineStep.setOutputSummary(new SanitizedOutput("small ok"));
+            inlineStep.createdAt = Instant.now();
+            parent.steps = List.of(step, inlineStep);
 
             TaskRun domain = service.toDomain(parent);
-            assertThat(domain.steps()).singleElement().satisfies(s -> {
-                assertThat(s.sanitizedInput()).isEqualTo("full-input");
-                assertThat(s.outputSummary()).isEqualTo(longOutput);
-            });
+            assertThat(domain.steps()).hasSize(2);
+            assertThat(domain.steps().getFirst().sanitizedInput()).isEqualTo("full-input");
+            assertThat(domain.steps().getFirst().outputSummary()).isEqualTo(longOutput);
+            assertThat(domain.steps().get(1).outputSummary()).isEqualTo("small ok");
+            mockedPayload.verify(() -> StepAuditPayloadEntity.findByStepAuditIds(List.of(99L)), times(1));
         }
+
+        String withEmoji = "A".repeat(4095) + "\uD83D\uDE80" + "Z";
+        String truncated = TaskPersistenceService.truncateCodePointSafe(withEmoji, 4096);
+        assertThat(truncated).hasSize(4095);
+        assertThat(Character.isHighSurrogate(truncated.charAt(truncated.length() - 1))).isFalse();
     }
 }

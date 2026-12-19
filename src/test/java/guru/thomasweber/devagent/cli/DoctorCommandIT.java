@@ -1,5 +1,6 @@
 package guru.thomasweber.devagent.cli;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import guru.thomasweber.devagent.entity.DatabaseMaintenanceService;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
@@ -56,15 +57,25 @@ class DoctorCommandIT {
     Path tempDir;
 
     @Test
-    @DisplayName("Given orphaned worktree and expired payload - when running doctor dry-run then doctor --fix - then prunes safely and removes expired rows")
+    @DisplayName("Given terminal orphaned worktree, resumable worktree, and expired payload - when running doctor dry-run then --fix - then prunes only terminal orphan and removes expired rows")
     void testDoctorDryRunAndFixEndToEnd() throws IOException {
         persistenceService.deleteAll();
+        Path mvnw = Files.writeString(tempDir.resolve("mvnw"), "#!/bin/sh\necho 'Apache Maven 3.9.9'\n");
+        mvnw.toFile().setExecutable(true);
         Path orphanDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-DOC-ORPHAN"));
         stateSocketService.writeHeartbeat(
             tempDir,
             WorktreeStateMother.builder("TASK-DOC-ORPHAN")
                 .status(TaskStatus.FAILED)
                 .pid(Pid.of(999_999_998L))
+                .build()
+        );
+        Path resumableDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-DOC-RESUME"));
+        stateSocketService.writeHeartbeat(
+            tempDir,
+            WorktreeStateMother.builder("TASK-DOC-RESUME")
+                .status(TaskStatus.VERIFYING)
+                .pid(Pid.of(999_999_997L))
                 .build()
         );
 
@@ -83,15 +94,25 @@ class DoctorCommandIT {
         StringWriter dryOut = new StringWriter();
         CommandLine dryCli = new CommandLine(new DoctorCommand(toolchainDoctor, orphanPruner, databaseMaintenance, objectMapper));
         dryCli.setOut(new PrintWriter(dryOut));
-        dryCli.execute("--dir=" + tempDir, "--json");
+        int dryExit = dryCli.execute("--dir=" + tempDir, "--json");
+        assertThat(dryExit).isZero();
+        JsonNode dryJson = objectMapper.readTree(dryOut.toString());
+        assertThat(dryJson.get("healthy").asBoolean()).isTrue();
+        assertThat(dryJson.get("fixRequested").asBoolean()).isFalse();
         assertThat(Files.exists(orphanDir)).isTrue();
-        assertThat(dryOut.toString()).contains("TASK-DOC-ORPHAN");
+        assertThat(Files.exists(resumableDir)).isTrue();
+        assertThat(dryOut.toString()).contains("TASK-DOC-ORPHAN").doesNotContain("TASK-DOC-RESUME");
 
         StringWriter fixOut = new StringWriter();
         CommandLine fixCli = new CommandLine(new DoctorCommand(toolchainDoctor, orphanPruner, databaseMaintenance, objectMapper));
         fixCli.setOut(new PrintWriter(fixOut));
-        fixCli.execute("--dir=" + tempDir, "--fix", "--json");
+        int fixExit = fixCli.execute("--dir=" + tempDir, "--fix", "--json");
+        assertThat(fixExit).isZero();
+        JsonNode fixJson = objectMapper.readTree(fixOut.toString());
+        assertThat(fixJson.get("prunedWorktrees")).hasSize(1);
+        assertThat(fixJson.get("prunedWorktrees").get(0).asText()).isEqualTo("TASK-DOC-ORPHAN");
         assertThat(Files.exists(orphanDir)).isFalse();
-        assertThat(fixOut.toString()).contains("\"prunedWorktrees\":[\"TASK-DOC-ORPHAN\"]", "Pruned 1 expired payload(s)");
+        assertThat(Files.exists(resumableDir)).isTrue();
+        assertThat(fixOut.toString()).contains("Pruned 1 expired payload(s)");
     }
 }

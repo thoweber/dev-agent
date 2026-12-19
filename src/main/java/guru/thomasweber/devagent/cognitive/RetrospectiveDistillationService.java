@@ -4,6 +4,7 @@ import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.LessonRetrospective;
+import guru.thomasweber.devagent.model.ModelCostEstimator;
 import guru.thomasweber.devagent.model.PostMortemVerdict;
 import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.RuleOutcome;
@@ -319,7 +320,7 @@ public class RetrospectiveDistillationService {
             .modelName(capturedModel)
             .promptTokens(telemetry.promptTokens())
             .completionTokens(telemetry.completionTokens())
-            .costUsd(BigDecimal.ZERO)
+            .costUsd(ModelCostEstimator.estimateUsd(capturedModel, telemetry.promptTokens(), telemetry.completionTokens()))
             .build();
     }
 

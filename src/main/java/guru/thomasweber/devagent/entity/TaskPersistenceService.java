@@ -5,7 +5,6 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.transaction.Transactional;
 import org.jboss.logging.Logger;
-import org.jspecify.annotations.Nullable;
 import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.Pid;
@@ -19,7 +18,9 @@ import guru.thomasweber.devagent.workspace.SanitizedOutput;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -101,7 +102,7 @@ public class TaskPersistenceService {
             boolean overflow = rawSummary.length() > INLINE_PAYLOAD_THRESHOLD_CHARS;
             if (overflow) {
                 step.setOutputSummary(new SanitizedOutput(
-                    rawSummary.substring(0, INLINE_PAYLOAD_THRESHOLD_CHARS)
+                    truncateCodePointSafe(rawSummary, INLINE_PAYLOAD_THRESHOLD_CHARS)
                 ));
             } else {
                 step.setOutputSummary(sanitizedSummary);
@@ -174,20 +175,19 @@ public class TaskPersistenceService {
     public TaskRun toDomain(TaskRunEntity entity) {
         List<StepAudit> stepAudits = new ArrayList<>();
         if (nonNull(entity.steps)) {
+            Map<Long, StepAuditPayloadEntity> payloadsByStepId = batchLoadPayloads(entity.steps);
             for (StepAuditEntity stepEntity : entity.steps) {
                 String sanitizedInput = Objects.requireNonNullElse(stepEntity.sanitizedInput, "");
                 String outputSummary = Objects.requireNonNullElse(stepEntity.outputSummary, "");
-                if (nonNull(stepEntity.id)) {
-                    StepAuditPayloadEntity payload = findPayloadSafely(stepEntity.id);
-                    if (nonNull(payload)) {
-                        String expandedIn = payload.decompressInput();
-                        if (!expandedIn.isEmpty()) {
-                            sanitizedInput = expandedIn;
-                        }
-                        String expandedOut = payload.decompressOutput();
-                        if (!expandedOut.isEmpty()) {
-                            outputSummary = expandedOut;
-                        }
+                StepAuditPayloadEntity payload = nonNull(stepEntity.id) ? payloadsByStepId.get(stepEntity.id) : null;
+                if (nonNull(payload)) {
+                    String expandedIn = payload.decompressInput();
+                    if (!expandedIn.isEmpty()) {
+                        sanitizedInput = expandedIn;
+                    }
+                    String expandedOut = payload.decompressOutput();
+                    if (!expandedOut.isEmpty()) {
+                        outputSummary = expandedOut;
                     }
                 }
                 stepAudits.add(StepAudit.builder()
@@ -204,12 +204,44 @@ public class TaskPersistenceService {
         return toDomain(entity, stepAudits);
     }
 
-    private @Nullable StepAuditPayloadEntity findPayloadSafely(Long stepAuditId) {
-        try {
-            return StepAuditPayloadEntity.findByStepAuditId(stepAuditId).orElse(null);
-        } catch (IllegalStateException | NullPointerException _) {
-            return null;
+    private Map<Long, StepAuditPayloadEntity> batchLoadPayloads(List<StepAuditEntity> steps) {
+        List<Long> candidateIds = new ArrayList<>();
+        for (StepAuditEntity step : steps) {
+            if (isNull(step.id)) {
+                continue;
+            }
+            int inLen = Objects.requireNonNullElse(step.sanitizedInput, "").length();
+            int outLen = Objects.requireNonNullElse(step.outputSummary, "").length();
+            if (inLen >= INLINE_PAYLOAD_THRESHOLD_CHARS - 1 || outLen >= INLINE_PAYLOAD_THRESHOLD_CHARS - 1) {
+                candidateIds.add(step.id);
+            }
         }
+        if (candidateIds.isEmpty()) {
+            return Map.of();
+        }
+        try {
+            List<StepAuditPayloadEntity> payloads = StepAuditPayloadEntity.findByStepAuditIds(candidateIds);
+            Map<Long, StepAuditPayloadEntity> map = new HashMap<>(payloads.size());
+            for (StepAuditPayloadEntity payload : payloads) {
+                if (nonNull(payload.stepAudit) && nonNull(payload.stepAudit.id)) {
+                    map.put(payload.stepAudit.id, payload);
+                }
+            }
+            return map;
+        } catch (IllegalStateException | NullPointerException _) {
+            return Map.of();
+        }
+    }
+
+    static String truncateCodePointSafe(String value, int maxChars) {
+        if (value.length() <= maxChars) {
+            return value;
+        }
+        int end = maxChars;
+        if (end > 0 && Character.isHighSurrogate(value.charAt(end - 1))) {
+            end--;
+        }
+        return value.substring(0, end);
     }
 
     private TaskRun toDomainSummary(TaskRunEntity entity) {

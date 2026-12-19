@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.remote;
 
 import guru.thomasweber.devagent.cognitive.AdrContextRetriever;
+import guru.thomasweber.devagent.cognitive.LlmTelemetryRecorder;
 import guru.thomasweber.devagent.cognitive.LoopCircuitBreaker;
 import guru.thomasweber.devagent.cognitive.RemoteRemediationAiService;
 import guru.thomasweber.devagent.config.DevAgentConfig;
@@ -11,13 +12,16 @@ import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.workspace.TargetDir;
 import guru.thomasweber.devagent.model.CiCheckRun;
 import guru.thomasweber.devagent.model.CiCheckStatus;
+import guru.thomasweber.devagent.model.CognitivePhase;
 import guru.thomasweber.devagent.model.DeliveryDuration;
 import guru.thomasweber.devagent.model.GitHubCoordinate;
 import guru.thomasweber.devagent.model.LoopAction;
 import guru.thomasweber.devagent.model.TaskId;
+import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.tool.CodeWorkspaceTools;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Event;
 import jakarta.inject.Inject;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
@@ -71,8 +75,27 @@ public class RemoteCiHealingService {
     private final LoopCircuitBreaker circuitBreaker;
     private final Clock clock;
     private final Consumer<Duration> sleeper;
+    private final @Nullable Event<UiEvent> uiEvents;
 
     @Inject
+    public RemoteCiHealingService(
+        GitHubCiGateway ciGateway,
+        RemoteRemediationAiService remediationAiService,
+        AdrContextRetriever adrRetriever,
+        VerifiedBranchPublisher branchPublisher,
+        LoopCircuitBreaker circuitBreaker,
+        Event<UiEvent> uiEvents
+    ) {
+        this.ciGateway = ciGateway;
+        this.remediationAiService = remediationAiService;
+        this.adrRetriever = adrRetriever;
+        this.branchPublisher = branchPublisher;
+        this.circuitBreaker = circuitBreaker;
+        this.clock = Clock.systemUTC();
+        this.sleeper = PollingBackoff::sleepSafely;
+        this.uiEvents = uiEvents;
+    }
+
     public RemoteCiHealingService(
         GitHubCiGateway ciGateway,
         RemoteRemediationAiService remediationAiService,
@@ -107,6 +130,7 @@ public class RemoteCiHealingService {
         this.circuitBreaker = circuitBreaker;
         this.clock = clock;
         this.sleeper = sleeper;
+        this.uiEvents = null;
     }
 
     @RegisterForReflection
@@ -277,8 +301,14 @@ public class RemoteCiHealingService {
         String enrichedFailure = applyCircuitBreakerWarning(breakerAction, failureContext);
         List<ArchitecturalRecord> adrs = adrRetriever.retrieveTopAdrs(request.repoRoot(), enrichedFailure, 4);
         String formattedAdrs = adrRetriever.formatAdrs(adrs);
-        CodeWorkspaceTools.runInRemoteRemediationScope(() ->
-            remediationAiService.remediateCiFailure(enrichedFailure, request.rulesContext(), formattedAdrs)
+        LlmTelemetryRecorder.runWithCostTelemetry(
+            request.taskId(),
+            CognitivePhase.REMEDIATION,
+            "remediation",
+            uiEvents,
+            () -> CodeWorkspaceTools.runInRemoteRemediationScope(() ->
+                remediationAiService.remediateCiFailure(enrichedFailure, request.rulesContext(), formattedAdrs)
+            )
         );
 
         int maxTurns = Math.max(0, request.budgetConfig().maxSelfHealingRetries());

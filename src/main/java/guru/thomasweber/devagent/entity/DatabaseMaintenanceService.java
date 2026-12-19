@@ -9,12 +9,18 @@ import org.jboss.logging.Logger;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 
+import static java.util.Objects.isNull;
+
 /**
- * Manages H2 MVStore payload tombstoning, size-threshold checks, and safe {@code SHUTDOWN COMPACT}
- * maintenance for {@code ~/.config/dev-agent/data/agent.mv.db} (ADR-012).
+ * Manages H2 MVStore payload tombstoning, DB-free file inspection, size-threshold checks,
+ * and auto-commit JDBC {@code SHUTDOWN COMPACT} maintenance for {@code agent.mv.db} (ADR-012).
  */
 @ApplicationScoped
 @RegisterForReflection
@@ -24,6 +30,35 @@ public class DatabaseMaintenanceService {
     public static final long COMPACTION_THRESHOLD_BYTES = 100L * 1024L * 1024L;
 
     private static final Logger LOG = Logger.getLogger(DatabaseMaintenanceService.class);
+
+    /**
+     * Pure filesystem inspection requiring zero JPA/Hibernate/JTA initialization,
+     * used by the fast-path {@code dev-agent doctor} command (ADR-001, ADR-006).
+     */
+    public DatabaseHealthReport inspectFileOnly(Path dbFile) {
+        long sizeBytes = resolveFileSize(dbFile);
+        if (sizeBytes < 0L) {
+            return DatabaseHealthReport.builder()
+                .dbPath(dbFile)
+                .sizeBytes(0L)
+                .tombstoneEligibleCount(0L)
+                .deletedPayloadCount(0L)
+                .compacted(false)
+                .summary("Database file not created yet")
+                .build();
+        }
+        String suffix = sizeBytes >= COMPACTION_THRESHOLD_BYTES
+            ? " — exceeds compaction threshold, run with --fix"
+            : "";
+        return DatabaseHealthReport.builder()
+            .dbPath(dbFile)
+            .sizeBytes(sizeBytes)
+            .tombstoneEligibleCount(0L)
+            .deletedPayloadCount(0L)
+            .compacted(false)
+            .summary("Database file size: " + formatBytes(sizeBytes) + suffix)
+            .build();
+    }
 
     @Transactional
     public DatabaseHealthReport inspect(Path dbFile, Duration maxAge) {
@@ -61,38 +96,60 @@ public class DatabaseMaintenanceService {
     }
 
     public boolean compactIfNeeded(Path dbFile, long thresholdBytes) {
-        long sizeBytes = resolveFileSize(dbFile);
-        if (sizeBytes < thresholdBytes) {
-            return false;
-        }
-        return compactNow();
+        return compactIfNeededWithStatus(dbFile, thresholdBytes).compacted();
     }
 
-    public boolean compactNow() {
-        try {
-            StepAuditPayloadEntity.getEntityManager().createNativeQuery("SHUTDOWN COMPACT").executeUpdate();
-            return true;
-        } catch (RuntimeException ex) {
-            LOG.debugf(ex, "Skipped SHUTDOWN COMPACT (database busy or unavailable): %s", ex.getMessage());
-            return false;
-        }
+    public boolean compactNow(Path dbFile) {
+        return compactIfNeededWithStatus(dbFile, 0L).compacted();
     }
 
     public DatabaseHealthReport maintain(Path dbFile, Duration maxAge, long thresholdBytes) {
         long sizeBefore = Math.max(0L, resolveFileSize(dbFile));
         long deleted = pruneExpiredPayloads(maxAge);
-        boolean compacted = compactIfNeeded(dbFile, thresholdBytes);
+        CompactionResult compaction = compactIfNeededWithStatus(dbFile, thresholdBytes);
         long sizeAfter = Math.max(0L, resolveFileSize(dbFile));
-        String summary = "Pruned " + deleted + " expired payload(s); size=" + formatBytes(sizeAfter)
-            + (compacted ? " (compacted from " + formatBytes(sizeBefore) + ")" : " (compaction not required)");
+        String statusDetail;
+        if (compaction.compacted()) {
+            statusDetail = " (compacted from " + formatBytes(sizeBefore) + ")";
+        } else if (!compaction.error().isBlank()) {
+            statusDetail = " (compaction failed: " + compaction.error() + ")";
+        } else {
+            statusDetail = " (compaction not required)";
+        }
+        String summary = "Pruned " + deleted + " expired payload(s); size=" + formatBytes(sizeAfter) + statusDetail;
         return DatabaseHealthReport.builder()
             .dbPath(dbFile)
             .sizeBytes(sizeAfter)
             .tombstoneEligibleCount(0L)
             .deletedPayloadCount(deleted)
-            .compacted(compacted)
+            .compacted(compaction.compacted())
             .summary(summary)
             .build();
+    }
+
+    private record CompactionResult(boolean compacted, String error) {
+    }
+
+    private CompactionResult compactIfNeededWithStatus(Path dbFile, long thresholdBytes) {
+        long sizeBytes = resolveFileSize(dbFile);
+        if (sizeBytes < 0L || sizeBytes < thresholdBytes) {
+            return new CompactionResult(false, "");
+        }
+        String rawPath = dbFile.toAbsolutePath().normalize().toString();
+        String basePath = rawPath.endsWith(".mv.db")
+            ? rawPath.substring(0, rawPath.length() - ".mv.db".length())
+            : rawPath;
+        String jdbcUrl = "jdbc:h2:file:" + basePath + ";IFEXISTS=TRUE;LOCK_TIMEOUT=2000";
+        try (Connection connection = DriverManager.getConnection(jdbcUrl);
+             Statement statement = connection.createStatement()) {
+            connection.setAutoCommit(true);
+            statement.execute("SHUTDOWN COMPACT");
+            return new CompactionResult(true, "");
+        } catch (SQLException ex) {
+            LOG.debugf(ex, "SHUTDOWN COMPACT failed for %s: %s", dbFile, ex.getMessage());
+            String message = isNull(ex.getMessage()) ? ex.getClass().getSimpleName() : ex.getMessage();
+            return new CompactionResult(false, message);
+        }
     }
 
     private long countEligibleForTombstone(Instant cutoff) {

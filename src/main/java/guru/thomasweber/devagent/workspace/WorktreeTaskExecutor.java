@@ -179,6 +179,8 @@ public class WorktreeTaskExecutor {
         WorktreeState terminalState;
         try {
             terminalState = WorktreeExecutionContext.runInWorktree(executionRoot, stageRunner::get);
+        } catch (SecurityException ex) {
+            throw ex;
         } catch (Exception e) {
             String redactedError = secretFilter.sanitize(Objects.toString(e.getMessage(), e.getClass().getSimpleName())).value();
             err.println("[dev-agent] Worker execution failed for task " + initialState.taskId() + ": " + redactedError);
@@ -308,11 +310,18 @@ public class WorktreeTaskExecutor {
         }
     }
 
-    public void rollbackToBaseSafely(Path executionRoot, CommitSha baseCommit, TargetDir targetDir) {
+    /**
+     * Rolls back the worktree to {@code baseCommit}, rethrowing {@link SecurityException}
+     * and returning {@code true} only when {@code git reset} succeeded.
+     */
+    public boolean rollbackToBaseSafely(Path executionRoot, CommitSha baseCommit, TargetDir targetDir) {
         try {
             worktreeService.resetToBase(executionRoot, baseCommit.value(), targetDir.value());
+            return true;
+        } catch (SecurityException ex) {
+            throw ex;
         } catch (RuntimeException _) {
-            // Non-git temp dir or already clean in unit tests
+            return false;
         }
     }
 

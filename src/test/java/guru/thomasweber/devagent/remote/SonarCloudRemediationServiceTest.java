@@ -13,6 +13,7 @@ import guru.thomasweber.devagent.model.PullRequestRef;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
 import guru.thomasweber.devagent.testutil.PullRequestRefMother;
+import guru.thomasweber.devagent.testutil.RecordingCdiEvent;
 import guru.thomasweber.devagent.workspace.BackendBuildService;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
@@ -442,7 +443,7 @@ class SonarCloudRemediationServiceTest {
         SonarCloudRemediationService defaultConstructorService = new SonarCloudRemediationService(
             new SonarCloudGateway(), mock(BackendBuildService.class), mock(RemoteRemediationAiService.class),
             new AdrContextRetriever(), new VerifiedBranchPublisher(new GitWorktreeService()),
-            mock(RemoteCiHealingService.class), mock(LoopCircuitBreaker.class), new SecretRedactionFilter()
+            mock(RemoteCiHealingService.class), mock(LoopCircuitBreaker.class), new SecretRedactionFilter(), new RecordingCdiEvent<>()
         );
         assertThat(defaultConstructorService.remediateIfNeeded(createRequest(noKeyConfig, PullRequestRefMother.draft(8L))).skipped()).isTrue();
     }

@@ -295,6 +295,7 @@ public class RemoteDeliveryOrchestrator {
             CodeRabbitTriageService.CodeRabbitTriageRequest.builder()
                 .repoRoot(ctx.repoRoot())
                 .worktreePath(ctx.worktreePath())
+                .taskId(ctx.state().taskId())
                 .coordinate(ctx.coordinate())
                 .token(ctx.token())
                 .pullRequest(pr)

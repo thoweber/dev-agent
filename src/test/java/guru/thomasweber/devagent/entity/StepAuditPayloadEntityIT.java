@@ -19,6 +19,9 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -155,5 +158,27 @@ class StepAuditPayloadEntityIT {
         assertThat(report.compacted()).isFalse();
         assertThat(report.sizeBytes()).isGreaterThan(0L);
         assertThat(report.summary()).contains("compaction not required");
+    }
+
+    @Test
+    @DisplayName("Given real file-backed H2 DB and existing expired rows - when inspect and compactNow run - then compacts cleanly without TransactionRequiredException")
+    void testRealFileBackedCompactionAndInspectWithExpiredRows() throws Exception {
+        Path dbBase = tempDir.resolve("compact-test");
+        Path dbFile = tempDir.resolve("compact-test.mv.db");
+        try (Connection conn = DriverManager.getConnection("jdbc:h2:file:" + dbBase);
+             Statement stmt = conn.createStatement()) {
+            stmt.execute("CREATE TABLE probe (id INT PRIMARY KEY, body VARCHAR(1024))");
+            stmt.execute("INSERT INTO probe VALUES (1, 'cycle6-compact-check')");
+        }
+        assertThat(Files.exists(dbFile)).isTrue();
+        assertThat(maintenanceService.compactNow(dbFile)).isTrue();
+
+        DatabaseHealthReport inspected = maintenanceService.inspectFileOnly(dbFile);
+        assertThat(inspected.sizeBytes()).isGreaterThan(0L);
+        assertThat(inspected.summary()).contains("Database file size:");
+
+        DatabaseHealthReport jpaInspected = maintenanceService.inspect(dbFile, Duration.ofDays(7));
+        assertThat(jpaInspected.sizeBytes()).isGreaterThan(0L);
+        assertThat(jpaInspected.summary()).contains("expired payload(s)");
     }
 }
