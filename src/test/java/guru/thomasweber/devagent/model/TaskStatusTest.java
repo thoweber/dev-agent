@@ -28,17 +28,19 @@ class TaskStatusTest {
     @DisplayName("Given TaskStateChangeEvent builder - builds and toBuilder functions correctly")
     void testTaskStateChangeEventBuilder() {
         Instant now = Instant.now();
+        ProjectId projectId = ProjectId.fromCoordinate("org/repo");
+        TaskId taskId = TaskId.of("TASK-100");
         TaskStateChangeEvent event = TaskStateChangeEvent.builder()
-            .projectId("org/repo")
-            .taskId("TASK-100")
+            .projectId(projectId)
+            .taskId(taskId)
             .newStatus(TaskStatus.RED_TEST)
             .phaseName("RED_TEST")
             .stepSummary("Running red test")
             .timestamp(now)
             .build();
 
-        assertThat(event.projectId()).isEqualTo("org/repo");
-        assertThat(event.taskId()).isEqualTo("TASK-100");
+        assertThat(event.projectId()).isEqualTo(projectId);
+        assertThat(event.taskId()).isEqualTo(taskId);
         assertThat(event.newStatus()).isEqualTo(TaskStatus.RED_TEST);
         assertThat(event.phaseName()).isEqualTo("RED_TEST");
         assertThat(event.stepSummary()).isEqualTo("Running red test");
@@ -49,6 +51,6 @@ class TaskStatusTest {
             .build();
 
         assertThat(modified.newStatus()).isEqualTo(TaskStatus.GREEN_PATCH);
-        assertThat(modified.taskId()).isEqualTo("TASK-100");
+        assertThat(modified.taskId()).isEqualTo(TaskId.of("TASK-100"));
     }
 }

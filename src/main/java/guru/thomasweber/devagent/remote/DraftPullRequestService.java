@@ -2,8 +2,10 @@ package guru.thomasweber.devagent.remote;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import guru.thomasweber.devagent.config.DevAgentConfig;
+import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.GitHubCoordinate;
 import guru.thomasweber.devagent.model.PullRequestRef;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -54,18 +56,18 @@ public class DraftPullRequestService {
     public record DraftPrRequest(
         GitHubCoordinate coord,
         String token,
-        String headBranch,
+        BranchName headBranch,
         DevAgentConfig.DeliveryConfig.GithubConfig githubConfig,
-        String taskId,
+        TaskId taskId,
         String story
     ) {}
 
     public PullRequestRef ensureDraftPullRequest(DraftPrRequest request) {
         GitHubCoordinate coord = request.coord();
         String token = request.token();
-        String headBranch = request.headBranch();
+        String headBranch = request.headBranch().value();
         DevAgentConfig.DeliveryConfig.GithubConfig githubConfig = request.githubConfig();
-        String taskId = request.taskId();
+        String taskId = request.taskId().value();
         String story = request.story();
         GitHubRestClient restClient = clientFactory.createGitHubRestClient(coord.apiBaseUrl());
         String authHeader = RemoteAuthHeaders.formatBearerAuth(token).orElse("");
@@ -169,8 +171,8 @@ public class DraftPullRequestService {
             .number(dto.number())
             .nodeId(dto.nodeId())
             .url(dto.htmlUrl())
-            .headBranch(resolvedHead)
-            .baseBranch(targetBranch)
+            .headBranch(BranchName.of(resolvedHead))
+            .baseBranch(BranchName.of(targetBranch))
             .draft(dto.draft())
             .build();
     }

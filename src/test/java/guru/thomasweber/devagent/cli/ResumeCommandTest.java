@@ -7,6 +7,7 @@ import guru.thomasweber.devagent.DevAgentCommand;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.Pid;
 import guru.thomasweber.devagent.model.ProjectId;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorktreeState;
@@ -326,7 +327,7 @@ class ResumeCommandTest {
     void testExplicitTaskNotFound() {
         TaskPersistenceService mockPersistence = new TaskPersistenceService() {
             @Override
-            public Optional<TaskRun> findByProjectAndTask(ProjectId projectId, String taskId) {
+            public Optional<TaskRun> findByProjectAndTask(ProjectId projectId, TaskId taskId) {
                 return Optional.empty();
             }
         };
@@ -353,10 +354,10 @@ class ResumeCommandTest {
 
         TaskPersistenceService mockPersistence = new TaskPersistenceService() {
             @Override
-            public Optional<TaskRun> findByProjectAndTask(ProjectId projectId, String taskId) {
-                if ("TASK-TERM".equals(taskId)) return Optional.of(terminalTask);
-                if ("TASK-ALIVE".equals(taskId)) return Optional.of(aliveTask);
-                if ("TASK-NOWORKTREE".equals(taskId)) return Optional.of(missingWorktree);
+            public Optional<TaskRun> findByProjectAndTask(ProjectId projectId, TaskId taskId) {
+                if (TaskId.of("TASK-TERM").equals(taskId)) return Optional.of(terminalTask);
+                if (TaskId.of("TASK-ALIVE").equals(taskId)) return Optional.of(aliveTask);
+                if (TaskId.of("TASK-NOWORKTREE").equals(taskId)) return Optional.of(missingWorktree);
                 return Optional.empty();
             }
         };
@@ -398,7 +399,7 @@ class ResumeCommandTest {
 
         TaskPersistenceService mockPersistence = new TaskPersistenceService() {
             @Override
-            public Optional<TaskRun> findByProjectAndTask(ProjectId projectId, String taskId) {
+            public Optional<TaskRun> findByProjectAndTask(ProjectId projectId, TaskId taskId) {
                 return Optional.of(validTask);
             }
         };
@@ -426,7 +427,7 @@ class ResumeCommandTest {
         TaskRun validTask = TaskRunMother.crashed("TASK-DET-RES", TaskStatus.RED_TEST);
 
         TaskPersistenceService mockPersistence = mock(TaskPersistenceService.class);
-        when(mockPersistence.findByProjectAndTask(any(ProjectId.class), eq("TASK-DET-RES")))
+        when(mockPersistence.findByProjectAndTask(any(ProjectId.class), eq(TaskId.of("TASK-DET-RES"))))
             .thenReturn(Optional.of(validTask));
         when(mockPersistence.saveTask(any(TaskRun.class)))
             .thenAnswer(inv -> inv.getArgument(0));
@@ -475,10 +476,10 @@ class ResumeCommandTest {
 
         TaskRun staleRun = TaskRunMother.builder("TASK-REC-RES")
             .status(TaskStatus.GREEN_PATCH)
-            .pid(currentPid)
+            .pid(Pid.of(currentPid))
             .build();
         TaskPersistenceService mockPersistence = mock(TaskPersistenceService.class);
-        when(mockPersistence.findByProjectAndTask(any(ProjectId.class), eq("TASK-REC-RES")))
+        when(mockPersistence.findByProjectAndTask(any(ProjectId.class), eq(TaskId.of("TASK-REC-RES"))))
             .thenReturn(Optional.of(staleRun));
         when(mockPersistence.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -513,8 +514,8 @@ class ResumeCommandTest {
 
         // Fallback WorktreeState when socket file does not exist yet on --detach with dead/null PID
         WorktreeTestFixture.createWorktree(otherRepo, "TASK-NO-SOCK");
-        when(mockPersistence.findByProjectAndTask(any(ProjectId.class), eq("TASK-NO-SOCK")))
-            .thenReturn(Optional.of(TaskRunMother.builder("TASK-NO-SOCK").status(TaskStatus.GREEN_PATCH).pid(0L).build()));
+        when(mockPersistence.findByProjectAndTask(any(ProjectId.class), eq(TaskId.of("TASK-NO-SOCK"))))
+            .thenReturn(Optional.of(TaskRunMother.builder("TASK-NO-SOCK").status(TaskStatus.GREEN_PATCH).pid(Pid.NONE).build()));
         when(launcher.launchWorker(otherRepo.toAbsolutePath().normalize(), "TASK-NO-SOCK", ""))
             .thenReturn(77779L);
         int fallbackExit = cl.execute("--dir=" + otherRepo, "--detach", "TASK-NO-SOCK");
@@ -528,8 +529,8 @@ class ResumeCommandTest {
         Files.createDirectories(repo);
         WorktreeTestFixture.createWorktree(repo, "TASK-VERB-RES");
         TaskPersistenceService mockPersistence = mock(TaskPersistenceService.class);
-        when(mockPersistence.findByProjectAndTask(any(ProjectId.class), eq("TASK-VERB-RES")))
-            .thenReturn(Optional.of(TaskRunMother.builder("TASK-VERB-RES").status(TaskStatus.GREEN_PATCH).pid(0L).build()));
+        when(mockPersistence.findByProjectAndTask(any(ProjectId.class), eq(TaskId.of("TASK-VERB-RES"))))
+            .thenReturn(Optional.of(TaskRunMother.builder("TASK-VERB-RES").status(TaskStatus.GREEN_PATCH).pid(Pid.NONE).build()));
 
         DetachedWorkerLauncher launcher = mock(DetachedWorkerLauncher.class);
         when(launcher.launchWorker(repo.toAbsolutePath().normalize(), "TASK-VERB-RES", "", 2))

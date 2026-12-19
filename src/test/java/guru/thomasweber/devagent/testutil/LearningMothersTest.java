@@ -4,6 +4,7 @@ import guru.thomasweber.devagent.model.ImplementationPlan;
 import guru.thomasweber.devagent.model.LessonRetrospective;
 import guru.thomasweber.devagent.model.PostMortemVerdict;
 import guru.thomasweber.devagent.model.RuleOutcome;
+import guru.thomasweber.devagent.model.TaskId;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -23,7 +24,7 @@ class LearningMothersTest {
         assertThat(plan.phases()).isNotEmpty();
         assertThat(proposed.ruleOutcome()).isEqualTo(RuleOutcome.PROPOSED_NEW);
         assertThat(noRule.ruleOutcome()).isEqualTo(RuleOutcome.NO_RULE);
-        assertThat(retro.taskId()).isEqualTo("TASK-M-1");
+        assertThat(retro.taskId()).isEqualTo(TaskId.of("TASK-M-1"));
         assertThat(clean.internalReviewTurns()).isZero();
     }
 }

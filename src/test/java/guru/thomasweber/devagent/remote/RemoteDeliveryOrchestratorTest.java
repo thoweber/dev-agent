@@ -3,10 +3,11 @@ package guru.thomasweber.devagent.remote;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
+import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.CiCheckStatus;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.PullRequestRef;
 import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
-import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
 import guru.thomasweber.devagent.testutil.JacksonTestFixture;
@@ -14,6 +15,7 @@ import guru.thomasweber.devagent.testutil.PullRequestRefMother;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
+import guru.thomasweber.devagent.workspace.TargetDir;
 import guru.thomasweber.devagent.workspace.WorkspaceRulesLoader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,6 +26,7 @@ import java.nio.file.Path;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
@@ -96,21 +99,21 @@ class RemoteDeliveryOrchestratorTest {
         RemoteCiHealingService ciService = mock(RemoteCiHealingService.class);
         when(ciService.pollAndHeal(any()))
             .thenReturn(RemoteCiHealingService.CiHealingResult.builder()
-                .status(CiCheckStatus.PASSED).headSha("sha-1").turnsUsed(1).summary("CI passed").build())
+                .status(CiCheckStatus.PASSED).headSha(CommitSha.of("sha-1")).turnsUsed(1).summary("CI passed").build())
             .thenReturn(RemoteCiHealingService.CiHealingResult.builder()
-                .status(CiCheckStatus.PASSED).headSha("sha-2").turnsUsed(0).summary("Re-verified").build());
+                .status(CiCheckStatus.PASSED).headSha(CommitSha.of("sha-2")).turnsUsed(0).summary("Re-verified").build());
 
         SonarCloudRemediationService sonarService = mock(SonarCloudRemediationService.class);
         when(sonarService.remediateIfNeeded(any())).thenReturn(
             SonarCloudRemediationService.SonarRemediationResult.builder()
-                .passed(true).skipped(false).fixesApplied(1).headSha("sha-2").status("OK").summary("Sonar OK").build()
+                .passed(true).skipped(false).fixesApplied(1).headSha(CommitSha.of("sha-2")).status("OK").summary("Sonar OK").build()
         );
 
         CodeRabbitTriageService crService = mock(CodeRabbitTriageService.class);
         when(crService.triageReviews(any())).thenReturn(
             CodeRabbitTriageService.CodeRabbitTriageResult.builder()
                 .resolvedThreads(2).deferredHumanThreads(0).pushedCommit(false).humanInterventionRequired(false)
-                .headSha("sha-2").summary("Triaged").build()
+                .headSha(CommitSha.of("sha-2")).summary("Triaged").build()
         );
 
         RemoteDeliveryOrchestrator orchestrator = createOrchestrator(
@@ -126,8 +129,8 @@ class RemoteDeliveryOrchestratorTest {
         assertThat(outcome.ciRemediationTurns()).isEqualTo(1);
         assertThat(outcome.sonarFixesApplied()).isEqualTo(1);
         assertThat(outcome.resolvedThreads()).isEqualTo(2);
-        assertThat(outcome.initialPrSha()).isEqualTo("sha-1");
-        assertThat(outcome.finalCommitSha()).isEqualTo("sha-2");
+        assertThat(outcome.initialPrSha()).contains(CommitSha.of("sha-1"));
+        assertThat(outcome.finalCommitSha()).contains(CommitSha.of("sha-2"));
         assertThat(outcome.remoteRemediationTurns()).isEqualTo(2);
         assertThat(outcome.triggerSources()).containsExactlyInAnyOrder("REMOTE_CI", "SONAR", "CODERABBIT");
         assertThat(outcome.summaryMessage()).contains("awaiting human review and merge");
@@ -152,16 +155,16 @@ class RemoteDeliveryOrchestratorTest {
 
         RemoteCiHealingService ciService = mock(RemoteCiHealingService.class);
         when(ciService.pollAndHeal(any())).thenReturn(
-            RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha("sha-1").build()
+            RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha(CommitSha.of("sha-1")).build()
         );
         SonarCloudRemediationService sonarService = mock(SonarCloudRemediationService.class);
         when(sonarService.remediateIfNeeded(any())).thenReturn(
-            SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).headSha("").build()
+            SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).build()
         );
         CodeRabbitTriageService crService = mock(CodeRabbitTriageService.class);
         when(crService.triageReviews(any())).thenReturn(
             CodeRabbitTriageService.CodeRabbitTriageResult.builder()
-                .resolvedThreads(1).deferredHumanThreads(1).humanInterventionRequired(true).headSha("sha-1").build()
+                .resolvedThreads(1).deferredHumanThreads(1).humanInterventionRequired(true).headSha(CommitSha.of("sha-1")).build()
         );
 
         RemoteDeliveryOrchestrator orchestrator = createOrchestrator(
@@ -174,8 +177,8 @@ class RemoteDeliveryOrchestratorTest {
         assertThat(outcome.deliverySucceeded()).isTrue();
         assertThat(outcome.promotedReady()).isFalse();
         assertThat(outcome.humanInterventionRequired()).isTrue();
-        assertThat(outcome.initialPrSha()).isEqualTo("sha-1");
-        assertThat(outcome.finalCommitSha()).isEqualTo("sha-1");
+        assertThat(outcome.initialPrSha()).contains(CommitSha.of("sha-1"));
+        assertThat(outcome.finalCommitSha()).contains(CommitSha.of("sha-1"));
         assertThat(outcome.triggerSources()).containsExactlyInAnyOrder("CODERABBIT", "HUMAN_OVERRIDE");
         assertThat(outcome.summaryMessage()).contains("held in Draft awaiting human intervention");
         verify(prService, never()).promoteToReadyForReview(any(), any(), any());
@@ -193,16 +196,16 @@ class RemoteDeliveryOrchestratorTest {
 
         RemoteCiHealingService ciService = mock(RemoteCiHealingService.class);
         when(ciService.pollAndHeal(any())).thenReturn(
-            RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha("sha-1").build()
+            RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha(CommitSha.of("sha-1")).build()
         );
         SonarCloudRemediationService sonarService = mock(SonarCloudRemediationService.class);
         when(sonarService.remediateIfNeeded(any())).thenReturn(
-            SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).headSha("sha-1").build()
+            SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).headSha(CommitSha.of("sha-1")).build()
         );
         CodeRabbitTriageService crService = mock(CodeRabbitTriageService.class);
         when(crService.triageReviews(any())).thenReturn(
             CodeRabbitTriageService.CodeRabbitTriageResult.builder()
-                .resolvedThreads(0).deferredHumanThreads(0).humanInterventionRequired(false).headSha("sha-1").build()
+                .resolvedThreads(0).deferredHumanThreads(0).humanInterventionRequired(false).headSha(CommitSha.of("sha-1")).build()
         );
 
         RemoteDeliveryOrchestrator orchestrator = createOrchestrator(
@@ -225,7 +228,7 @@ class RemoteDeliveryOrchestratorTest {
             .thenReturn(PullRequestRefMother.draft(91L));
         RemoteCiHealingService ciService = mock(RemoteCiHealingService.class);
         when(ciService.pollAndHeal(any())).thenReturn(
-            RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.FAILED).headSha("sha-1").turnsUsed(3).summary("CI failed").build()
+            RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.FAILED).headSha(CommitSha.of("sha-1")).turnsUsed(3).summary("CI failed").build()
         );
         SonarCloudRemediationService sonarService = mock(SonarCloudRemediationService.class);
         CodeRabbitTriageService crService = mock(CodeRabbitTriageService.class);
@@ -236,8 +239,8 @@ class RemoteDeliveryOrchestratorTest {
 
         assertThat(outcome.deliverySucceeded()).isFalse();
         assertThat(outcome.promotedReady()).isFalse();
-        assertThat(outcome.initialPrSha()).isEqualTo("sha-1");
-        assertThat(outcome.finalCommitSha()).isEqualTo("sha-1");
+        assertThat(outcome.initialPrSha()).contains(CommitSha.of("sha-1"));
+        assertThat(outcome.finalCommitSha()).contains(CommitSha.of("sha-1"));
         assertThat(outcome.remoteRemediationTurns()).isEqualTo(3);
         assertThat(outcome.triggerSources()).containsExactly("REMOTE_CI");
         assertThat(outcome.summaryMessage()).contains("CI failed");
@@ -255,7 +258,7 @@ class RemoteDeliveryOrchestratorTest {
 
         RemoteCiHealingService ciService = mock(RemoteCiHealingService.class);
         when(ciService.pollAndHeal(any())).thenReturn(
-            RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha("sha-1").build()
+            RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha(CommitSha.of("sha-1")).build()
         );
         SonarCloudRemediationService sonarService = mock(SonarCloudRemediationService.class);
         when(sonarService.remediateIfNeeded(any())).thenReturn(
@@ -271,10 +274,10 @@ class RemoteDeliveryOrchestratorTest {
         assertThat(sonarFailed.summaryMessage()).isEqualTo("Sonar ERROR");
 
         when(ciService.pollAndHeal(any()))
-            .thenReturn(RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha("sha-1").build())
-            .thenReturn(RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.FAILED).headSha("sha-2").turnsUsed(1).summary("Post-Sonar CI failed").build());
+            .thenReturn(RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha(CommitSha.of("sha-1")).build())
+            .thenReturn(RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.FAILED).headSha(CommitSha.of("sha-2")).turnsUsed(1).summary("Post-Sonar CI failed").build());
         when(sonarService.remediateIfNeeded(any())).thenReturn(
-            SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).fixesApplied(1).headSha("sha-2").build()
+            SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).fixesApplied(1).headSha(CommitSha.of("sha-2")).build()
         );
         RemoteDeliveryOutcome postSonarFailed = orchestrator.deliver(createRequest(false, ""));
         assertThat(postSonarFailed.deliverySucceeded()).isFalse();
@@ -294,20 +297,20 @@ class RemoteDeliveryOrchestratorTest {
 
         RemoteCiHealingService ciService = mock(RemoteCiHealingService.class);
         when(ciService.pollAndHeal(any()))
-            .thenReturn(RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha("sha-1").build())
-            .thenReturn(RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha("sha-3").turnsUsed(1).build());
+            .thenReturn(RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha(CommitSha.of("sha-1")).build())
+            .thenReturn(RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha(CommitSha.of("sha-3")).turnsUsed(1).build());
 
         SonarCloudRemediationService sonarService = mock(SonarCloudRemediationService.class);
         when(sonarService.remediateIfNeeded(any()))
-            .thenReturn(SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).fixesApplied(0).headSha("sha-1").build())
+            .thenReturn(SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).fixesApplied(0).headSha(CommitSha.of("sha-1")).build())
             .thenReturn(SonarCloudRemediationService.SonarRemediationResult.builder().passed(false).fixesApplied(1).summary("Post-CR Sonar failed").build())
-            .thenReturn(SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).fixesApplied(0).headSha("sha-1").build())
-            .thenReturn(SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).fixesApplied(1).headSha("sha-3").build());
+            .thenReturn(SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).fixesApplied(0).headSha(CommitSha.of("sha-1")).build())
+            .thenReturn(SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).fixesApplied(1).headSha(CommitSha.of("sha-3")).build());
 
         CodeRabbitTriageService crService = mock(CodeRabbitTriageService.class);
         when(crService.triageReviews(any())).thenReturn(
             CodeRabbitTriageService.CodeRabbitTriageResult.builder()
-                .resolvedThreads(1).deferredHumanThreads(0).pushedCommit(true).headSha("sha-3").build()
+                .resolvedThreads(1).deferredHumanThreads(0).pushedCommit(true).headSha(CommitSha.of("sha-3")).build()
         );
 
         String sonarEnabledYaml = "agent:\n  delivery:\n    sonar:\n      enabled: true\n";
@@ -321,13 +324,13 @@ class RemoteDeliveryOrchestratorTest {
         assertThat(postCrSonarFail.summaryMessage()).isEqualTo("Post-CR Sonar failed");
 
         when(ciService.pollAndHeal(any()))
-            .thenReturn(RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha("sha-1").build())
-            .thenReturn(RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha("sha-3").build());
+            .thenReturn(RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha(CommitSha.of("sha-1")).build())
+            .thenReturn(RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha(CommitSha.of("sha-3")).build());
         RemoteDeliveryOutcome fullPass = orchestrator.deliver(createRequest(false, sonarEnabledYaml));
         assertThat(fullPass.deliverySucceeded()).isTrue();
         assertThat(fullPass.promotedReady()).isTrue();
-        assertThat(fullPass.initialPrSha()).isEqualTo("sha-1");
-        assertThat(fullPass.finalCommitSha()).isEqualTo("sha-3");
+        assertThat(fullPass.initialPrSha()).contains(CommitSha.of("sha-1"));
+        assertThat(fullPass.finalCommitSha()).contains(CommitSha.of("sha-3"));
         assertThat(fullPass.remoteRemediationTurns()).isEqualTo(2);
         assertThat(fullPass.triggerSources()).containsExactlyInAnyOrder("SONAR", "CODERABBIT");
     }
@@ -343,15 +346,15 @@ class RemoteDeliveryOrchestratorTest {
         when(prService.promoteToReadyForReview(any(), any(), eq(draftPr))).thenReturn(true);
         RemoteCiHealingService ciService = mock(RemoteCiHealingService.class);
         when(ciService.pollAndHeal(any())).thenReturn(
-            RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha("sha-1").build()
+            RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha(CommitSha.of("sha-1")).build()
         );
         SonarCloudRemediationService sonarService = mock(SonarCloudRemediationService.class);
         when(sonarService.remediateIfNeeded(any())).thenReturn(
-            SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).headSha("sha-1").build()
+            SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).headSha(CommitSha.of("sha-1")).build()
         );
         CodeRabbitTriageService crService = mock(CodeRabbitTriageService.class);
         when(crService.triageReviews(any())).thenReturn(
-            CodeRabbitTriageService.CodeRabbitTriageResult.builder().headSha("sha-1").build()
+            CodeRabbitTriageService.CodeRabbitTriageResult.builder().headSha(CommitSha.of("sha-1")).build()
         );
 
         RemoteDeliveryOrchestrator orchestrator = createOrchestrator(
@@ -365,8 +368,8 @@ class RemoteDeliveryOrchestratorTest {
         RemoteDeliveryOutcome outcome = orchestrator.deliver(requestWithNullConfig);
 
         assertThat(outcome.deliverySucceeded()).isTrue();
-        assertThat(outcome.initialPrSha()).isEqualTo("sha-1");
-        assertThat(outcome.finalCommitSha()).isEqualTo("sha-1");
+        assertThat(outcome.initialPrSha()).contains(CommitSha.of("sha-1"));
+        assertThat(outcome.finalCommitSha()).contains(CommitSha.of("sha-1"));
     }
 
     @Test
@@ -379,15 +382,15 @@ class RemoteDeliveryOrchestratorTest {
             .thenReturn(PullRequestRefMother.draft(94L));
         RemoteCiHealingService ciService = mock(RemoteCiHealingService.class);
         when(ciService.pollAndHeal(any()))
-            .thenReturn(RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha("sha-1").build())
-            .thenReturn(RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.FAILED).headSha("sha-3").summary("Post-CR CI failed").build());
+            .thenReturn(RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha(CommitSha.of("sha-1")).build())
+            .thenReturn(RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.FAILED).headSha(CommitSha.of("sha-3")).summary("Post-CR CI failed").build());
         SonarCloudRemediationService sonarService = mock(SonarCloudRemediationService.class);
         when(sonarService.remediateIfNeeded(any())).thenReturn(
-            SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).headSha("sha-1").build()
+            SonarCloudRemediationService.SonarRemediationResult.builder().passed(true).headSha(CommitSha.of("sha-1")).build()
         );
         CodeRabbitTriageService crService = mock(CodeRabbitTriageService.class);
         when(crService.triageReviews(any())).thenReturn(
-            CodeRabbitTriageService.CodeRabbitTriageResult.builder().resolvedThreads(1).pushedCommit(true).headSha("sha-3").build()
+            CodeRabbitTriageService.CodeRabbitTriageResult.builder().resolvedThreads(1).pushedCommit(true).headSha(CommitSha.of("sha-3")).build()
         );
 
         TaskPersistenceService failingPersistence = mock(TaskPersistenceService.class);
@@ -405,6 +408,35 @@ class RemoteDeliveryOrchestratorTest {
         assertThat(outcome.deliverySucceeded()).isFalse();
         assertThat(outcome.promotedReady()).isFalse();
         assertThat(outcome.summaryMessage()).isEqualTo("Post-CR CI failed");
+    }
+
+    @Test
+    @DisplayName("Given null required DeliveryRequest fields - when building - then fails fast with NullPointerException")
+    void givenNullRequiredDeliveryRequestFields_whenBuilding_thenFailsFast() {
+        WorktreeState state = WorktreeStateMother.builder("TASK-88")
+            .branch(BranchName.of("feature/TASK-88"))
+            .worktreePath(tempDir)
+            .build();
+        var missingRepoRoot = RemoteDeliveryOrchestrator.DeliveryRequest.builder()
+            .worktreePath(tempDir)
+            .state(state);
+        assertThatThrownBy(missingRepoRoot::build)
+            .isInstanceOf(NullPointerException.class)
+            .hasMessageContaining("repoRoot");
+
+        var missingWorktreePath = RemoteDeliveryOrchestrator.DeliveryRequest.builder()
+            .repoRoot(tempDir)
+            .state(state);
+        assertThatThrownBy(missingWorktreePath::build)
+            .isInstanceOf(NullPointerException.class)
+            .hasMessageContaining("worktreePath");
+
+        var missingState = RemoteDeliveryOrchestrator.DeliveryRequest.builder()
+            .repoRoot(tempDir)
+            .worktreePath(tempDir);
+        assertThatThrownBy(missingState::build)
+            .isInstanceOf(NullPointerException.class)
+            .hasMessageContaining("state");
     }
 
     private GitWorktreeService mockGitPreconditions() {
@@ -478,15 +510,16 @@ class RemoteDeliveryOrchestratorTest {
             .branch(BranchName.of("feature/TASK-88"))
             .worktreePath(tempDir)
             .build();
-        return RemoteDeliveryOrchestrator.DeliveryRequest.builder()
+        RemoteDeliveryOrchestrator.DeliveryRequest request = RemoteDeliveryOrchestrator.DeliveryRequest.builder()
             .repoRoot(tempDir)
             .worktreePath(tempDir)
             .state(state)
             .instruction("Add health check")
-            .baseCommit("abc123")
-            .targetDir("target-agent")
+            .baseCommit(CommitSha.of("abc123"))
             .offline(offline)
             .config(config)
             .build();
+        assertThat(request.targetDir()).isEqualTo(TargetDir.DEFAULT);
+        return request;
     }
 }

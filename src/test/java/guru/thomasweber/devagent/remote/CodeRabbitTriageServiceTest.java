@@ -8,6 +8,8 @@ import guru.thomasweber.devagent.cognitive.CodeRabbitTriageAiService;
 import guru.thomasweber.devagent.cognitive.RemoteRemediationAiService;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.ReviewTriageAction;
 import guru.thomasweber.devagent.model.ReviewTriageDecision;
 import guru.thomasweber.devagent.testutil.ArchitecturalRecordMother;
@@ -133,7 +135,7 @@ class CodeRabbitTriageServiceTest {
         when(adrRetriever.retrieveTopAdrs(any(), anyString(), anyInt())).thenReturn(List.of(ArchitecturalRecordMother.adr003()));
         when(adrRetriever.formatAdrs(any())).thenReturn("[ADR-003]");
         PrePushChangeVerifier verifier = mock(PrePushChangeVerifier.class);
-        when(verifier.verifyChanges(eq(tempDir), eq(TargetDir.DEFAULT), eq("sha-1"), anyString()))
+        when(verifier.verifyChanges(any(PrePushChangeVerifier.VerificationRequest.class)))
             .thenReturn(true);
 
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
@@ -153,7 +155,7 @@ class CodeRabbitTriageServiceTest {
         assertThat(result.deferredHumanThreads()).isEqualTo(2);
         assertThat(result.humanInterventionRequired()).isTrue();
         assertThat(result.pushedCommit()).isTrue();
-        assertThat(result.headSha()).isEqualTo("sha-2");
+        assertThat(result.headSha()).contains(CommitSha.of("sha-2"));
 
         verify(worktreeService, times(1)).pushBranch(tempDir, "feature/TASK-42");
         ArgumentCaptor<GitHubDtos.GraphQlRequest> replyCaptor = ArgumentCaptor.forClass(GitHubDtos.GraphQlRequest.class);
@@ -270,7 +272,7 @@ class CodeRabbitTriageServiceTest {
         AdrContextRetriever adrRetriever = mock(AdrContextRetriever.class);
         when(adrRetriever.formatAdrs(any())).thenReturn("No ADRs");
         PrePushChangeVerifier verifier = mock(PrePushChangeVerifier.class);
-        when(verifier.verifyChanges(eq(tempDir), eq(TargetDir.DEFAULT), eq("sha-1"), anyString()))
+        when(verifier.verifyChanges(any(PrePushChangeVerifier.VerificationRequest.class)))
             .thenReturn(false);
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
 
@@ -390,7 +392,7 @@ class CodeRabbitTriageServiceTest {
     @DisplayName("Given CodeRabbit initial NOT_DETECTED then COMPLETED and ACCEPT_AND_FIX no-changes - when triageReviews runs - then waits startup grace and defers")
     void givenStartupGraceAndAcceptFixNoChanges_whenTriageRuns_thenHandlesCleanly() {
         CodeRabbitGraphQlGateway gateway = mock(CodeRabbitGraphQlGateway.class);
-        when(gateway.inspectPresence(any(), eq("tok"), eq(42L), eq("sha-1")))
+        when(gateway.inspectPresence(any(), eq("tok"), eq(42L), eq(CommitSha.of("sha-1"))))
             .thenReturn(CodeRabbitGraphQlGateway.CodeRabbitPresenceState.NOT_DETECTED)
             .thenReturn(CodeRabbitGraphQlGateway.CodeRabbitPresenceState.COMPLETED);
         when(gateway.fetchAllReviewThreads(any(), eq("tok"), eq(42L)))
@@ -403,7 +405,7 @@ class CodeRabbitTriageServiceTest {
         AdrContextRetriever adrRetriever = mock(AdrContextRetriever.class);
         when(adrRetriever.formatAdrs(any())).thenReturn("ADRs");
         PrePushChangeVerifier verifier = mock(PrePushChangeVerifier.class);
-        when(verifier.verifyChanges(eq(tempDir), eq(TargetDir.DEFAULT), eq("sha-1"), anyString()))
+        when(verifier.verifyChanges(any(PrePushChangeVerifier.VerificationRequest.class)))
             .thenReturn(true);
 
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
@@ -430,7 +432,7 @@ class CodeRabbitTriageServiceTest {
     @DisplayName("Given rebuttal already citing ADR, blank citedAdrId, and blank file path on ACCEPT_AND_FIX - when triaged - then avoids duplicate ADR tag and uses workspace commit fallback")
     void givenAlreadyCitedAdrAndBlankPathFix_whenTriaged_thenFormatsCleanly() {
         CodeRabbitGraphQlGateway gateway = mock(CodeRabbitGraphQlGateway.class);
-        when(gateway.inspectPresence(any(), eq("tok"), eq(42L), eq("sha-1")))
+        when(gateway.inspectPresence(any(), eq("tok"), eq(42L), eq(CommitSha.of("sha-1"))))
             .thenReturn(CodeRabbitGraphQlGateway.CodeRabbitPresenceState.COMPLETED);
         when(gateway.fetchAllReviewThreads(any(), eq("tok"), eq(42L)))
             .thenReturn(List.of(
@@ -458,7 +460,7 @@ class CodeRabbitTriageServiceTest {
         AdrContextRetriever adrRetriever = mock(AdrContextRetriever.class);
         when(adrRetriever.formatAdrs(any())).thenReturn("ADRs");
         PrePushChangeVerifier verifier = mock(PrePushChangeVerifier.class);
-        when(verifier.verifyChanges(eq(tempDir), eq(TargetDir.DEFAULT), eq("sha-1"), anyString()))
+        when(verifier.verifyChanges(any(PrePushChangeVerifier.VerificationRequest.class)))
             .thenReturn(true);
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         when(worktreeService.commitChanges(tempDir, "fix(review): address review finding in workspace")).thenReturn(true);
@@ -478,7 +480,7 @@ class CodeRabbitTriageServiceTest {
 
         assertThat(result.resolvedThreads()).isEqualTo(3);
         assertThat(result.pushedCommit()).isTrue();
-        assertThat(result.headSha()).isEqualTo("sha-9");
+        assertThat(result.headSha()).contains(CommitSha.of("sha-9"));
         verify(gateway).replyAndResolveThread(
             any(), eq("tok"), eq("T-1"),
             argThat(body -> body.contains("Applied code fix and verified locally."))
@@ -569,17 +571,18 @@ class CodeRabbitTriageServiceTest {
     }
 
     private CodeRabbitTriageService.CodeRabbitTriageRequest createRequest(DevAgentConfig config) {
-        return CodeRabbitTriageService.CodeRabbitTriageRequest.builder()
+        CodeRabbitTriageService.CodeRabbitTriageRequest request = CodeRabbitTriageService.CodeRabbitTriageRequest.builder()
             .repoRoot(tempDir)
             .worktreePath(tempDir)
             .coordinate(GitHubCoordinateMother.githubCom())
             .token("tok")
             .pullRequest(PullRequestRefMother.ready(42L))
-            .branch("feature/TASK-42")
-            .headSha("sha-1")
+            .branch(BranchName.of("feature/TASK-42"))
+            .headSha(CommitSha.of("sha-1"))
             .rulesContext("Rules")
-            .targetDir("target-agent")
             .deliveryConfig(config.delivery())
             .build();
+        assertThat(request.targetDir()).isEqualTo(TargetDir.DEFAULT);
+        return request;
     }
 }

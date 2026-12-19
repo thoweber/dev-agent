@@ -14,15 +14,16 @@ import guru.thomasweber.devagent.model.PullRequestRef;
 import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
 import guru.thomasweber.devagent.model.ReviewTriageAction;
 import guru.thomasweber.devagent.model.ReviewTriageDecision;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TokenDeltaEvent;
 import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
-import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.testutil.PullRequestRefMother;
 import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import guru.thomasweber.devagent.tool.CodeWorkspaceTools;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
+import guru.thomasweber.devagent.workspace.TargetDir;
 import guru.thomasweber.devagent.workspace.ProcessResult;
 import guru.thomasweber.devagent.workspace.SubprocessExecutor;
 import guru.thomasweber.devagent.workspace.UiEventDispatcher;
@@ -135,7 +136,7 @@ class RemoteDeliveryPipelineIT {
         mockAiSuccess();
         DevAgentConfig config = buildTestDeliveryConfig();
         WorktreeState initialState = WorktreeStateMother.builder("TASK-IT-501")
-            .branch(BranchName.of(fixture.allocation().branch()))
+            .branch(fixture.allocation().branch())
             .worktreePath(fixture.allocation().worktreePath())
             .build();
 
@@ -147,8 +148,8 @@ class RemoteDeliveryPipelineIT {
                     .worktreePath(fixture.allocation().worktreePath())
                     .state(initialState)
                     .instruction("Add metrics endpoint")
-                    .baseCommit(fixture.allocation().baseCommit())
-                    .targetDir("target-agent")
+                    .baseCommit(fixture.allocation().baseCommit().orElse(null))
+                    .targetDir(TargetDir.DEFAULT)
                     .offline(false)
                     .config(config)
                     .build()
@@ -183,7 +184,7 @@ class RemoteDeliveryPipelineIT {
         mockAiSuccess();
         DevAgentConfig config = buildTestDeliveryConfig();
         WorktreeState initialState = WorktreeStateMother.builder("TASK-IT-502")
-            .branch(BranchName.of(fixture.allocation().branch()))
+            .branch(fixture.allocation().branch())
             .worktreePath(fixture.allocation().worktreePath())
             .build();
 
@@ -195,8 +196,8 @@ class RemoteDeliveryPipelineIT {
                     .worktreePath(fixture.allocation().worktreePath())
                     .state(initialState)
                     .instruction("Add health endpoint")
-                    .baseCommit(fixture.allocation().baseCommit())
-                    .targetDir("target-agent")
+                    .baseCommit(fixture.allocation().baseCommit().orElse(null))
+                    .targetDir(TargetDir.DEFAULT)
                     .offline(false)
                     .config(config)
                     .build()
@@ -495,12 +496,12 @@ class RemoteDeliveryPipelineIT {
         uiEventDispatcher.registerSink(sink);
         try {
             uiEvents.fire(UiEvent.tokenDelta(
-                "TASK-CDI-1", "CODER", "qwen", "token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234"
+                TaskId.of("TASK-CDI-1"), "CODER", "qwen", "token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234"
             ));
             assertThat(observed)
                 .singleElement()
                 .isInstanceOfSatisfying(TokenDeltaEvent.class, token -> {
-                    assertThat(token.taskId()).isEqualTo("TASK-CDI-1");
+                    assertThat(token.taskId()).isEqualTo(TaskId.of("TASK-CDI-1"));
                     assertThat(token.deltaText()).contains("***REDACTED").doesNotContain("ghp_1234567890");
                 });
         } finally {

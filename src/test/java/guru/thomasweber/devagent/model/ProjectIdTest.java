@@ -95,4 +95,17 @@ class ProjectIdTest {
         ProjectId restored = mapper.readValue(json, ProjectId.class);
         assertThat(restored).isEqualTo(original);
     }
+
+    @Test
+    @DisplayName("Given blank, UUID, or coordinate string - when parseOrFromCoordinate called - then resolves deterministic ProjectId")
+    void testParseOrFromCoordinate() {
+        ProjectId unknown = ProjectId.fromCoordinate("unknown");
+        assertThat(ProjectId.parseOrFromCoordinate("")).isEqualTo(unknown);
+        assertThat(ProjectId.parseOrFromCoordinate("   ")).isEqualTo(unknown);
+
+        ProjectId expected = ProjectId.fromCoordinate("github.com/thoweber/dev-agent");
+        assertThat(ProjectId.parseOrFromCoordinate(expected.idString())).isEqualTo(expected);
+        assertThat(ProjectId.parseOrFromCoordinate("  " + expected.idString() + "  ")).isEqualTo(expected);
+        assertThat(ProjectId.parseOrFromCoordinate("github.com/thoweber/dev-agent")).isEqualTo(expected);
+    }
 }

@@ -2,7 +2,6 @@ package guru.thomasweber.devagent.cli;
 
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
-import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.ChatMessage;
 import guru.thomasweber.devagent.model.ImplementationPlan;
 import guru.thomasweber.devagent.model.Pid;
@@ -137,11 +136,10 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
         }
 
         TaskId generatedTaskId = generateTaskId();
-        String taskId = generatedTaskId.value();
-        String targetDir = config.build().backend().targetDir();
+        TargetDir targetDir = TargetDir.of(config.build().backend().targetDir());
         WorktreeAllocation allocation = worktreeService.allocateWorktree(
             repoRoot,
-            taskId,
+            generatedTaskId,
             instruction,
             config.isolation(),
             targetDir
@@ -156,7 +154,7 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
             .status(TaskStatus.PLANNING)
             .pid(Pid.of(currentProcess.pid()))
             .pidStartedAt(currentProcess.startedAt().orElse(Instant.EPOCH))
-            .branch(BranchName.of(allocation.branch()))
+            .branch(allocation.branch())
             .worktreePath(allocation.worktreePath())
             .startedAt(now)
             .updatedAt(now)
@@ -181,7 +179,7 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
     ) {
         lifecycleCoordinator.persistTaskRun(initialState, allocation, instruction);
         int verbosityCount = getVerbosityCount();
-        long childPid = workerLauncher.launchWorker(repoRoot, allocation.taskId(), instruction, verbosityCount, offline);
+        long childPid = workerLauncher.launchWorker(repoRoot, allocation.taskId().value(), instruction, verbosityCount, offline);
         Optional<WorktreeState> currentSocket = socketService.readState(repoRoot, allocation.taskId());
         boolean stillInitialPlanning = currentSocket
             .map(state -> state.status() == TaskStatus.PLANNING && Objects.equals(state.pid(), initialState.pid()))
@@ -213,7 +211,7 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
         Path repoRoot,
         WorktreeAllocation allocation,
         WorktreeState initialState,
-        String targetDir,
+        TargetDir targetDir,
         DevAgentConfig config
     ) {
         WorktreeState terminalState = lifecycleCoordinator.execute(
@@ -223,7 +221,7 @@ public class FeatureCommand extends BaseAgentCommand implements Callable<Integer
                 .initialState(initialState)
                 .allocation(allocation)
                 .instruction(instruction)
-                .targetDir(TargetDir.of(targetDir))
+                .targetDir(targetDir)
                 .autoPruneOnComplete(config.isolation().autoPruneOnComplete())
                 .autoApprove(yes)
                 .offline(offline)

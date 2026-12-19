@@ -3,7 +3,11 @@ package guru.thomasweber.devagent.entity;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.CommitSha;
+import guru.thomasweber.devagent.model.Pid;
 import guru.thomasweber.devagent.model.ProjectId;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStateChangeEvent;
 import guru.thomasweber.devagent.model.TaskStatus;
@@ -18,10 +22,8 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 class TaskPersistenceServiceTest {
@@ -29,11 +31,20 @@ class TaskPersistenceServiceTest {
     private final TaskPersistenceService service = new TaskPersistenceService();
 
     @Test
-    @DisplayName("Given null entity - toDomain throws NullPointerException")
-    void testToDomainNull() {
-        assertThatThrownBy(() -> service.toDomain(null))
-            .isInstanceOf(NullPointerException.class)
-            .hasMessageContaining("entity");
+    @DisplayName("Given blank projectId in TaskRunEntity - toDomain falls back to unknown ProjectId")
+    void testToDomainBlankProjectId() {
+        TaskRunEntity entity = new TaskRunEntity();
+        entity.id = 101L;
+        entity.projectId = "  ";
+        entity.taskId = "TASK-BLANK-PROJ";
+        entity.status = TaskStatus.PLANNING;
+        entity.currentPhase = "PLANNING";
+
+        TaskRun domain = service.toDomain(entity);
+
+        assertThat(domain.projectId()).isEqualTo(ProjectId.fromCoordinate("unknown"));
+        assertThat(domain.taskId()).isEqualTo(TaskId.of("TASK-BLANK-PROJ"));
+        assertThat(domain.baseCommit()).isEmpty();
     }
 
     @Test
@@ -70,14 +81,14 @@ class TaskPersistenceServiceTest {
 
         assertThat(domain).isNotNull();
         assertThat(domain.id()).isEqualTo(100L);
-        assertThat(domain.projectId()).isEqualTo("org/repo");
-        assertThat(domain.taskId()).isEqualTo("TASK-ENTITY-1");
+        assertThat(domain.projectId()).isEqualTo(ProjectId.fromCoordinate("org/repo"));
+        assertThat(domain.taskId()).isEqualTo(TaskId.of("TASK-ENTITY-1"));
         assertThat(domain.status()).isEqualTo(TaskStatus.GREEN_PATCH);
         assertThat(domain.currentPhase()).isEqualTo("GREEN_PATCH");
-        assertThat(domain.branch()).isEqualTo("feature/TASK-ENTITY-1");
-        assertThat(domain.baseCommit()).isEqualTo("c0ffee");
+        assertThat(domain.branch()).isEqualTo(BranchName.of("feature/TASK-ENTITY-1"));
+        assertThat(domain.baseCommit()).contains(CommitSha.of("c0ffee"));
         assertThat(domain.checkpointStash()).isEqualTo("stash@{1}");
-        assertThat(domain.pid()).isEqualTo(4242L);
+        assertThat(domain.pid()).isEqualTo(Pid.of(4242L));
         assertThat(domain.retryCount()).isEqualTo(1);
         assertThat(domain.userStory()).isEqualTo("User story");
         assertThat(domain.approvedPlanJson()).isEqualTo("{}");
@@ -93,13 +104,13 @@ class TaskPersistenceServiceTest {
     void testPanacheUninitializedGracefulDefaults() {
         ProjectId projectId = ProjectId.fromCoordinate("github.com/org/repo");
 
-        Optional<TaskRun> opt = service.findByProjectAndTask(projectId, "TASK-1");
+        Optional<TaskRun> opt = service.findByProjectAndTask(projectId, TaskId.of("TASK-1"));
         assertThat(opt).isEmpty();
 
         List<TaskRun> candidates = service.findActiveCandidates(projectId);
         assertThat(candidates).isEmpty();
 
-        long count = service.countByProject("github.com/org/repo");
+        long count = service.countByProject(projectId);
         assertThat(count).isZero();
     }
 
@@ -153,9 +164,12 @@ class TaskPersistenceServiceTest {
             mockedTask.when(() -> TaskRunEntity.findByProjectAndTask("org/repo", "TASK-1"))
                 .thenReturn(entity);
 
-            ProjectId projectId = ProjectId.fromCoordinate("github.com/org/repo");
-            assertThat(service.findByProjectAndTask("org/repo", "TASK-1")).isPresent();
-            assertThat(service.findByProjectAndTask(projectId, "TASK-1")).isEmpty(); // different coordinate
+            ProjectId otherProjectId = ProjectId.fromCoordinate("github.com/org/repo");
+            assertThat(service.findByProjectAndTask(ProjectId.fromCoordinate("org/repo"), TaskId.of("TASK-1"))).isEmpty();
+            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask(ProjectId.fromCoordinate("org/repo").idString(), "TASK-1"))
+                .thenReturn(entity);
+            assertThat(service.findByProjectAndTask(ProjectId.fromCoordinate("org/repo"), TaskId.of("TASK-1"))).isPresent();
+            assertThat(service.findByProjectAndTask(otherProjectId, TaskId.of("TASK-1"))).isEmpty(); // different coordinate
         }
     }
 
@@ -163,9 +177,10 @@ class TaskPersistenceServiceTest {
     @DisplayName("Given recordStateChange with new and existing entities - persists changes and audit steps")
     void testRecordStateChange() {
         Instant now = Instant.parse("2026-10-25T12:00:00Z");
+        ProjectId orgRepo = ProjectId.fromCoordinate("org/repo");
         TaskStateChangeEvent event = TaskStateChangeEvent.builder()
-            .projectId("org/repo")
-            .taskId("TASK-1")
+            .projectId(orgRepo)
+            .taskId(TaskId.of("TASK-1"))
             .newStatus(TaskStatus.RED_TEST)
             .phaseName("RED_TEST")
             .stepSummary("Red test phase started")
@@ -174,15 +189,15 @@ class TaskPersistenceServiceTest {
 
         try (MockedStatic<TaskRunEntity> mockedTask = mockStatic(TaskRunEntity.class)) {
             // Case 1: Entity does not exist yet (new entity)
-            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask("org/repo", "TASK-1"))
+            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask(orgRepo.idString(), "TASK-1"))
                 .thenReturn(null);
 
             SanitizedOutput summary = new SanitizedOutput("Sanitized summary text");
             TaskRun created = service.recordStateChange(event, summary);
 
             assertThat(created).isNotNull();
-            assertThat(created.projectId()).isEqualTo("org/repo");
-            assertThat(created.taskId()).isEqualTo("TASK-1");
+            assertThat(created.projectId()).isEqualTo(ProjectId.fromCoordinate("org/repo"));
+            assertThat(created.taskId()).isEqualTo(TaskId.of("TASK-1"));
             assertThat(created.status()).isEqualTo(TaskStatus.RED_TEST);
             assertThat(created.currentPhase()).isEqualTo("RED_TEST");
             assertThat(created.steps()).hasSize(1);
@@ -201,7 +216,7 @@ class TaskPersistenceServiceTest {
             existing.updatedAt = now;
             existing.steps = null;
 
-            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask("org/repo", "TASK-1"))
+            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask(orgRepo.idString(), "TASK-1"))
                 .thenReturn(existing);
 
             TaskRun updated = service.recordStateChange(event, new SanitizedOutput("   "));
@@ -218,7 +233,7 @@ class TaskPersistenceServiceTest {
             existing.taskId = "TASK-1";
             existing.steps = null;
 
-            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask("org/repo", "TASK-1"))
+            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask(orgRepo.idString(), "TASK-1"))
                 .thenReturn(existing);
 
             TaskRun updated = service.recordStateChange(event, new SanitizedOutput("Valid step summary"));
@@ -231,14 +246,15 @@ class TaskPersistenceServiceTest {
     @DisplayName("Given saveTask with new and existing domain objects - handles timestamps and persists")
     void testSaveTask() {
         Instant now = Instant.parse("2026-10-25T14:00:00Z");
+        ProjectId orgRepo = ProjectId.fromCoordinate("org/repo");
         TaskRun domainWithTimestamps = TaskRunMother.builder("TASK-2")
-            .projectId("org/repo")
+            .projectId(orgRepo)
             .status(TaskStatus.GREEN_PATCH)
             .currentPhase("GREEN")
-            .branch("feature/TASK-2")
-            .baseCommit("abc1234")
+            .branch(BranchName.of("feature/TASK-2"))
+            .baseCommit(CommitSha.of("abc1234"))
             .checkpointStash("stash@{0}")
-            .pid(9999L)
+            .pid(Pid.of(9999L))
             .retryCount(2)
             .createdAt(now)
             .updatedAt(now)
@@ -248,15 +264,15 @@ class TaskPersistenceServiceTest {
 
         try (MockedStatic<TaskRunEntity> mockedTask = mockStatic(TaskRunEntity.class)) {
             // Case 1: Entity does not exist yet (create new)
-            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask("org/repo", "TASK-2"))
+            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask(orgRepo.idString(), "TASK-2"))
                 .thenReturn(null);
 
             TaskRun saved = service.saveTask(domainWithTimestamps);
             assertThat(saved).isNotNull();
-            assertThat(saved.projectId()).isEqualTo("org/repo");
-            assertThat(saved.taskId()).isEqualTo("TASK-2");
+            assertThat(saved.projectId()).isEqualTo(orgRepo);
+            assertThat(saved.taskId()).isEqualTo(TaskId.of("TASK-2"));
             assertThat(saved.status()).isEqualTo(TaskStatus.GREEN_PATCH);
-            assertThat(saved.branch()).isEqualTo("feature/TASK-2");
+            assertThat(saved.branch()).isEqualTo(BranchName.of("feature/TASK-2"));
 
             // Also verify persistence with defaulted Instant.EPOCH timestamps
             TaskRun domainWithoutCreated = domainWithTimestamps.toBuilder().createdAt(Instant.EPOCH).build();
@@ -268,14 +284,14 @@ class TaskPersistenceServiceTest {
             // Case 2: Existing entity updated from completed domain model
             TaskRunEntity existing = new TaskRunEntity();
             existing.id = 15L;
-            existing.projectId = "org/repo";
+            existing.projectId = orgRepo.idString();
             existing.taskId = "TASK-2";
             existing.createdAt = now;
 
-            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask("org/repo", "TASK-2"))
+            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask(orgRepo.idString(), "TASK-2"))
                 .thenReturn(existing);
 
-            TaskRun domainWithoutTimestamps = TaskRunMother.completed("org/repo", "TASK-2");
+            TaskRun domainWithoutTimestamps = TaskRunMother.completed(orgRepo, "TASK-2");
 
             TaskRun savedExisting = service.saveTask(domainWithoutTimestamps);
             assertThat(savedExisting).isNotNull();
@@ -286,56 +302,44 @@ class TaskPersistenceServiceTest {
         }
     }
 
-
-
-    @Test
-    @DisplayName("Given persistEntity - handles successful persistence and defensive exception catches")
-    void testPersistEntity() {
-        TaskRunEntity mockEntity = mock(TaskRunEntity.class);
-        service.persistEntity(mockEntity);
-        verify(mockEntity).persist();
-
-        TaskRunEntity throwingEntity = mock(TaskRunEntity.class);
-        doThrow(new IllegalStateException("Panache not ready")).when(throwingEntity).persist();
-        service.persistEntity(throwingEntity);
-    }
-
     @Test
     @DisplayName("Given uninitialized entity findByProjectAndTask - recordStateChange and saveTask fall back cleanly")
     void testRecordStateChangeAndSaveTaskPanacheExceptions() {
+        ProjectId orgRepo = ProjectId.fromCoordinate("org/repo");
         TaskStateChangeEvent event = TaskStateChangeEvent.builder()
-            .projectId("org/repo")
-            .taskId("TASK-EX")
+            .projectId(orgRepo)
+            .taskId(TaskId.of("TASK-EX"))
             .newStatus(TaskStatus.RED_TEST)
             .phaseName("RED_TEST")
             .build();
 
         try (MockedStatic<TaskRunEntity> mockedTask = mockStatic(TaskRunEntity.class)) {
-            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask("org/repo", "TASK-EX"))
+            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask(orgRepo.idString(), "TASK-EX"))
                 .thenThrow(new IllegalStateException("Uninitialized Arc"));
 
             TaskRun run = service.recordStateChange(event, SanitizedOutput.empty());
             assertThat(run).isNotNull();
-            assertThat(run.taskId()).isEqualTo("TASK-EX");
+            assertThat(run.taskId()).isEqualTo(TaskId.of("TASK-EX"));
         }
 
         try (MockedStatic<TaskRunEntity> mockedTask = mockStatic(TaskRunEntity.class)) {
-            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask("org/repo", "TASK-EX"))
+            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask(orgRepo.idString(), "TASK-EX"))
                 .thenThrow(new IllegalStateException("Uninitialized Arc"));
 
-            TaskRun taskToSave = TaskRunMother.builder("TASK-EX").projectId("org/repo").build();
+            TaskRun taskToSave = TaskRunMother.builder("TASK-EX").projectId(orgRepo).build();
             TaskRun saved = service.saveTask(taskToSave);
             assertThat(saved).isNotNull();
-            assertThat(saved.taskId()).isEqualTo("TASK-EX");
+            assertThat(saved.taskId()).isEqualTo(TaskId.of("TASK-EX"));
         }
     }
 
     @Test
     @DisplayName("Given active candidate entities - findActiveCandidates maps summary without initializing lazy steps collection")
     void testFindActiveCandidatesSkipsLazySteps() {
+        ProjectId orgRepo = ProjectId.fromCoordinate("org/repo");
         TaskRunEntity candidate = new TaskRunEntity();
         candidate.id = 42L;
-        candidate.projectId = "org/repo";
+        candidate.projectId = orgRepo.idString();
         candidate.taskId = "TASK-LAZY-SAFE";
         candidate.status = TaskStatus.GREEN_PATCH;
         candidate.currentPhase = "GREEN_PATCH";
@@ -343,12 +347,12 @@ class TaskPersistenceServiceTest {
         candidate.steps = mock(List.class);
 
         try (MockedStatic<TaskRunEntity> mockedTask = mockStatic(TaskRunEntity.class)) {
-            mockedTask.when(() -> TaskRunEntity.findActiveByProject("org/repo"))
+            mockedTask.when(() -> TaskRunEntity.findActiveByProject(orgRepo.idString()))
                 .thenReturn(List.of(candidate));
 
-            List<TaskRun> results = service.findActiveCandidates("org/repo");
+            List<TaskRun> results = service.findActiveCandidates(orgRepo);
             assertThat(results).singleElement().satisfies(run -> {
-                assertThat(run.taskId()).isEqualTo("TASK-LAZY-SAFE");
+                assertThat(run.taskId()).isEqualTo(TaskId.of("TASK-LAZY-SAFE"));
                 assertThat(run.steps()).isEmpty();
             });
             verifyNoInteractions(candidate.steps);

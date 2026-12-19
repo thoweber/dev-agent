@@ -26,33 +26,42 @@ public class CognitiveCodeStepRunner {
 
     private final FullStackCodeSynthesizerAiService coderAiService;
     private final @Nullable Event<UiEvent> uiEvents;
-    private final SecretRedactionFilter secretFilter = new SecretRedactionFilter();
+    private final SecretRedactionFilter secretFilter;
 
     @Inject
     public CognitiveCodeStepRunner(
         FullStackCodeSynthesizerAiService coderAiService,
-        Event<UiEvent> uiEvents
+        Event<UiEvent> uiEvents,
+        SecretRedactionFilter secretFilter
     ) {
         this.coderAiService = coderAiService;
         this.uiEvents = uiEvents;
+        this.secretFilter = secretFilter;
+    }
+
+    public CognitiveCodeStepRunner(
+        FullStackCodeSynthesizerAiService coderAiService,
+        Event<UiEvent> uiEvents
+    ) {
+        this(coderAiService, uiEvents, new SecretRedactionFilter());
     }
 
     public CognitiveCodeStepRunner(FullStackCodeSynthesizerAiService coderAiService) {
         this.coderAiService = coderAiService;
         this.uiEvents = null;
+        this.secretFilter = new SecretRedactionFilter();
     }
 
     public void executeStep(TaskId taskId, String prompt, CognitiveContext context) {
         String phase = CognitivePhase.CODER.name();
-        String taskIdValue = taskId.value();
 
-        fireEvent(UiEvent.toolStarted(taskIdValue, phase, "FullStackCodeSynthesizerAiService", "Synthesizing TDD step"));
+        fireEvent(UiEvent.toolStarted(taskId, phase, "FullStackCodeSynthesizerAiService", "Synthesizing TDD step"));
         LlmTelemetryRecorder.startCapture();
         String output;
         Optional<LlmTelemetryRecorder.TokenTelemetry> telemetryOpt;
         try {
             output = coderAiService.executeImplementationStep(
-                taskIdValue,
+                taskId.value(),
                 ArchitectGatekeeper.sanitizeXmlPromptData(prompt, secretFilter),
                 ArchitectGatekeeper.sanitizeXmlPromptData(context.rulesContext(), secretFilter),
                 ArchitectGatekeeper.sanitizeXmlPromptData(context.formattedAdrs(), secretFilter),
@@ -65,16 +74,15 @@ public class CognitiveCodeStepRunner {
 
         if (telemetryOpt.isPresent()) {
             LlmTelemetryRecorder.TokenTelemetry telemetry = telemetryOpt.get();
-            String defaultCoder = "coder";
-            String coderModel = Objects.requireNonNullElse(telemetry.modelName(), defaultCoder);
+            String coderModel = telemetry.modelName();
             if (coderModel.isBlank()) {
-                coderModel = defaultCoder;
+                coderModel = "coder";
             }
-            fireEvent(UiEvent.cost(taskIdValue, phase, coderModel, telemetry.promptTokens(), telemetry.completionTokens()));
+            fireEvent(UiEvent.cost(taskId, CognitivePhase.CODER, coderModel, telemetry.promptTokens(), telemetry.completionTokens()));
         }
         String safeOutput = Objects.requireNonNullElse(output, "");
         if (!safeOutput.isBlank()) {
-            fireEvent(UiEvent.tokenDelta(taskIdValue, phase, "coder", safeOutput));
+            fireEvent(UiEvent.tokenDelta(taskId, phase, "coder", safeOutput));
         }
     }
 

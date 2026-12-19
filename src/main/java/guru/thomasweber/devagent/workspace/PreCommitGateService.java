@@ -4,6 +4,7 @@ import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.model.DependencyCoordinate;
 import guru.thomasweber.devagent.model.DiagnosticLevel;
 import guru.thomasweber.devagent.model.SecretScanFinding;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.model.VulnerabilityFinding;
 import io.quarkus.runtime.annotations.RegisterForReflection;
@@ -145,6 +146,6 @@ public class PreCommitGateService {
     }
 
     private void emitDiagnostic(String taskId, DiagnosticLevel level, String message) {
-        uiEvents.fire(UiEvent.diagnostic(taskId, PHASE_PRE_COMMIT, level, message));
+        uiEvents.fire(UiEvent.diagnostic(TaskId.of(taskId), PHASE_PRE_COMMIT, level, message));
     }
 }

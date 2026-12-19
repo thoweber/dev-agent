@@ -5,10 +5,13 @@ import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.entity.RetrospectivePersistenceService;
 import guru.thomasweber.devagent.model.CognitivePhase;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.CostUpdatedEvent;
 import guru.thomasweber.devagent.model.LessonRetrospective;
 import guru.thomasweber.devagent.model.MetricLog;
+import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.RuleOutcome;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.testutil.LessonRetrospectiveMother;
 import guru.thomasweber.devagent.testutil.RecordingCdiEvent;
@@ -43,13 +46,10 @@ class RetrospectiveLearningCoordinatorTest {
         return RetrospectiveDistillationService.DistillationRequest.builder()
             .repoRoot(tempDir)
             .worktreePath(tempDir)
-            .projectId("proj-1")
+            .projectId(ProjectId.fromCoordinate("proj-1"))
             .taskRunId(0L)
-            .taskId(taskId)
+            .taskId(TaskId.of(taskId))
             .prNumber(0)
-            .firstCandidateSha("")
-            .initialPrSha("")
-            .finalCommitSha("")
             .triggerSources(List.of())
             .remediationNotes(List.of())
             .config(learningConfig);
@@ -79,9 +79,9 @@ class RetrospectiveLearningCoordinatorTest {
         LessonRetrospective saved = coordinator.recordAndDistill(
             baseRequest("TASK-CLEAN-1", config.learning())
                 .taskRunId(1L)
-                .firstCandidateSha("sha1")
-                .initialPrSha("sha1")
-                .finalCommitSha("sha1")
+                .firstCandidateSha(CommitSha.of("sha1"))
+                .initialPrSha(CommitSha.of("sha1"))
+                .finalCommitSha(CommitSha.of("sha1"))
                 .internalReviewTurns(0)
                 .remoteRemediationTurns(0)
                 .build()
@@ -121,9 +121,9 @@ class RetrospectiveLearningCoordinatorTest {
         coordinator.recordAndDistill(
             baseRequest("TASK-LEARN-2", config.learning())
                 .taskRunId(1L)
-                .firstCandidateSha("sha1")
-                .initialPrSha("sha1")
-                .finalCommitSha("sha2")
+                .firstCandidateSha(CommitSha.of("sha1"))
+                .initialPrSha(CommitSha.of("sha1"))
+                .finalCommitSha(CommitSha.of("sha2"))
                 .internalReviewTurns(1)
                 .remoteRemediationTurns(0)
                 .triggerSources(List.of("ARCHITECT_GATE"))
@@ -146,7 +146,7 @@ class RetrospectiveLearningCoordinatorTest {
                 assertThat(cost.modelName()).isEqualTo("claude-sonnet-4-6");
                 assertThat(cost.promptTokens()).isEqualTo(320);
                 assertThat(cost.completionTokens()).isEqualTo(95);
-                assertThat(cost.costUsd()).isEqualByComparingTo("0.0025");
+                assertThat(cost.modelCost().usd()).isEqualByComparingTo("0.0025");
             });
     }
 
@@ -175,9 +175,9 @@ class RetrospectiveLearningCoordinatorTest {
         LessonRetrospective fallbackResult = coordinator.recordAndDistill(
             baseRequest("TASK-LEARN-ERR", config.learning())
                 .taskRunId(1L)
-                .firstCandidateSha("sha1")
-                .initialPrSha("sha1")
-                .finalCommitSha("sha2")
+                .firstCandidateSha(CommitSha.of("sha1"))
+                .initialPrSha(CommitSha.of("sha1"))
+                .finalCommitSha(CommitSha.of("sha2"))
                 .internalReviewTurns(1)
                 .build()
         );
@@ -254,7 +254,7 @@ class RetrospectiveLearningCoordinatorTest {
 
         coordinator.recordAndDistill(req);
         coordinator.recordAndDistill(req);
-        assertThat(noDbCoordinator.recordAndDistill(req).taskId()).isEqualTo("TASK-DEFAULT-META");
+        assertThat(noDbCoordinator.recordAndDistill(req).taskId()).isEqualTo(TaskId.of("TASK-DEFAULT-META"));
 
         ArgumentCaptor<MetricLog> metricCaptor = ArgumentCaptor.forClass(MetricLog.class);
         verify(persistence, times(2)).saveMetricLog(metricCaptor.capture());

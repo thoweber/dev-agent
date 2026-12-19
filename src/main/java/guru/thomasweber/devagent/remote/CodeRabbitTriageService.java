@@ -22,12 +22,18 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import lombok.Builder;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.ToString;
+import lombok.experimental.Accessors;
 import org.jboss.logging.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.Objects;
 
 
@@ -121,27 +127,55 @@ public class CodeRabbitTriageService {
         GitHubCoordinate coordinate,
         String token,
         PullRequestRef pullRequest,
-        String branch,
-        String headSha,
+        BranchName branch,
+        CommitSha headSha,
         String rulesContext,
-        String targetDir,
+        TargetDir targetDir,
         DevAgentConfig.DeliveryConfig deliveryConfig
     ) {
+        public static CodeRabbitTriageRequestBuilder builder() {
+            return new CodeRabbitTriageRequestBuilder().targetDir(TargetDir.DEFAULT);
+        }
     }
 
     @RegisterForReflection
+    @Getter
+    @Accessors(fluent = true)
+    @EqualsAndHashCode
+    @ToString
     @Builder(toBuilder = true)
-    public record CodeRabbitTriageResult(
-        int resolvedThreads,
-        int deferredHumanThreads,
-        boolean pushedCommit,
-        boolean humanInterventionRequired,
-        String headSha,
-        String summary
-    ) {
+    public static final class CodeRabbitTriageResult {
+
+        private final int resolvedThreads;
+        private final int deferredHumanThreads;
+        private final boolean pushedCommit;
+        private final boolean humanInterventionRequired;
+        private final @Nullable CommitSha headSha;
+        private final String summary;
+
+        @SuppressWarnings("java:S1144")
+        private CodeRabbitTriageResult(
+            int resolvedThreads,
+            int deferredHumanThreads,
+            boolean pushedCommit,
+            boolean humanInterventionRequired,
+            @Nullable CommitSha headSha,
+            String summary
+        ) {
+            this.resolvedThreads = resolvedThreads;
+            this.deferredHumanThreads = deferredHumanThreads;
+            this.pushedCommit = pushedCommit;
+            this.humanInterventionRequired = humanInterventionRequired;
+            this.headSha = headSha;
+            this.summary = summary;
+        }
+
+        public Optional<CommitSha> headSha() {
+            return Optional.ofNullable(headSha);
+        }
+
         public static CodeRabbitTriageResultBuilder builder() {
             return new CodeRabbitTriageResultBuilder()
-                .headSha("")
                 .summary("");
         }
     }
@@ -151,9 +185,9 @@ public class CodeRabbitTriageService {
         int deferredCount;
         boolean pushedCommit;
         boolean humanInterventionRequired;
-        String currentSha;
+        CommitSha currentSha;
 
-        TriageRunState(String initialSha) {
+        TriageRunState(CommitSha initialSha) {
             this.currentSha = initialSha;
         }
     }
@@ -278,15 +312,15 @@ public class CodeRabbitTriageService {
         VerifiedBranchPublisher.VerificationOutcome commitOutcome = branchPublisher.verifyCommitAndPush(
             VerifiedBranchPublisher.PublishRequest.builder()
                 .worktreePath(request.worktreePath())
-                .targetDir(TargetDir.of(request.targetDir()))
-                .currentSha(CommitSha.of(runState.currentSha))
+                .targetDir(request.targetDir())
+                .currentSha(runState.currentSha)
                 .formattedAdrs(formattedAdrs)
                 .commitMessage(CommitMessage.of(buildReviewCommitMessage(thread)))
-                .branch(BranchName.of(request.branch()))
+                .branch(request.branch())
                 .build()
         );
         if (commitOutcome == VerifiedBranchPublisher.VerificationOutcome.COMMITTED_AND_PUSHED) {
-            runState.currentSha = branchPublisher.resolveCurrentCommit(request.worktreePath()).value();
+            runState.currentSha = branchPublisher.resolveCurrentCommit(request.worktreePath());
             runState.pushedCommit = true;
             String reply = appendAutomatedMarker(buildReply(decision, "Applied code fix and verified locally."));
             gateway.replyAndResolveThread(request.coordinate(), request.token(), thread.threadId(), reply);
@@ -301,7 +335,7 @@ public class CodeRabbitTriageService {
         GitHubCoordinate coord,
         String token,
         long prNumber,
-        String headSha,
+        CommitSha headSha,
         Duration timeout,
         Duration pollInterval
     ) {

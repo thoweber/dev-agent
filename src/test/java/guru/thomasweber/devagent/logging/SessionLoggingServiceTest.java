@@ -63,7 +63,7 @@ class SessionLoggingServiceTest {
         SessionLoggingRequest request = SessionLoggingRequest.builder()
             .workspaceRoot(tempDir)
             .cliVerbosityCount(0)
-            .loggingConfig(configLoader.loadFromYaml("").logging())
+            .loggingSettings(SessionLoggingService.toSettings(configLoader.loadFromYaml("").logging()))
             .sessionId(SessionId.of("sess-off"))
             .commandName("status")
             .build();
@@ -85,7 +85,7 @@ class SessionLoggingServiceTest {
         SessionLoggingRequest request = SessionLoggingRequest.builder()
             .workspaceRoot(tempDir)
             .cliVerbosityCount(3)
-            .loggingConfig(configLoader.loadFromYaml("").logging())
+            .loggingSettings(SessionLoggingService.toSettings(configLoader.loadFromYaml("").logging()))
             .sessionId(SessionId.of("sess-debug-1"))
             .commandName("feature")
             .build();
@@ -132,7 +132,7 @@ class SessionLoggingServiceTest {
         SessionLoggingRequest request = SessionLoggingRequest.builder()
             .workspaceRoot(tempDir)
             .cliVerbosityCount(4)
-            .loggingConfig(configLoader.loadFromYaml("").logging())
+            .loggingSettings(SessionLoggingService.toSettings(configLoader.loadFromYaml("").logging()))
             .sessionId(SessionId.of("sess-all-1"))
             .commandName("worker")
             .build();
@@ -164,7 +164,7 @@ class SessionLoggingServiceTest {
             SessionLoggingRequest.builder()
                 .workspaceRoot(tempDir)
                 .cliVerbosityCount(1)
-                .loggingConfig(config)
+                .loggingSettings(SessionLoggingService.toSettings(config))
                 .commandName("status")
                 .build()
         );
@@ -174,7 +174,7 @@ class SessionLoggingServiceTest {
             SessionLoggingRequest.builder()
                 .workspaceRoot(tempDir)
                 .cliVerbosityCount(1)
-                .loggingConfig(config)
+                .loggingSettings(SessionLoggingService.toSettings(config))
                 .commandName("status")
                 .build()
         );
@@ -203,7 +203,7 @@ class SessionLoggingServiceTest {
             SessionLoggingRequest.builder()
                 .workspaceRoot(tempDir)
                 .cliVerbosityCount(0)
-                .loggingConfig(yamlConfig)
+                .loggingSettings(SessionLoggingService.toSettings(yamlConfig))
                 .sessionId(SessionId.of("sess-stderr"))
                 .commandName("status")
                 .build()
@@ -247,7 +247,7 @@ class SessionLoggingServiceTest {
             SessionLoggingRequest.builder()
                 .workspaceRoot(tempDir)
                 .cliVerbosityCount(0)
-                .loggingConfig(yamlConfig)
+                .loggingSettings(SessionLoggingService.toSettings(yamlConfig))
                 .sessionId(SessionId.of("sess-new"))
                 .commandName("plan")
                 .build()
@@ -278,7 +278,7 @@ class SessionLoggingServiceTest {
         SessionLoggingRequest traversalRequest = SessionLoggingRequest.builder()
             .workspaceRoot(tempDir)
             .cliVerbosityCount(1)
-            .loggingConfig(traversalConfig)
+            .loggingSettings(SessionLoggingService.toSettings(traversalConfig))
             .sessionId(SessionId.of("sess-ok"))
             .commandName("status")
             .build();
@@ -298,7 +298,7 @@ class SessionLoggingServiceTest {
         SessionLoggingRequest symlinkRequest = SessionLoggingRequest.builder()
             .workspaceRoot(tempDir)
             .cliVerbosityCount(1)
-            .loggingConfig(symlinkConfig)
+            .loggingSettings(SessionLoggingService.toSettings(symlinkConfig))
             .sessionId(SessionId.of("sess-ok"))
             .commandName("status")
             .build();
@@ -308,7 +308,7 @@ class SessionLoggingServiceTest {
         SessionLoggingRequest unsafeSessionRequest = SessionLoggingRequest.builder()
             .workspaceRoot(tempDir)
             .cliVerbosityCount(1)
-            .loggingConfig(configLoader.loadFromYaml("").logging())
+            .loggingSettings(SessionLoggingService.toSettings(configLoader.loadFromYaml("").logging()))
             .sessionId(SessionId.of("../evil"))
             .commandName("status")
             .build();
@@ -320,10 +320,12 @@ class SessionLoggingServiceTest {
         SessionLoggingRequest absSymlinkParentRequest = SessionLoggingRequest.builder()
             .workspaceRoot(tempDir)
             .cliVerbosityCount(1)
-            .loggingConfig(
-                configLoader.loadFromYaml(
-                    "agent:\n  logging:\n    enabled: true\n    dir: '" + symlinkParent.resolve("logs") + "'\n"
-                ).logging()
+            .loggingSettings(
+                SessionLoggingService.toSettings(
+                    configLoader.loadFromYaml(
+                        "agent:\n  logging:\n    enabled: true\n    dir: '" + symlinkParent.resolve("logs") + "'\n"
+                    ).logging()
+                )
             )
             .sessionId(SessionId.of("sess-abs-sym"))
             .commandName("status")
@@ -340,7 +342,7 @@ class SessionLoggingServiceTest {
             SessionLoggingRequest defaultSymlinkParentRequest = SessionLoggingRequest.builder()
                 .workspaceRoot(tempDir)
                 .cliVerbosityCount(1)
-                .loggingConfig(configLoader.loadFromYaml("").logging())
+                .loggingSettings(SessionLoggingService.toSettings(configLoader.loadFromYaml("").logging()))
                 .sessionId(SessionId.of("sess-def-sym"))
                 .commandName("status")
                 .build();
@@ -355,14 +357,14 @@ class SessionLoggingServiceTest {
         assertThat(new SessionLoggingService().activeVerbosityCount()).isZero();
         assertThat(service.activeVerbosityCount()).isZero();
         LoggingConfig defaultLogging = configLoader.loadFromYaml("").logging();
-        assertThat(service.configureSession(SessionLoggingRequest.builder().loggingConfig(defaultLogging).build()).verbosity())
+        assertThat(service.configureSession(SessionLoggingRequest.builder().loggingSettings(SessionLoggingService.toSettings(defaultLogging)).build()).verbosity())
             .isEqualTo(LogVerbosity.OFF);
 
         SessionLoggingHandle firstCollision = service.configureSession(
             SessionLoggingRequest.builder()
                 .workspaceRoot(tempDir)
                 .cliVerbosityCount(2)
-                .loggingConfig(configLoader.loadFromYaml("agent:\n  logging:\n    dir: '   '\n").logging())
+                .loggingSettings(SessionLoggingService.toSettings(configLoader.loadFromYaml("agent:\n  logging:\n    dir: '   '\n").logging()))
                 .sessionId(SessionId.of("same-id"))
                 .commandName("   ")
                 .build()
@@ -371,7 +373,7 @@ class SessionLoggingServiceTest {
             SessionLoggingRequest.builder()
                 .workspaceRoot(tempDir)
                 .cliVerbosityCount(2)
-                .loggingConfig(defaultLogging)
+                .loggingSettings(SessionLoggingService.toSettings(defaultLogging))
                 .sessionId(SessionId.of("same-id"))
                 .commandName("status")
                 .build()
@@ -383,10 +385,12 @@ class SessionLoggingServiceTest {
         SessionLoggingHandle absHandle = service.configureSession(
             SessionLoggingRequest.builder()
                 .cliVerbosityCount(1)
-                .loggingConfig(
-                    configLoader.loadFromYaml(
-                        "agent:\n  logging:\n    enabled: true\n    max-files: 0\n    dir: '" + absDir + "'\n"
-                    ).logging()
+                .loggingSettings(
+                    SessionLoggingService.toSettings(
+                        configLoader.loadFromYaml(
+                            "agent:\n  logging:\n    enabled: true\n    max-files: 0\n    dir: '" + absDir + "'\n"
+                        ).logging()
+                    )
                 )
                 .sessionId(SessionId.of("abs-1"))
                 .build()
@@ -397,8 +401,10 @@ class SessionLoggingServiceTest {
             SessionLoggingRequest.builder()
                 .workspaceRoot(tempDir)
                 .cliVerbosityCount(1)
-                .loggingConfig(
-                    configLoader.loadFromYaml("agent:\n  logging:\n    file-enabled: false\n    console-enabled: false\n").logging()
+                .loggingSettings(
+                    SessionLoggingService.toSettings(
+                        configLoader.loadFromYaml("agent:\n  logging:\n    file-enabled: false\n    console-enabled: false\n").logging()
+                    )
                 )
                 .sessionId(SessionId.of("no-sink"))
                 .build()
@@ -414,7 +420,7 @@ class SessionLoggingServiceTest {
             SessionLoggingHandle tildeHandle = service.configureSession(
                 SessionLoggingRequest.builder()
                     .cliVerbosityCount(1)
-                    .loggingConfig(configLoader.loadFromYaml("agent:\n  logging:\n    dir: '~/tilde-logs'\n").logging())
+                    .loggingSettings(SessionLoggingService.toSettings(configLoader.loadFromYaml("agent:\n  logging:\n    dir: '~/tilde-logs'\n").logging()))
                     .sessionId(SessionId.of("tilde-1"))
                     .build()
             );
@@ -423,7 +429,7 @@ class SessionLoggingServiceTest {
             SessionLoggingHandle tildeRootHandle = service.configureSession(
                 SessionLoggingRequest.builder()
                     .cliVerbosityCount(1)
-                    .loggingConfig(configLoader.loadFromYaml("agent:\n  logging:\n    dir: '~'\n").logging())
+                    .loggingSettings(SessionLoggingService.toSettings(configLoader.loadFromYaml("agent:\n  logging:\n    dir: '~'\n").logging()))
                     .sessionId(SessionId.of("tilde-root"))
                     .build()
             );
@@ -432,14 +438,14 @@ class SessionLoggingServiceTest {
             SessionLoggingHandle thirdCollision = service.configureSession(
                 SessionLoggingRequest.builder()
                     .cliVerbosityCount(1)
-                    .loggingConfig(configLoader.loadFromYaml("agent:\n  logging:\n    dir: '~'\n").logging())
+                    .loggingSettings(SessionLoggingService.toSettings(configLoader.loadFromYaml("agent:\n  logging:\n    dir: '~'\n").logging()))
                     .sessionId(SessionId.of("tilde-root"))
                     .build()
             );
             SessionLoggingHandle fourthCollision = service.configureSession(
                 SessionLoggingRequest.builder()
                     .cliVerbosityCount(1)
-                    .loggingConfig(configLoader.loadFromYaml("agent:\n  logging:\n    dir: '~'\n").logging())
+                    .loggingSettings(SessionLoggingService.toSettings(configLoader.loadFromYaml("agent:\n  logging:\n    dir: '~'\n").logging()))
                     .sessionId(SessionId.of("tilde-root"))
                     .build()
             );
@@ -450,7 +456,7 @@ class SessionLoggingServiceTest {
             Files.createSymbolicLink(fakeHome.resolve("bad-link"), symTildeTarget);
             SessionLoggingRequest badTildeRequest = SessionLoggingRequest.builder()
                 .cliVerbosityCount(1)
-                .loggingConfig(configLoader.loadFromYaml("agent:\n  logging:\n    dir: '~/bad-link'\n").logging())
+                .loggingSettings(SessionLoggingService.toSettings(configLoader.loadFromYaml("agent:\n  logging:\n    dir: '~/bad-link'\n").logging()))
                 .build();
             assertThatThrownBy(() -> service.configureSession(badTildeRequest))
                 .isInstanceOf(SecurityException.class);
@@ -462,8 +468,10 @@ class SessionLoggingServiceTest {
         SessionLoggingRequest blockedDirRequest = SessionLoggingRequest.builder()
             .workspaceRoot(tempDir)
             .cliVerbosityCount(1)
-            .loggingConfig(
-                configLoader.loadFromYaml("agent:\n  logging:\n    dir: '" + regularFileAsDir + "'\n").logging()
+            .loggingSettings(
+                SessionLoggingService.toSettings(
+                    configLoader.loadFromYaml("agent:\n  logging:\n    dir: '" + regularFileAsDir + "'\n").logging()
+                )
             )
             .build();
         assertThatThrownBy(() -> service.configureSession(blockedDirRequest))

@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.workspace;
 
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.WorktreeAllocation;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -69,7 +70,7 @@ public class GitWorktreeService {
         DevAgentConfig.IsolationConfig isolation,
         String targetDir
     ) {
-        return allocateWorktree(repoRoot, TaskId.of(taskId), storySlug, isolation, targetDir);
+        return allocateWorktree(repoRoot, TaskId.of(taskId), storySlug, isolation, TargetDir.of(targetDir));
     }
 
     public WorktreeAllocation allocateWorktree(
@@ -77,17 +78,17 @@ public class GitWorktreeService {
         TaskId taskId,
         String storySlug,
         DevAgentConfig.IsolationConfig isolation,
-        String targetDir
+        TargetDir targetDir
     ) {
         WorktreeLayout layout = WorktreeLayout.forRoot(repoRoot);
         Path canonicalRoot = layout.repoRoot();
-        gitExcludeManager.ensureExcluded(canonicalRoot, TargetDir.of(targetDir));
+        gitExcludeManager.ensureExcluded(canonicalRoot, targetDir);
 
         Path worktreeDir = layout.worktreeDir(taskId);
         String baseCommit = snapshotDiffHelper.resolveHeadCommit(canonicalRoot);
-        String branchName = BranchName.render(isolation.branchTemplate(), taskId, storySlug).value();
+        BranchName branchName = BranchName.render(isolation.branchTemplate(), taskId, storySlug);
 
-        createOrAttachWorktree(canonicalRoot, worktreeDir, branchName, baseCommit);
+        createOrAttachWorktree(canonicalRoot, worktreeDir, branchName.value(), baseCommit);
 
         Optional<String> stashOpt = Optional.empty();
         if (isolation.autoStashUncommitted()) {
@@ -97,15 +98,15 @@ public class GitWorktreeService {
         LOG.debugf(
             "Allocated worktree taskId=%s branch=%s baseCommit=%s hydrated=%s",
             taskId.value(),
-            branchName,
+            branchName.value(),
             baseCommit,
             stashOpt.isPresent()
         );
         return WorktreeAllocation.builder()
-            .taskId(taskId.value())
+            .taskId(taskId)
             .branch(branchName)
             .worktreePath(worktreeDir)
-            .baseCommit(baseCommit)
+            .baseCommit(CommitSha.of(baseCommit))
             .checkpointStash(stashOpt.orElse(""))
             .hydrated(stashOpt.isPresent())
             .build();

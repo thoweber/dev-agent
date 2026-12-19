@@ -91,7 +91,7 @@ public class WorktreeVerificationService {
     }
 
     private void emitInfo(TaskId taskId, String message) {
-        uiEvents.fire(UiEvent.info(taskId.value(), CognitivePhase.CODER.name(), message));
+        uiEvents.fire(UiEvent.info(taskId, CognitivePhase.CODER.name(), message));
     }
 
     private static String formatBuildErrors(String prefix, SanitizedLog log) {

@@ -11,6 +11,8 @@ import guru.thomasweber.devagent.cognitive.LoopCircuitBreaker;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.CognitiveContext;
+import guru.thomasweber.devagent.model.CommitSha;
+import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.UiEvent;
@@ -218,8 +220,8 @@ class WorkerCommandTest {
             .branch(BranchName.of("feature/TASK-805-keep"))
             .build());
         TaskRun existing = TaskRunMother.builder("TASK-805")
-            .branch("feature/TASK-805-keep")
-            .baseCommit("deadbeef123")
+            .branch(BranchName.of("feature/TASK-805-keep"))
+            .baseCommit(CommitSha.of("deadbeef123"))
             .checkpointStash("stash123")
             .userStory("Existing story")
             .retryCount(2)
@@ -230,7 +232,7 @@ class WorkerCommandTest {
         BackendBuildService buildService = mock(BackendBuildService.class);
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         TaskPersistenceService persistenceService = mock(TaskPersistenceService.class);
-        when(persistenceService.findByProjectAndTask(any(String.class), eq("TASK-805"))).thenReturn(Optional.of(existing));
+        when(persistenceService.findByProjectAndTask(any(ProjectId.class), eq(TaskId.of("TASK-805")))).thenReturn(Optional.of(existing));
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
 
         WorkerCommand command = new WorkerCommand(
@@ -247,7 +249,7 @@ class WorkerCommandTest {
         assertThat(exitCode).isZero();
         ArgumentCaptor<TaskRun> savedCaptor = ArgumentCaptor.forClass(TaskRun.class);
         verify(persistenceService).saveTask(savedCaptor.capture());
-        assertThat(savedCaptor.getValue().baseCommit()).isEqualTo("deadbeef123");
+        assertThat(savedCaptor.getValue().baseCommit()).contains(CommitSha.of("deadbeef123"));
         assertThat(savedCaptor.getValue().checkpointStash()).isEqualTo("stash123");
         assertThat(savedCaptor.getValue().userStory()).isEqualTo("Existing story");
         assertThat(savedCaptor.getValue().retryCount()).isEqualTo(2);
@@ -331,10 +333,10 @@ class WorkerCommandTest {
         TaskPersistenceService persistenceService = mock(TaskPersistenceService.class);
 
         TaskRun persisted = TaskRunMother.builder("TASK-806")
-            .branch("feature/TASK-806-detached")
-            .baseCommit("base-sha-806")
+            .branch(BranchName.of("feature/TASK-806-detached"))
+            .baseCommit(CommitSha.of("base-sha-806"))
             .build();
-        when(persistenceService.findByProjectAndTask(any(String.class), eq("TASK-806"))).thenReturn(Optional.of(persisted));
+        when(persistenceService.findByProjectAndTask(any(ProjectId.class), eq(TaskId.of("TASK-806")))).thenReturn(Optional.of(persisted));
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
         when(gitService.computeDiffAgainstBase(worktreeDir, "base-sha-806")).thenReturn("+ public class DetachedFeature {}");
         when(gitService.createCandidateSnapshot(worktreeDir)).thenReturn("candidate-sha-806");

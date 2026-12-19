@@ -10,6 +10,7 @@ import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.model.CognitiveContext;
 import guru.thomasweber.devagent.model.CognitiveExecutionResult;
 import guru.thomasweber.devagent.model.CognitivePhase;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.CostUpdatedEvent;
 import guru.thomasweber.devagent.model.GateVerdict;
 import guru.thomasweber.devagent.model.ImplementationPlan;
@@ -120,8 +121,8 @@ class CognitiveTddPipelineTest {
             .taskId(TaskId.of(taskId))
             .instruction("Implement feature")
             .context(emptyContext())
-            .baseCommit("base-sha")
-            .targetDir("target-agent")
+            .baseCommit(CommitSha.of("base-sha"))
+            .targetDir(TargetDir.DEFAULT)
             .autoApprove(true)
             .offline(false)
             .planApprovalHandler(_ -> false)
@@ -189,25 +190,25 @@ class CognitiveTddPipelineTest {
         );
 
         assertThat(result.succeeded()).isTrue();
-        assertThat(result.firstCandidateSha()).isEqualTo("candidate-sha-1");
+        assertThat(result.firstCandidateSha()).contains(CommitSha.of("candidate-sha-1"));
         assertThat(result.internalReviewTurns()).isZero();
         assertThat(result.approvedPlanJson()).contains("Implement health check endpoint");
         assertThat(uiEvents.events())
             .filteredOn(CostUpdatedEvent.class::isInstance)
             .map(CostUpdatedEvent.class::cast)
             .anySatisfy(e -> {
-                assertThat(e.cognitivePhase()).isEqualTo(CognitivePhase.PLANNING.name());
+                assertThat(e.cognitivePhase()).isEqualTo(CognitivePhase.PLANNING);
                 assertThat(e.modelName()).isEqualTo("claude-sonnet-4-6");
                 assertThat(e.promptTokens()).isEqualTo(210);
                 assertThat(e.completionTokens()).isEqualTo(65);
             })
             .anySatisfy(e -> {
-                assertThat(e.cognitivePhase()).isEqualTo(CognitivePhase.CODER.name());
+                assertThat(e.cognitivePhase()).isEqualTo(CognitivePhase.CODER);
                 assertThat(e.modelName()).isEqualTo("qwen2.5-coder");
                 assertThat(e.promptTokens()).isEqualTo(180);
                 assertThat(e.completionTokens()).isEqualTo(90);
             });
-        verify(breaker, times(3)).recordSuccess("TASK-100");
+        verify(breaker, times(3)).recordSuccess(TaskId.of("TASK-100"));
 
         InOrder order = inOrder(planner, coder, buildService, preCommitGate, gitService, gatekeeper);
         order.verify(planner).draftPlan(anyString(), anyString(), anyString(), anyString());
@@ -244,7 +245,7 @@ class CognitiveTddPipelineTest {
         when(preCommitGate.evaluate(eq("TASK-101"), eq(worktreeDir), anyString(), any(), eq(false)))
             .thenReturn(PreCommitGateService.PreCommitGateResult.builder().passed(true).summary("ok").build());
         when(gitService.createCandidateSnapshot(worktreeDir)).thenReturn("candidate-sha-init");
-        when(breaker.recordFailure(eq("TASK-101"), anyString(), eq(worktreeDir))).thenReturn(LoopAction.CONTINUE);
+        when(breaker.recordFailure(eq(TaskId.of("TASK-101")), anyString(), eq(worktreeDir))).thenReturn(LoopAction.CONTINUE);
 
         GateVerdict rejected = GateVerdictMother.rejected("Missing @Blocking", List.of("Missing @Blocking"), List.of("Add @Blocking"));
         when(gatekeeper.evaluate(anyString(), anyList()))
@@ -265,7 +266,7 @@ class CognitiveTddPipelineTest {
         assertThat(result.succeeded()).isTrue();
         assertThat(result.internalReviewTurns()).isEqualTo(1);
         assertThat(result.triggerSources()).containsExactly("ARCHITECT_GATE");
-        assertThat(result.firstCandidateSha()).isEqualTo("candidate-sha-init");
+        assertThat(result.firstCandidateSha()).contains(CommitSha.of("candidate-sha-init"));
         verify(gatekeeper, times(2)).evaluate(anyString(), anyList());
     }
 
@@ -297,7 +298,7 @@ class CognitiveTddPipelineTest {
         when(preCommitGate.evaluate(eq("TASK-102"), eq(worktreeDir), anyString(), any(), eq(false)))
             .thenReturn(PreCommitGateService.PreCommitGateResult.builder().passed(true).summary("ok").build());
         when(gitService.createCandidateSnapshot(worktreeDir)).thenReturn("cand-sha");
-        when(breaker.recordFailure(eq("TASK-102"), anyString(), eq(worktreeDir))).thenReturn(LoopAction.CONTINUE);
+        when(breaker.recordFailure(eq(TaskId.of("TASK-102")), anyString(), eq(worktreeDir))).thenReturn(LoopAction.CONTINUE);
         when(gatekeeper.evaluate(anyString(), anyList()))
             .thenReturn(GateVerdictMother.rejected("Violation", List.of("v"), List.of("fix")))
             .thenReturn(GateVerdictMother.approved());
@@ -346,7 +347,7 @@ class CognitiveTddPipelineTest {
         when(preCommitGate.evaluate(eq("TASK-102B"), eq(worktreeDir), anyString(), any(), eq(false)))
             .thenReturn(PreCommitGateService.PreCommitGateResult.builder().passed(true).summary("ok").build());
         when(gitService.createCandidateSnapshot(worktreeDir)).thenReturn("cand-sha");
-        when(breaker.recordFailure(eq("TASK-102B"), anyString(), eq(worktreeDir))).thenReturn(LoopAction.CONTINUE);
+        when(breaker.recordFailure(eq(TaskId.of("TASK-102B")), anyString(), eq(worktreeDir))).thenReturn(LoopAction.CONTINUE);
         when(gatekeeper.evaluate(anyString(), anyList()))
             .thenReturn(GateVerdictMother.rejected("Violation", List.of("v"), List.of("fix")));
 
@@ -454,7 +455,7 @@ class CognitiveTddPipelineTest {
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
         when(buildService.test(worktreeDir, "", "*Test", TargetDir.DEFAULT))
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(0).build());
-        when(breaker.recordFailure(eq("TASK-107"), anyString(), eq(worktreeDir)))
+        when(breaker.recordFailure(eq(TaskId.of("TASK-107")), anyString(), eq(worktreeDir)))
             .thenReturn(LoopAction.INJECT_WARNING)
             .thenReturn(LoopAction.ROLLBACK_AND_PIVOT);
 
@@ -484,7 +485,7 @@ class CognitiveTddPipelineTest {
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(true);
         when(buildService.compile(worktreeDir, "", TargetDir.DEFAULT))
             .thenReturn(SanitizedLog.builder().exitCode(1).errorCount(1).errorLines(List.of("boom")).build());
-        when(breaker.recordFailure(eq("TASK-108"), anyString(), eq(worktreeDir))).thenReturn(LoopAction.TRIP_AND_HALT);
+        when(breaker.recordFailure(eq(TaskId.of("TASK-108")), anyString(), eq(worktreeDir))).thenReturn(LoopAction.TRIP_AND_HALT);
 
         CognitiveTddPipeline pipeline = newPipeline(
             planner, coder, mock(ArchitectGatekeeper.class), mock(PreCommitGateService.class),
@@ -551,7 +552,7 @@ class CognitiveTddPipelineTest {
         when(gitService.createCandidateSnapshot(worktreeDir)).thenThrow(new IllegalStateException("no snap"));
         when(gatekeeper.evaluate(anyString(), anyList()))
             .thenReturn(GateVerdictMother.rejected("Bad arch", List.of("v1"), List.of("r1")));
-        when(breaker.recordFailure(eq("TASK-110"), anyString(), eq(worktreeDir)))
+        when(breaker.recordFailure(eq(TaskId.of("TASK-110")), anyString(), eq(worktreeDir)))
             .thenReturn(LoopAction.CONTINUE)
             .thenReturn(LoopAction.TRIP_AND_HALT);
 
@@ -592,7 +593,7 @@ class CognitiveTddPipelineTest {
         when(gitService.createCandidateSnapshot(worktreeDir)).thenReturn("cand-1");
         when(gatekeeper.evaluate(anyString(), anyList()))
             .thenReturn(GateVerdictMother.rejected("Violation", List.of("v"), List.of("fix")));
-        when(breaker.recordFailure(eq("TASK-111"), anyString(), eq(worktreeDir))).thenReturn(LoopAction.CONTINUE);
+        when(breaker.recordFailure(eq(TaskId.of("TASK-111")), anyString(), eq(worktreeDir))).thenReturn(LoopAction.CONTINUE);
 
         CognitiveTddPipeline pipeline = newPipeline(
             planner, coder, gatekeeper, preCommitGate, buildService, gitService,
@@ -625,7 +626,7 @@ class CognitiveTddPipelineTest {
             JacksonTestFixture.objectMapper()
         );
         CognitiveExecutionResult nullExtrasResult = minimalPipeline.execute(
-            baseRequest("TASK-112", worktreeDir, configLoader.loadFromYaml("")).baseCommit("base-sha").offline(true).build()
+            baseRequest("TASK-112", worktreeDir, configLoader.loadFromYaml("")).baseCommit(CommitSha.of("base-sha")).offline(true).build()
         );
         assertThat(nullExtrasResult.succeeded()).isTrue();
 
@@ -639,7 +640,7 @@ class CognitiveTddPipelineTest {
         when(buildService.test(worktreeDir, "", "*Test", TargetDir.DEFAULT))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build())
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(1).errorLines(List.of("test-err")).build());
-        when(breaker.recordFailure(eq("TASK-112"), anyString(), eq(worktreeDir))).thenReturn(LoopAction.CONTINUE);
+        when(breaker.recordFailure(eq(TaskId.of("TASK-112")), anyString(), eq(worktreeDir))).thenReturn(LoopAction.CONTINUE);
 
         CognitiveTddPipeline pipeline = newPipeline(
             planner, coder, gatekeeper, null, buildService, gitService, breaker, new RecordingCdiEvent<>(),
@@ -674,7 +675,7 @@ class CognitiveTddPipelineTest {
 
         CognitiveExecutionResult result = pipeline.execute(
             baseRequest("TASK-104", worktreeDir, configLoader.loadFromYaml(""))
-                .baseCommit("  ")
+                .baseCommit(null)
                 .build()
         );
 
@@ -715,7 +716,7 @@ class CognitiveTddPipelineTest {
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
         when(buildService.test(worktreeDir, "", "*Test", TargetDir.DEFAULT))
             .thenReturn(SanitizedLog.builder().exitCode(0).errorCount(0).build());
-        when(breaker.recordFailure(eq("TASK-113"), anyString(), eq(worktreeDir))).thenReturn(LoopAction.CONTINUE);
+        when(breaker.recordFailure(eq(TaskId.of("TASK-113")), anyString(), eq(worktreeDir))).thenReturn(LoopAction.CONTINUE);
         when(gitService.computeDiffAgainstBase(worktreeDir, "base-sha")).thenReturn("+ safe");
         when(preCommitGate.evaluate(eq("TASK-113"), eq(worktreeDir), anyString(), any(), eq(false)))
             .thenReturn(PreCommitGateService.PreCommitGateResult.builder().passed(true).summary("ok").build());
@@ -825,7 +826,7 @@ class CognitiveTddPipelineTest {
         when(gitService.createCandidateSnapshot(worktreeDir)).thenReturn("cand");
         when(gatekeeper.evaluate(anyString(), anyList()))
             .thenReturn(GateVerdictMother.rejected("violation", List.of("v1"), List.of("fix")));
-        when(breaker.recordFailure(eq("TASK-115"), anyString(), eq(worktreeDir)))
+        when(breaker.recordFailure(eq(TaskId.of("TASK-115")), anyString(), eq(worktreeDir)))
             .thenReturn(LoopAction.CONTINUE)
             .thenReturn(LoopAction.TRIP_AND_HALT);
 
@@ -865,7 +866,7 @@ class CognitiveTddPipelineTest {
             .thenReturn("ok");
         when(gitService.computeDiffAgainstBase(worktreeDir, "base-sha")).thenReturn("+ code");
         when(gitService.createCandidateSnapshot(worktreeDir)).thenReturn("cand");
-        when(breaker.recordFailure(eq("TASK-116"), anyString(), eq(worktreeDir))).thenReturn(LoopAction.CONTINUE);
+        when(breaker.recordFailure(eq(TaskId.of("TASK-116")), anyString(), eq(worktreeDir))).thenReturn(LoopAction.CONTINUE);
         when(gatekeeper.evaluate(anyString(), anyList()))
             .thenReturn(GateVerdictMother.rejected("violation", List.of("v1"), List.of("fix")));
         when(preCommitGate.evaluate(eq("TASK-116"), eq(worktreeDir), anyString(), any(), eq(false)))

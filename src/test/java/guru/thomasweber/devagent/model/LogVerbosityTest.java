@@ -1,20 +1,15 @@
 package guru.thomasweber.devagent.model;
 
-import guru.thomasweber.devagent.config.DevAgentConfig;
-import guru.thomasweber.devagent.config.DevAgentConfigLoader;
-import org.jboss.logmanager.Level;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static java.util.logging.Level.ALL;
-import static java.util.logging.Level.OFF;
 
 class LogVerbosityTest {
 
     @Test
-    @DisplayName("Given verbosity counts 0 through 5 - when mapped - then matches exact dev-agent and root levels")
+    @DisplayName("Given verbosity counts 0 through 5 - when mapped - then matches exact dev-agent and root level names")
     void givenVerbosityCounts_whenMapped_thenMatchesExactLevels() {
         assertThat(LogVerbosity.fromVerbosityCount(-1)).isEqualTo(LogVerbosity.OFF);
         assertThat(LogVerbosity.fromVerbosityCount(0)).isEqualTo(LogVerbosity.OFF);
@@ -25,25 +20,25 @@ class LogVerbosityTest {
         assertThat(LogVerbosity.fromVerbosityCount(7)).isEqualTo(LogVerbosity.ALL);
 
         assertThat(LogVerbosity.OFF.isEnabled()).isFalse();
-        assertThat(LogVerbosity.OFF.devAgentLevel()).isEqualTo(OFF);
-        assertThat(LogVerbosity.OFF.rootLevel()).isEqualTo(OFF);
+        assertThat(LogVerbosity.OFF.devAgentLevelName()).isEqualTo("OFF");
+        assertThat(LogVerbosity.OFF.rootLevelName()).isEqualTo("OFF");
         assertThat(LogVerbosity.OFF.verbosityCount()).isZero();
 
         assertThat(LogVerbosity.WARN.isEnabled()).isTrue();
-        assertThat(LogVerbosity.WARN.devAgentLevel()).isEqualTo(Level.WARN);
-        assertThat(LogVerbosity.WARN.rootLevel()).isEqualTo(Level.WARN);
+        assertThat(LogVerbosity.WARN.devAgentLevelName()).isEqualTo("WARN");
+        assertThat(LogVerbosity.WARN.rootLevelName()).isEqualTo("WARN");
         assertThat(LogVerbosity.WARN.verbosityCount()).isEqualTo(1);
 
-        assertThat(LogVerbosity.INFO.devAgentLevel()).isEqualTo(Level.INFO);
-        assertThat(LogVerbosity.INFO.rootLevel()).isEqualTo(Level.INFO);
+        assertThat(LogVerbosity.INFO.devAgentLevelName()).isEqualTo("INFO");
+        assertThat(LogVerbosity.INFO.rootLevelName()).isEqualTo("INFO");
         assertThat(LogVerbosity.INFO.verbosityCount()).isEqualTo(2);
 
-        assertThat(LogVerbosity.DEBUG.devAgentLevel()).isEqualTo(Level.DEBUG);
-        assertThat(LogVerbosity.DEBUG.rootLevel()).isEqualTo(Level.INFO);
+        assertThat(LogVerbosity.DEBUG.devAgentLevelName()).isEqualTo("DEBUG");
+        assertThat(LogVerbosity.DEBUG.rootLevelName()).isEqualTo("INFO");
         assertThat(LogVerbosity.DEBUG.verbosityCount()).isEqualTo(3);
 
-        assertThat(LogVerbosity.ALL.devAgentLevel()).isEqualTo(ALL);
-        assertThat(LogVerbosity.ALL.rootLevel()).isEqualTo(Level.DEBUG);
+        assertThat(LogVerbosity.ALL.devAgentLevelName()).isEqualTo("ALL");
+        assertThat(LogVerbosity.ALL.rootLevelName()).isEqualTo("DEBUG");
         assertThat(LogVerbosity.ALL.verbosityCount()).isEqualTo(4);
     }
 
@@ -63,20 +58,17 @@ class LogVerbosityTest {
     }
 
     @Test
-    @DisplayName("Given CLI count and YAML config - when resolveEffective called - then CLI flags override YAML settings")
-    void givenCliAndYamlConfig_whenResolveEffective_thenAppliesPrecedence() {
-        DevAgentConfigLoader loader = new DevAgentConfigLoader();
-        DevAgentConfig disabledConfig = loader.loadFromYaml("");
-        DevAgentConfig enabledDebugConfig = loader.loadFromYaml("""
-            agent:
-              logging:
-                enabled: true
-                level: DEBUG
-            """);
+    @DisplayName("Given CLI count and LoggingSettings - when resolveEffective called - then CLI flags override settings")
+    void givenCliAndLoggingSettings_whenResolveEffective_thenAppliesPrecedence() {
+        LoggingSettings disabledSettings = LoggingSettings.builder().build();
+        LoggingSettings enabledDebugSettings = LoggingSettings.builder()
+            .enabled(true)
+            .level("DEBUG")
+            .build();
 
-        assertThat(LogVerbosity.resolveEffective(0, disabledConfig.logging())).isEqualTo(LogVerbosity.OFF);
-        assertThat(LogVerbosity.resolveEffective(0, enabledDebugConfig.logging())).isEqualTo(LogVerbosity.DEBUG);
-        assertThat(LogVerbosity.resolveEffective(1, enabledDebugConfig.logging())).isEqualTo(LogVerbosity.WARN);
-        assertThat(LogVerbosity.resolveEffective(4, disabledConfig.logging())).isEqualTo(LogVerbosity.ALL);
+        assertThat(LogVerbosity.resolveEffective(0, disabledSettings)).isEqualTo(LogVerbosity.OFF);
+        assertThat(LogVerbosity.resolveEffective(0, enabledDebugSettings)).isEqualTo(LogVerbosity.DEBUG);
+        assertThat(LogVerbosity.resolveEffective(1, enabledDebugSettings)).isEqualTo(LogVerbosity.WARN);
+        assertThat(LogVerbosity.resolveEffective(4, disabledSettings)).isEqualTo(LogVerbosity.ALL);
     }
 }

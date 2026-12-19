@@ -1,8 +1,11 @@
 package guru.thomasweber.devagent.entity;
 
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.LessonRetrospective;
 import guru.thomasweber.devagent.model.MetricLog;
+import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.RuleOutcome;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.testutil.LessonRetrospectiveMother;
 import guru.thomasweber.devagent.testutil.MetricLogMother;
 import org.junit.jupiter.api.DisplayName;
@@ -14,7 +17,6 @@ import java.time.Instant;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
@@ -27,12 +29,10 @@ class RetrospectivePersistenceServiceTest {
     @Test
     @DisplayName("Given uninitialized Panache runtime - when find or saveRetrospective called - then returns graceful defaults")
     void givenUninitializedPanache_whenFindOrSaveRetrospective_thenReturnsGracefulDefaults() {
-        assertThat(service.findByProjectAndTask("proj-1", "TASK-1")).isEmpty();
+        assertThat(service.findByProjectAndTask(ProjectId.fromCoordinate("proj-1"), TaskId.of("TASK-1"))).isEmpty();
 
         LessonRetrospective retro = LessonRetrospectiveMother.proposed("TASK-1");
         assertThat(service.saveRetrospective(retro)).isEqualTo(retro);
-        assertThatThrownBy(() -> service.saveRetrospective(null))
-            .isInstanceOf(NullPointerException.class);
         assertThat(service.saveRetrospective(retro.toBuilder().taskRunId(0L).build()).taskRunId()).isZero();
     }
 
@@ -41,8 +41,6 @@ class RetrospectivePersistenceServiceTest {
     void givenUninitializedPanache_whenSaveMetricLog_thenReturnsGracefulDefaults() {
         MetricLog metric = MetricLogMother.retrospective(1L);
         assertThat(service.saveMetricLog(metric)).isEqualTo(metric);
-        assertThatThrownBy(() -> service.saveMetricLog(null))
-            .isInstanceOf(NullPointerException.class);
         assertThat(service.saveMetricLog(metric.toBuilder().taskRunId(0L).build()).taskRunId()).isZero();
     }
 
@@ -64,15 +62,39 @@ class RetrospectivePersistenceServiceTest {
         existingEntity.createdAt = Instant.parse("2026-12-15T10:00:00Z");
 
         try (MockedStatic<LessonRetrospectiveEntity> retroMock = mockStatic(LessonRetrospectiveEntity.class)) {
-            retroMock.when(() -> LessonRetrospectiveEntity.findByProjectAndTask("proj-1", "TASK-9"))
+            retroMock.when(() -> LessonRetrospectiveEntity.findByProjectAndTask(ProjectId.fromCoordinate("proj-1").idString(), "TASK-9"))
                 .thenReturn(existingEntity);
 
-            Optional<LessonRetrospective> found = service.findByProjectAndTask("proj-1", "TASK-9");
+            Optional<LessonRetrospective> found = service.findByProjectAndTask(
+                ProjectId.fromCoordinate("proj-1"), TaskId.of("TASK-9")
+            );
 
             assertThat(found).isPresent();
             assertThat(found.get().id()).isEqualTo(9L);
             assertThat(found.get().taskRunId()).isEqualTo(42L);
             assertThat(found.get().ruleOutcome()).isEqualTo(RuleOutcome.PROPOSED_NEW);
+
+            // Null taskRun, blank projectId, and null/blank SHAs map to safe defaults
+            LessonRetrospectiveEntity minimalEntity = new LessonRetrospectiveEntity();
+            minimalEntity.id = 10L;
+            minimalEntity.projectId = "  ";
+            minimalEntity.taskRun = null;
+            minimalEntity.taskId = "TASK-MIN";
+            minimalEntity.firstCandidateSha = null;
+            minimalEntity.initialPrSha = "  ";
+            minimalEntity.finalCommitSha = "";
+            retroMock.when(() -> LessonRetrospectiveEntity.findByProjectAndTask(ProjectId.fromCoordinate("unknown").idString(), "TASK-MIN"))
+                .thenReturn(minimalEntity);
+
+            Optional<LessonRetrospective> minimalFound = service.findByProjectAndTask(
+                ProjectId.fromCoordinate("unknown"), TaskId.of("TASK-MIN")
+            );
+            assertThat(minimalFound).isPresent();
+            assertThat(minimalFound.get().taskRunId()).isZero();
+            assertThat(minimalFound.get().projectId()).isEqualTo(ProjectId.fromCoordinate("unknown"));
+            assertThat(minimalFound.get().firstCandidateSha()).isEmpty();
+            assertThat(minimalFound.get().initialPrSha()).isEmpty();
+            assertThat(minimalFound.get().finalCommitSha()).isEmpty();
         }
     }
 
@@ -106,7 +128,7 @@ class RetrospectivePersistenceServiceTest {
             MockedStatic<LessonRetrospectiveEntity> retroMock = mockStatic(LessonRetrospectiveEntity.class)
         ) {
             taskRunMock.when(() -> TaskRunEntity.findByTaskRunId(42L)).thenReturn(taskRun);
-            retroMock.when(() -> LessonRetrospectiveEntity.findByProjectAndTask("proj-1", "TASK-9"))
+            retroMock.when(() -> LessonRetrospectiveEntity.findByProjectAndTask(ProjectId.fromCoordinate("proj-1").idString(), "TASK-9"))
                 .thenReturn(existingMock);
 
             LessonRetrospective input = LessonRetrospectiveMother.proposed("TASK-9").toBuilder()
@@ -145,19 +167,19 @@ class RetrospectivePersistenceServiceTest {
             MockedConstruction<MetricLogEntity> metricCtor = mockConstruction(MetricLogEntity.class)
         ) {
             taskRunMock.when(() -> TaskRunEntity.findByTaskRunId(77L)).thenReturn(taskRun);
-            retroMock.when(() -> LessonRetrospectiveEntity.findByProjectAndTask("proj-new", "TASK-NEW"))
+            retroMock.when(() -> LessonRetrospectiveEntity.findByProjectAndTask(ProjectId.fromCoordinate("proj-new").idString(), "TASK-NEW"))
                 .thenReturn(null);
 
             LessonRetrospective savedRetro = service.saveRetrospective(
                 LessonRetrospectiveMother.proposed("TASK-NEW").toBuilder()
-                    .projectId("proj-new")
+                    .projectId(ProjectId.fromCoordinate("proj-new"))
                     .taskRunId(77L)
                     .build()
             );
             MetricLog savedMetric = service.saveMetricLog(MetricLogMother.retrospective(77L));
 
             assertThat(savedRetro.taskRunId()).isEqualTo(77L);
-            assertThat(savedRetro.projectId()).isEqualTo("proj-new");
+            assertThat(savedRetro.projectId()).isEqualTo(ProjectId.fromCoordinate("proj-new"));
             verify(retroCtor.constructed().getFirst()).persist();
 
             assertThat(savedMetric.taskRunId()).isEqualTo(77L);
@@ -167,17 +189,17 @@ class RetrospectivePersistenceServiceTest {
 
             LessonRetrospective blankSaved = service.saveRetrospective(
                 LessonRetrospectiveMother.cleanRun("TASK-NEW").toBuilder()
-                    .projectId("proj-new")
+                    .projectId(ProjectId.fromCoordinate("proj-new"))
                     .taskRunId(77L)
-                    .firstCandidateSha("")
-                    .initialPrSha("")
-                    .finalCommitSha("")
+                    .firstCandidateSha(null)
+                    .initialPrSha(null)
+                    .finalCommitSha(null)
                     .rootCauseCategory("")
                     .build()
             );
-            assertThat(blankSaved.firstCandidateSha()).isEqualTo("HEAD");
-            assertThat(blankSaved.initialPrSha()).isEqualTo("HEAD");
-            assertThat(blankSaved.finalCommitSha()).isEqualTo("HEAD");
+            assertThat(blankSaved.firstCandidateSha()).contains(CommitSha.of("HEAD"));
+            assertThat(blankSaved.initialPrSha()).contains(CommitSha.of("HEAD"));
+            assertThat(blankSaved.finalCommitSha()).contains(CommitSha.of("HEAD"));
             assertThat(blankSaved.rootCauseCategory()).isEqualTo("NONE");
 
             MetricLog blankMetric = service.saveMetricLog(

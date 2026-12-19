@@ -4,8 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.GitHubCoordinate;
 import guru.thomasweber.devagent.model.PullRequestRef;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
 import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.PullRequestRefMother;
@@ -64,9 +66,9 @@ class DraftPullRequestServiceTest {
             DraftPullRequestService.DraftPrRequest.builder()
                 .coord(coord)
                 .token("tok")
-                .headBranch("feature/TASK-1-demo")
+                .headBranch(BranchName.of("feature/TASK-1-demo"))
                 .githubConfig(config.delivery().github())
-                .taskId("TASK-1")
+                .taskId(TaskId.of("TASK-1"))
                 .story("Add health endpoint with token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234")
                 .build()
         );
@@ -111,9 +113,9 @@ class DraftPullRequestServiceTest {
             DraftPullRequestService.DraftPrRequest.builder()
                 .coord(GitHubCoordinateMother.githubCom())
                 .token("tok")
-                .headBranch("feature/TASK-1-demo")
+                .headBranch(BranchName.of("feature/TASK-1-demo"))
                 .githubConfig(config.delivery().github())
-                .taskId("TASK-1")
+                .taskId(TaskId.of("TASK-1"))
                 .story("Demo")
                 .build()
         );
@@ -150,9 +152,9 @@ class DraftPullRequestServiceTest {
             DraftPullRequestService.DraftPrRequest.builder()
                 .coord(GitHubCoordinateMother.githubCom())
                 .token("tok")
-                .headBranch("feature/TASK-11")
+                .headBranch(BranchName.of("feature/TASK-11"))
                 .githubConfig(config.delivery().github())
-                .taskId("TASK-11")
+                .taskId(TaskId.of("TASK-11"))
                 .story("Demo")
                 .build()
         );
@@ -211,14 +213,14 @@ class DraftPullRequestServiceTest {
             DraftPullRequestService.DraftPrRequest.builder()
                 .coord(GitHubCoordinateMother.githubCom())
                 .token("tok")
-                .headBranch("feature/TASK-50")
+                .headBranch(BranchName.of("feature/TASK-50"))
                 .githubConfig(configLoader.loadFromYaml("").delivery().github())
-                .taskId("TASK-50")
+                .taskId(TaskId.of("TASK-50"))
                 .story("A".repeat(120))
                 .build()
         );
-        assertThat(pr.headBranch()).isEqualTo("feature/TASK-50");
-        assertThat(pr.baseBranch()).isEqualTo("main");
+        assertThat(pr.headBranch()).isEqualTo(BranchName.of("feature/TASK-50"));
+        assertThat(pr.baseBranch()).isEqualTo(BranchName.of("main"));
 
         DevAgentConfig emptyLabels = configLoader.loadFromYaml("""
             agent:
@@ -231,15 +233,14 @@ class DraftPullRequestServiceTest {
             DraftPullRequestService.DraftPrRequest.builder()
                 .coord(GitHubCoordinateMother.githubCom())
                 .token("tok")
-                .headBranch("feature/TASK-51")
+                .headBranch(BranchName.of("feature/TASK-51"))
                 .githubConfig(emptyLabels.delivery().github())
-                .taskId("TASK-51")
+                .taskId(TaskId.of("TASK-51"))
                 .story("")
                 .build()
         );
-        assertThat(nonDraft.headBranch()).isEqualTo("feature/TASK-51");
+        assertThat(nonDraft.headBranch()).isEqualTo(BranchName.of("feature/TASK-51"));
         assertThat(nonDraft.draft()).isFalse();
         verify(restClient, never()).addLabels(any(), any(), any(), any(Long.class), any());
-        assertThat(new DraftPullRequestService()).isNotNull();
     }
 }

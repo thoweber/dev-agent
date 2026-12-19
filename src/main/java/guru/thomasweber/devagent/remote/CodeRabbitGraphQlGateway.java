@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.remote;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.GitHubCoordinate;
 import guru.thomasweber.devagent.model.ReviewComment;
 import guru.thomasweber.devagent.model.ReviewThread;
@@ -37,6 +38,7 @@ public class CodeRabbitGraphQlGateway {
 
     private static final int COMMENTS_PAGE_SIZE = 100;
     private static final int MAX_COMMENT_PAGES = 10;
+    private static final int MAX_GRAPHQL_PAGES = 20;
 
     private static final String FETCH_THREADS_QUERY = """
         query($owner: String!, $repo: String!, $pr: Int!, $cursor: String) {
@@ -140,13 +142,13 @@ public class CodeRabbitGraphQlGateway {
         GitHubCoordinate coord,
         String token,
         long prNumber,
-        String headSha
+        CommitSha headSha
     ) {
         GitHubRestClient restClient = clientFactory.createGitHubRestClient(coord.apiBaseUrl());
         String authHeader = RemoteAuthHeaders.formatBearerAuth(token).orElse("");
 
         List<GitHubDtos.CommitStatusResponse> statuses = Objects.requireNonNullElse(
-            restClient.listCommitStatuses(authHeader, coord.owner(), coord.repo(), headSha, 100),
+            restClient.listCommitStatuses(authHeader, coord.owner(), coord.repo(), headSha.value(), 100),
             List.of()
         );
         for (GitHubDtos.CommitStatusResponse status : statuses) {
@@ -180,7 +182,7 @@ public class CodeRabbitGraphQlGateway {
         String cursor = null;
         Set<String> seenCursors = new HashSet<>();
 
-        while (true) {
+        while (seenCursors.size() < MAX_GRAPHQL_PAGES) {
             Map<String, Object> variables = new LinkedHashMap<>();
             variables.put("owner", coord.owner());
             variables.put("repo", coord.repo());
@@ -258,7 +260,7 @@ public class CodeRabbitGraphQlGateway {
 
         JsonNode pageInfo = commentsConn.path(FIELD_PAGE_INFO);
         Set<String> seenCursors = new HashSet<>();
-        while (pageInfo.path("hasNextPage").asBoolean(false)) {
+        while (pageInfo.path("hasNextPage").asBoolean(false) && seenCursors.size() < MAX_GRAPHQL_PAGES) {
             String nextCursor = pageInfo.path("endCursor").asText(null);
             if (isNull(nextCursor) || nextCursor.isBlank() || !seenCursors.add(nextCursor)) {
                 break;

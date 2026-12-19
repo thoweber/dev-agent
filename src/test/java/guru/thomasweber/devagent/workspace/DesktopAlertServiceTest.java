@@ -208,9 +208,6 @@ class DesktopAlertServiceTest {
         service.notifyTaskOutcome(unconfiguredRoot, WorktreeStateMother.builder("TASK-608").status(TaskStatus.FAILED).lastMessage(ChatMessage.of("  ")).build());
         verify(executor).execute(any(), eq(unconfiguredRoot), eq(Duration.ofSeconds(3)));
 
-        DesktopAlertService defaultService = new DesktopAlertService();
-        assertThat(defaultService).isNotNull();
-
         // Failing notification command + blank DISPLAY + DBUS_SESSION_BUS_ADDRESS + on-failure=false
         when(executor.execute(any(), any(), any(Duration.class))).thenReturn(ProcessResultMother.failure(1, "", "notify-send missing"));
         DesktopAlertService dbusService = new DesktopAlertService(

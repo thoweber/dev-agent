@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.logging;
 
 import guru.thomasweber.devagent.config.DevAgentConfig.LoggingConfig;
 import guru.thomasweber.devagent.model.LogVerbosity;
+import guru.thomasweber.devagent.model.LoggingSettings;
 import guru.thomasweber.devagent.model.SessionId;
 import guru.thomasweber.devagent.model.SessionLoggingHandle;
 import guru.thomasweber.devagent.model.SessionLoggingRequest;
@@ -104,17 +105,28 @@ public class SessionLoggingService implements AutoCloseable {
         return Path.of(System.getProperty("user.home", "."), LOG_DIR_NAME);
     }
 
+    public static LoggingSettings toSettings(LoggingConfig loggingConfig) {
+        return LoggingSettings.builder()
+            .enabled(loggingConfig.enabled())
+            .level(loggingConfig.level())
+            .fileEnabled(loggingConfig.fileEnabled())
+            .consoleEnabled(loggingConfig.consoleEnabled())
+            .dir(loggingConfig.dir().orElse(null))
+            .maxFiles(loggingConfig.maxFiles())
+            .build();
+    }
+
     public synchronized SessionLoggingHandle configureSession(SessionLoggingRequest request) {
         close();
 
         SessionId sessionId = resolveSafeSessionId(request.sessionId());
-        LoggingConfig loggingConfig = request.loggingConfig();
-        LogVerbosity verbosity = LogVerbosity.resolveEffective(request.cliVerbosityCount(), loggingConfig);
+        LoggingSettings loggingSettings = request.loggingSettings();
+        LogVerbosity verbosity = LogVerbosity.resolveEffective(request.cliVerbosityCount(), loggingSettings);
 
         Logger rootLogger = logContext.getLogger("");
         Logger appLogger = logContext.getLogger(DEV_AGENT_PACKAGE);
-        rootLogger.setLevel(verbosity.rootLevel());
-        appLogger.setLevel(verbosity.devAgentLevel());
+        setLoggerLevel(rootLogger, verbosity.rootLevelName());
+        setLoggerLevel(appLogger, verbosity.devAgentLevelName());
 
         if (!verbosity.isEnabled()) {
             activeHandle = SessionLoggingHandle.builder()
@@ -125,15 +137,15 @@ public class SessionLoggingService implements AutoCloseable {
             return activeHandle;
         }
 
-        boolean fileEnabled = loggingConfig.fileEnabled();
-        boolean consoleEnabled = loggingConfig.consoleEnabled();
+        boolean fileEnabled = loggingSettings.fileEnabled();
+        boolean consoleEnabled = loggingSettings.consoleEnabled();
         Formatter formatter = new SecretRedactingFormatter(secretFilter);
         Optional<Path> sessionLogFile = Optional.empty();
 
         if (fileEnabled) {
-            Path logDir = resolveAndValidateLogDir(request.workspaceRoot(), loggingConfig);
+            Path logDir = resolveAndValidateLogDir(request.workspaceRoot(), loggingSettings);
             sessionLogFile = Optional.of(
-                openSessionFileHandler(rootLogger, logDir, sessionId, loggingConfig.maxFiles(), formatter)
+                openSessionFileHandler(rootLogger, logDir, sessionId, loggingSettings.maxFiles(), formatter)
             );
         }
 
@@ -207,11 +219,23 @@ public class SessionLoggingService implements AutoCloseable {
         return provided;
     }
 
-    private Path resolveAndValidateLogDir(Path workspaceRoot, LoggingConfig loggingConfig) {
-        if (loggingConfig.dir().isEmpty() || loggingConfig.dir().get().isBlank()) {
+    private void setLoggerLevel(Logger logger, String levelName) {
+        if ("OFF".equals(levelName)) {
+            logger.setLevel(OFF);
+            return;
+        }
+        if ("ALL".equals(levelName)) {
+            logger.setLevel(ALL);
+            return;
+        }
+        logger.setLevel(logContext.getLevelForName(levelName));
+    }
+
+    private Path resolveAndValidateLogDir(Path workspaceRoot, LoggingSettings loggingSettings) {
+        if (loggingSettings.dir().isEmpty() || loggingSettings.dir().get().isBlank()) {
             return assertParentAndTargetNoSymlinks(defaultLogDir);
         }
-        String rawDir = loggingConfig.dir().get().strip();
+        String rawDir = loggingSettings.dir().get().strip();
         if (rawDir.equals("~") || rawDir.startsWith("~/") || rawDir.startsWith("~\\")) {
             Path userHome = Path.of(System.getProperty("user.home", ".")).toAbsolutePath().normalize();
             Path expanded = userHome;

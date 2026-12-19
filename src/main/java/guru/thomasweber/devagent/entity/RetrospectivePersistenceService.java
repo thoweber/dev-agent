@@ -1,13 +1,17 @@
 package guru.thomasweber.devagent.entity;
 
 import guru.thomasweber.devagent.model.CognitivePhase;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.LessonRetrospective;
 import guru.thomasweber.devagent.model.MetricLog;
+import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.RuleOutcome;
+import guru.thomasweber.devagent.model.TaskId;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.transaction.Transactional;
 import org.jboss.logging.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -28,9 +32,12 @@ public class RetrospectivePersistenceService {
     private static final Logger LOG = Logger.getLogger(RetrospectivePersistenceService.class);
 
     @Transactional
-    public Optional<LessonRetrospective> findByProjectAndTask(String projectId, String taskId) {
+    public Optional<LessonRetrospective> findByProjectAndTask(ProjectId projectId, TaskId taskId) {
         try {
-            LessonRetrospectiveEntity entity = LessonRetrospectiveEntity.findByProjectAndTask(projectId, taskId);
+            LessonRetrospectiveEntity entity = LessonRetrospectiveEntity.findByProjectAndTask(
+                projectId.idString(),
+                taskId.value()
+            );
             return Optional.ofNullable(entity).map(RetrospectivePersistenceService::toDomain);
         } catch (IllegalStateException | NullPointerException _) {
             return Optional.empty();
@@ -39,7 +46,6 @@ public class RetrospectivePersistenceService {
 
     @Transactional
     public LessonRetrospective saveRetrospective(LessonRetrospective retrospective) {
-        Objects.requireNonNull(retrospective, "retrospective must not be null");
         if (retrospective.taskRunId() <= 0) {
             return retrospective;
         }
@@ -48,8 +54,8 @@ public class RetrospectivePersistenceService {
             if (isNull(taskRun)) {
                 return retrospective;
             }
-            String projectId = truncate(retrospective.projectId(), 128);
-            String taskId = truncate(retrospective.taskId(), 128);
+            String projectId = truncate(retrospective.projectId().idString(), 128);
+            String taskId = truncate(retrospective.taskId().value(), 128);
             LessonRetrospectiveEntity entity = LessonRetrospectiveEntity.findByProjectAndTask(projectId, taskId);
             if (isNull(entity)) {
                 entity = new LessonRetrospectiveEntity();
@@ -59,9 +65,9 @@ public class RetrospectivePersistenceService {
             }
             entity.taskRun = taskRun;
             entity.prNumber = retrospective.prNumber();
-            String firstSha = defaultIfBlank(retrospective.firstCandidateSha(), "HEAD");
-            String initialSha = defaultIfBlank(retrospective.initialPrSha(), firstSha);
-            String finalSha = defaultIfBlank(retrospective.finalCommitSha(), initialSha);
+            String firstSha = retrospective.firstCandidateSha().map(CommitSha::value).orElse("HEAD");
+            String initialSha = retrospective.initialPrSha().map(CommitSha::value).orElse(firstSha);
+            String finalSha = retrospective.finalCommitSha().map(CommitSha::value).orElse(initialSha);
             entity.firstCandidateSha = truncate(firstSha, 64);
             entity.initialPrSha = truncate(initialSha, 64);
             entity.finalCommitSha = truncate(finalSha, 64);
@@ -86,7 +92,6 @@ public class RetrospectivePersistenceService {
 
     @Transactional
     public MetricLog saveMetricLog(MetricLog metricLog) {
-        Objects.requireNonNull(metricLog, "metricLog must not be null");
         if (metricLog.taskRunId() <= 0) {
             return metricLog;
         }
@@ -118,13 +123,13 @@ public class RetrospectivePersistenceService {
         int prNumber = Objects.requireNonNullElse(entity.prNumber, 0);
         return LessonRetrospective.builder()
             .id(Objects.requireNonNullElse(entity.id, 0L))
-            .projectId(Objects.requireNonNullElse(entity.projectId, ""))
+            .projectId(ProjectId.parseOrFromCoordinate(Objects.requireNonNullElse(entity.projectId, "")))
             .taskRunId(taskRunId)
-            .taskId(Objects.requireNonNullElse(entity.taskId, ""))
+            .taskId(TaskId.of(Objects.requireNonNullElse(entity.taskId, "")))
             .prNumber(prNumber)
-            .firstCandidateSha(Objects.requireNonNullElse(entity.firstCandidateSha, ""))
-            .initialPrSha(Objects.requireNonNullElse(entity.initialPrSha, ""))
-            .finalCommitSha(Objects.requireNonNullElse(entity.finalCommitSha, ""))
+            .firstCandidateSha(parseShaOrNull(entity.firstCandidateSha))
+            .initialPrSha(parseShaOrNull(entity.initialPrSha))
+            .finalCommitSha(parseShaOrNull(entity.finalCommitSha))
             .internalReviewTurns(entity.internalReviewTurns)
             .remoteRemediationTurns(entity.remoteRemediationTurns)
             .generalizable(entity.generalizable)
@@ -154,6 +159,13 @@ public class RetrospectivePersistenceService {
             .retrievedAdrs(Objects.requireNonNullElse(entity.retrievedAdrs, ""))
             .createdAt(Objects.requireNonNullElse(entity.createdAt, Instant.EPOCH))
             .build();
+    }
+
+    private static @Nullable CommitSha parseShaOrNull(@Nullable String raw) {
+        if (isNull(raw) || raw.isBlank()) {
+            return null;
+        }
+        return CommitSha.of(raw);
     }
 
     private static String defaultIfBlank(String value, String fallback) {

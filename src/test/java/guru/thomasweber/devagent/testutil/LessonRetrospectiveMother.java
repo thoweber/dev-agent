@@ -1,7 +1,10 @@
 package guru.thomasweber.devagent.testutil;
 
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.LessonRetrospective;
+import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.RuleOutcome;
+import guru.thomasweber.devagent.model.TaskId;
 
 import java.time.Instant;
 
@@ -15,13 +18,13 @@ public final class LessonRetrospectiveMother {
 
     public static LessonRetrospective.LessonRetrospectiveBuilder builder(String taskId) {
         return LessonRetrospective.builder()
-            .projectId("proj-1")
+            .projectId(ProjectId.fromCoordinate("proj-1"))
             .taskRunId(1L)
-            .taskId(taskId)
+            .taskId(TaskId.of(taskId))
             .prNumber(42)
-            .firstCandidateSha("1111111111111111111111111111111111111111")
-            .initialPrSha("2222222222222222222222222222222222222222")
-            .finalCommitSha("3333333333333333333333333333333333333333")
+            .firstCandidateSha(CommitSha.of("1111111111111111111111111111111111111111"))
+            .initialPrSha(CommitSha.of("2222222222222222222222222222222222222222"))
+            .finalCommitSha(CommitSha.of("3333333333333333333333333333333333333333"))
             .internalReviewTurns(1)
             .remoteRemediationTurns(1)
             .generalizable(true)
@@ -42,8 +45,8 @@ public final class LessonRetrospectiveMother {
 
     public static LessonRetrospective cleanRun(String taskId) {
         return builder(taskId)
-            .initialPrSha("1111111111111111111111111111111111111111")
-            .finalCommitSha("1111111111111111111111111111111111111111")
+            .initialPrSha(CommitSha.of("1111111111111111111111111111111111111111"))
+            .finalCommitSha(CommitSha.of("1111111111111111111111111111111111111111"))
             .internalReviewTurns(0)
             .remoteRemediationTurns(0)
             .generalizable(false)

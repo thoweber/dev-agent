@@ -84,7 +84,7 @@ public class RetrospectiveLearningCoordinator {
             }
             fireEvent(UiEvent.cost(
                 request.taskId(),
-                CognitivePhase.RETROSPECTIVE.name(),
+                CognitivePhase.RETROSPECTIVE,
                 modelName,
                 promptTokens,
                 completionTokens,

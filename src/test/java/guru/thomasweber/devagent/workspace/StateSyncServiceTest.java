@@ -1,11 +1,15 @@
 package guru.thomasweber.devagent.workspace;
 
 import guru.thomasweber.devagent.entity.TaskPersistenceService;
+import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.CommitSha;
+import guru.thomasweber.devagent.model.Pid;
+import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.StepAudit;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskRun;
 import guru.thomasweber.devagent.model.TaskStateChangeEvent;
 import guru.thomasweber.devagent.model.TaskStatus;
-import guru.thomasweber.devagent.model.Pid;
 import guru.thomasweber.devagent.model.WorktreeState;
 import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.testutil.StepAuditMother;
@@ -58,14 +62,15 @@ class StateSyncServiceTest {
             .outputSummary("")
             .build();
 
+        ProjectId orgRepo = ProjectId.fromCoordinate("org/repo");
         TaskRun taskRun = TaskRunMother.builder("TASK-001")
-            .projectId("org/repo")
+            .projectId(orgRepo)
             .status(TaskStatus.GREEN_PATCH)
             .currentPhase("GREEN_PATCH")
-            .branch("feature/TASK-001-desc")
-            .baseCommit("abc1234")
+            .branch(BranchName.of("feature/TASK-001-desc"))
+            .baseCommit(CommitSha.of("abc1234"))
             .checkpointStash("stash@{0}")
-            .pid(12345L)
+            .pid(Pid.of(12345L))
             .retryCount(2)
             .userStory("User story text")
             .approvedPlanJson("{\"steps\":[\"step1\"]}")
@@ -81,7 +86,7 @@ class StateSyncServiceTest {
         String markdown = Files.readString(journalFile);
         assertThat(markdown)
             .contains("task_id: \"TASK-001\"")
-            .contains("project_id: \"org/repo\"")
+            .contains("project_id: \"" + orgRepo.idString() + "\"")
             .contains("status: \"GREEN_PATCH\"")
             .contains("branch: \"feature/TASK-001-desc\"")
             .contains("base_commit: \"abc1234\"")
@@ -114,9 +119,8 @@ class StateSyncServiceTest {
 
         TaskRun taskRun = TaskRunMother.planning("org/repo", "TASK-002")
             .toBuilder()
-            .branch("")
             .updatedAt(Instant.EPOCH)
-            .pid(0L)
+            .pid(Pid.NONE)
             .build();
 
         service.projectToMarkdown(taskRun);
@@ -126,7 +130,7 @@ class StateSyncServiceTest {
 
         String markdown = Files.readString(journalFile);
         assertThat(markdown)
-            .contains("branch: \"unassigned\"")
+            .contains("branch: \"feature/TASK-002\"")
             .contains("base_commit: \"HEAD\"")
             .contains("checkpoint_stash: \"none\"")
             .contains("pid: 0")
@@ -165,13 +169,7 @@ class StateSyncServiceTest {
     @Test
     @DisplayName("Given malicious taskId with path traversal - when projectToMarkdown called - then throws SecurityException")
     void testProjectToMarkdownRejectsPathTraversal() {
-        WorkspaceContextResolver workspace = new WorkspaceContextResolver(tempDir);
-        SecretRedactionFilter secretFilter = new SecretRedactionFilter();
-        StateSyncService service = JacksonTestFixture.stateSyncService(workspace, secretFilter, null);
-
-        TaskRun taskRun = TaskRunMother.planning("org/repo", "../../evil-task");
-
-        assertThatThrownBy(() -> service.projectToMarkdown(taskRun))
+        assertThatThrownBy(() -> TaskRunMother.planning("org/repo", "../../evil-task"))
             .isInstanceOf(SecurityException.class)
             .hasMessageContaining("Jailbreak attempt");
     }
@@ -223,8 +221,8 @@ class StateSyncServiceTest {
         StateSyncService service = JacksonTestFixture.stateSyncService(workspace, secretFilter, mockPersistence);
 
         TaskStateChangeEvent event = TaskStateChangeEvent.builder()
-            .taskId("TASK-SYNC-EVENT")
-            .projectId("org/repo")
+            .taskId(TaskId.of("TASK-SYNC-EVENT"))
+            .projectId(ProjectId.fromCoordinate("org/repo"))
             .newStatus(TaskStatus.PLANNING)
             .phaseName("PLANNING")
             .stepSummary("password=mySecret")
@@ -270,8 +268,8 @@ class StateSyncServiceTest {
         );
 
         TaskStateChangeEvent event = TaskStateChangeEvent.builder()
-            .taskId("TASK-TX-SYNC")
-            .projectId("org/repo")
+            .taskId(TaskId.of("TASK-TX-SYNC"))
+            .projectId(ProjectId.fromCoordinate("org/repo"))
             .newStatus(TaskStatus.PLANNING)
             .phaseName("PLANNING")
             .build();
@@ -327,8 +325,8 @@ class StateSyncServiceTest {
         );
 
         TaskStateChangeEvent event = TaskStateChangeEvent.builder()
-            .taskId("TASK-TX-INACTIVE")
-            .projectId("org/repo")
+            .taskId(TaskId.of("TASK-TX-INACTIVE"))
+            .projectId(ProjectId.fromCoordinate("org/repo"))
             .newStatus(TaskStatus.PLANNING)
             .phaseName("PLANNING")
             .build();
@@ -340,7 +338,7 @@ class StateSyncServiceTest {
 
         // Test exception branch
         when(registry.getTransactionStatus()).thenThrow(new RuntimeException("Simulated registry error"));
-        TaskRun recordedRun2 = recordedRun.toBuilder().taskId("TASK-TX-FAIL").build();
+        TaskRun recordedRun2 = recordedRun.toBuilder().taskId(TaskId.of("TASK-TX-FAIL")).build();
         TaskPersistenceService mockPersistence2 = new TaskPersistenceService() {
             @Override
             public TaskRun recordStateChange(TaskStateChangeEvent event, SanitizedOutput sanitizedSummary) {
@@ -356,7 +354,7 @@ class StateSyncServiceTest {
             registryInstance,
             JacksonTestFixture.stateSocketService(secretFilter)
         );
-        service2.onStateTransition(event.toBuilder().taskId("TASK-TX-FAIL").build());
+        service2.onStateTransition(event.toBuilder().taskId(TaskId.of("TASK-TX-FAIL")).build());
         Path journalFile2 = workspace.resolveAgentsDir().resolve("runs/TASK-TX-FAIL.md");
         assertThat(Files.exists(journalFile2)).isTrue();
     }
@@ -369,8 +367,8 @@ class StateSyncServiceTest {
 
         // Test registryInstance not resolvable branch
         TaskStateChangeEvent event = TaskStateChangeEvent.builder()
-            .taskId("TASK-UNRESOLVABLE")
-            .projectId("org/repo")
+            .taskId(TaskId.of("TASK-UNRESOLVABLE"))
+            .projectId(ProjectId.fromCoordinate("org/repo"))
             .newStatus(TaskStatus.PLANNING)
             .phaseName("PLANNING")
             .stepSummary("") // blank summary
@@ -392,16 +390,11 @@ class StateSyncServiceTest {
             unresolvableRegistry,
             JacksonTestFixture.stateSocketService(secretFilter)
         );
-        unresolvableService.onStateTransition(event.toBuilder().taskId("TASK-UNRESOLVABLE").stepSummary("   ").build());
+        unresolvableService.onStateTransition(event.toBuilder().taskId(TaskId.of("TASK-UNRESOLVABLE")).stepSummary("   ").build());
         assertThat(Files.exists(workspace.resolveAgentsDir().resolve("runs/TASK-UNRESOLVABLE.md"))).isTrue();
 
-        TaskRun unsafeTaskRun = TaskRunMother.builder("../escape").branch("").build();
-        assertThatThrownBy(() -> unresolvableService.projectToMarkdown(unsafeTaskRun))
+        assertThatThrownBy(() -> TaskRunMother.builder("../escape"))
             .isInstanceOf(SecurityException.class);
-
-        // Validate default constructor
-        StateSyncService defaultService = JacksonTestFixture.stateSyncService();
-        assertThat(defaultService).isNotNull();
     }
 
     @Test
@@ -414,8 +407,25 @@ class StateSyncServiceTest {
             workspace, secretFilter, mock(TaskPersistenceService.class), new MarkdownParserService(), socketService
         );
 
+        Instant originalStartedAt = Instant.parse("2026-10-25T09:15:30Z");
         Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-SOCK-1"));
-        socketService.writeHeartbeat(tempDir, WorktreeStateMother.active("TASK-SOCK-1", 777L));
+        socketService.writeHeartbeat(
+            tempDir,
+            WorktreeStateMother.active("TASK-SOCK-1", 777L).toBuilder()
+                .pidStartedAt(originalStartedAt)
+                .build()
+        );
+        TaskRun unchangedPidRun = TaskRunMother.active("org/repo", "TASK-SOCK-1", 777L)
+            .toBuilder()
+            .userStory("Implement socket sync")
+            .build();
+        service.projectToMarkdown(unchangedPidRun);
+        assertThat(socketService.readState(tempDir, "TASK-SOCK-1"))
+            .isPresent()
+            .get()
+            .extracting(WorktreeState::pidStartedAt)
+            .isEqualTo(originalStartedAt);
+
         TaskRun taskRun = TaskRunMother.active("org/repo", "TASK-SOCK-1", ProcessHandle.current().pid())
             .toBuilder()
             .userStory("Implement socket sync")
@@ -426,8 +436,9 @@ class StateSyncServiceTest {
         Optional<WorktreeState> socketState = socketService.readState(tempDir, "TASK-SOCK-1");
         assertThat(socketState).isPresent();
         assertThat(socketState.get().status()).isEqualTo(TaskStatus.GREEN_PATCH);
-        assertThat(socketState.get().status()).isEqualTo(TaskStatus.GREEN_PATCH);
         assertThat(socketState.get().pid()).isEqualTo(Pid.of(ProcessHandle.current().pid()));
+        assertThat(socketState.get().pidStartedAt())
+            .isEqualTo(ProcessHandle.current().info().startInstant().orElse(Instant.EPOCH));
         assertThat(socketState.get().modelCost().tokens()).isEqualTo(1200L);
     }
 }

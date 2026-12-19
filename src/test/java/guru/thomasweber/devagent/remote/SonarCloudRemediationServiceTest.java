@@ -5,9 +5,12 @@ import guru.thomasweber.devagent.cognitive.LoopCircuitBreaker;
 import guru.thomasweber.devagent.cognitive.RemoteRemediationAiService;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.CiCheckStatus;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.LoopAction;
 import guru.thomasweber.devagent.model.PullRequestRef;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
 import guru.thomasweber.devagent.testutil.PullRequestRefMother;
 import guru.thomasweber.devagent.workspace.BackendBuildService;
@@ -24,6 +27,7 @@ import java.util.Optional;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -125,7 +129,7 @@ class SonarCloudRemediationServiceTest {
         when(adrRetriever.retrieveTopAdrs(any(), anyString(), anyInt())).thenReturn(List.of());
         when(adrRetriever.formatAdrs(any())).thenReturn("No ADRs");
         PrePushChangeVerifier verifier = mock(PrePushChangeVerifier.class);
-        when(verifier.verifyChanges(eq(tempDir), eq(TargetDir.DEFAULT), eq("sha-1"), anyString()))
+        when(verifier.verifyChanges(any(PrePushChangeVerifier.VerificationRequest.class)))
             .thenReturn(true);
 
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
@@ -134,10 +138,10 @@ class SonarCloudRemediationServiceTest {
 
         RemoteCiHealingService ciService = mock(RemoteCiHealingService.class);
         when(ciService.pollAndHeal(any())).thenReturn(
-            RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha("sha-2").turnsUsed(0).build()
+            RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.PASSED).headSha(CommitSha.of("sha-2")).turnsUsed(0).build()
         );
         LoopCircuitBreaker breaker = mock(LoopCircuitBreaker.class);
-        when(breaker.recordFailure(anyString(), anyString(), eq(tempDir))).thenReturn(LoopAction.CONTINUE);
+        when(breaker.recordFailure(any(TaskId.class), anyString(), eq(tempDir))).thenReturn(LoopAction.CONTINUE);
 
         DevAgentConfig config = configLoader.loadFromYaml("""
             agent:
@@ -170,11 +174,11 @@ class SonarCloudRemediationServiceTest {
 
         assertThat(result.passed()).isTrue();
         assertThat(result.fixesApplied()).isEqualTo(1);
-        assertThat(result.headSha()).isEqualTo("sha-2");
+        assertThat(result.headSha()).contains(CommitSha.of("sha-2"));
         verify(worktreeService).commitChanges(tempDir, "fix(sonar): resolve java:S1144");
         verify(worktreeService).pushBranch(tempDir, "feature/TASK-15");
         verify(ciService, times(1)).pollAndHeal(any());
-        verify(breaker).recordSuccess("TASK-SONAR-15");
+        verify(breaker).recordSuccess(TaskId.of("TASK-SONAR-15"));
     }
 
     @Test
@@ -228,7 +232,7 @@ class SonarCloudRemediationServiceTest {
         AdrContextRetriever adrRetriever = mock(AdrContextRetriever.class);
         when(adrRetriever.formatAdrs(any())).thenReturn("ADRs");
         PrePushChangeVerifier verifier = mock(PrePushChangeVerifier.class);
-        when(verifier.verifyChanges(eq(tempDir), eq(TargetDir.DEFAULT), eq("sha-1"), anyString()))
+        when(verifier.verifyChanges(any(PrePushChangeVerifier.VerificationRequest.class)))
             .thenReturn(false)
             .thenReturn(true);
 
@@ -278,14 +282,14 @@ class SonarCloudRemediationServiceTest {
         AdrContextRetriever adrRetriever = mock(AdrContextRetriever.class);
         when(adrRetriever.formatAdrs(any())).thenReturn("ADRs");
         PrePushChangeVerifier verifier = mock(PrePushChangeVerifier.class);
-        when(verifier.verifyChanges(eq(tempDir), eq(TargetDir.DEFAULT), eq("sha-1"), anyString()))
+        when(verifier.verifyChanges(any(PrePushChangeVerifier.VerificationRequest.class)))
             .thenReturn(true);
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         when(worktreeService.commitChanges(tempDir, "fix(sonar): resolve quality gate issues")).thenReturn(true);
         when(worktreeService.resolveCurrentCommit(tempDir)).thenReturn("sha-4");
 
         LoopCircuitBreaker breaker = mock(LoopCircuitBreaker.class);
-        when(breaker.recordFailure(anyString(), anyString(), eq(tempDir)))
+        when(breaker.recordFailure(any(TaskId.class), anyString(), eq(tempDir)))
             .thenReturn(LoopAction.TRIP_AND_HALT)
             .thenReturn(LoopAction.ROLLBACK_AND_PIVOT);
 
@@ -333,7 +337,7 @@ class SonarCloudRemediationServiceTest {
         AdrContextRetriever adrRetriever = mock(AdrContextRetriever.class);
         when(adrRetriever.formatAdrs(any())).thenReturn("ADRs");
         PrePushChangeVerifier verifier = mock(PrePushChangeVerifier.class);
-        when(verifier.verifyChanges(eq(tempDir), eq(TargetDir.DEFAULT), eq("sha-1"), anyString()))
+        when(verifier.verifyChanges(any(PrePushChangeVerifier.VerificationRequest.class)))
             .thenReturn(false)
             .thenReturn(true);
 
@@ -343,12 +347,12 @@ class SonarCloudRemediationServiceTest {
 
         RemoteCiHealingService ciService = mock(RemoteCiHealingService.class);
         when(ciService.pollAndHeal(any())).thenReturn(
-            RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.FAILED).headSha("sha-2").summary("Post-Sonar CI failed").build()
+            RemoteCiHealingService.CiHealingResult.builder().status(CiCheckStatus.FAILED).headSha(CommitSha.of("sha-2")).summary("Post-Sonar CI failed").build()
         );
 
         SonarCloudRemediationService service = new SonarCloudRemediationService(
             new SonarCloudGateway(factory),
-            null,
+            mock(BackendBuildService.class),
             mock(RemoteRemediationAiService.class),
             adrRetriever,
             new VerifiedBranchPublisher(verifier, worktreeService),
@@ -370,22 +374,19 @@ class SonarCloudRemediationServiceTest {
               budget:
                 max-self-healing-retries: 1
             """);
-        SonarCloudRemediationService.SonarRemediationRequest blankTaskReq = createRequest(ciEnabled, PullRequestRefMother.draft(5L))
-            .toBuilder()
-            .taskId(" ")
-            .build();
+        SonarCloudRemediationService.SonarRemediationRequest localRejectReq = createRequest(ciEnabled, PullRequestRefMother.draft(5L));
 
-        SonarCloudRemediationService.SonarRemediationResult localReject = service.remediateIfNeeded(blankTaskReq);
+        SonarCloudRemediationService.SonarRemediationResult localReject = service.remediateIfNeeded(localRejectReq);
         assertThat(localReject.passed()).isFalse();
         assertThat(localReject.summary()).contains("rejected SonarCloud fix");
 
-        SonarCloudRemediationService.SonarRemediationResult postCiFail = service.remediateIfNeeded(blankTaskReq);
+        SonarCloudRemediationService.SonarRemediationResult postCiFail = service.remediateIfNeeded(localRejectReq);
         assertThat(postCiFail.passed()).isFalse();
         assertThat(postCiFail.summary()).isEqualTo("Post-Sonar CI failed");
     }
 
     @Test
-    @DisplayName("Given prolonged NONE status, null buildService/taskId, and ci-disabled push retry - when remediateIfNeeded runs - then handles fallbacks and pending cap")
+    @DisplayName("Given prolonged NONE status, null buildService, and ci-disabled push retry - when remediateIfNeeded runs - then handles fallbacks and pending cap")
     void givenProlongedNoneStatusAndFallbacks_whenRemediate_thenHandlesCleanly() {
         RemoteClientFactory factory = mock(RemoteClientFactory.class);
         SonarCloudRestClient sonarClient = mock(SonarCloudRestClient.class);
@@ -396,7 +397,7 @@ class SonarCloudRemediationServiceTest {
             .thenReturn(new SonarCloudDtos.SonarQualityGateResponse(new SonarCloudDtos.ProjectStatusDto("NONE")));
 
         SonarCloudRemediationService noBuildService = new SonarCloudRemediationService(
-            factory, null, mock(RemoteRemediationAiService.class),
+            factory, mock(BackendBuildService.class), mock(RemoteRemediationAiService.class),
             mock(AdrContextRetriever.class), mock(VerifiedBranchPublisher.class), new SecretRedactionFilter(), d -> {}
         );
         DevAgentConfig noKeyConfig = configLoader.loadFromYaml("""
@@ -422,7 +423,7 @@ class SonarCloudRemediationServiceTest {
         AdrContextRetriever adrRetriever = mock(AdrContextRetriever.class);
         when(adrRetriever.formatAdrs(any())).thenReturn("ADRs");
         PrePushChangeVerifier verifier = mock(PrePushChangeVerifier.class);
-        when(verifier.verifyChanges(eq(tempDir), eq(TargetDir.DEFAULT), eq("sha-1"), anyString()))
+        when(verifier.verifyChanges(any(PrePushChangeVerifier.VerificationRequest.class)))
             .thenReturn(true);
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         when(worktreeService.commitChanges(tempDir, "fix(sonar): resolve quality gate issues")).thenReturn(true);
@@ -433,16 +434,56 @@ class SonarCloudRemediationServiceTest {
             adrRetriever, new VerifiedBranchPublisher(verifier, worktreeService), new SecretRedactionFilter(), d -> {}
         );
         SonarCloudRemediationService.SonarRemediationResult sleeperPass = sleeperService.remediateIfNeeded(
-            createRequest(sonarConfigWithRetries(2), PullRequestRefMother.draft(7L)).toBuilder().taskId("").build()
+            createRequest(sonarConfigWithRetries(2), PullRequestRefMother.draft(7L))
         );
         assertThat(sleeperPass.passed()).isTrue();
-        assertThat(sleeperPass.headSha()).isEqualTo("sha-8");
+        assertThat(sleeperPass.headSha()).contains(CommitSha.of("sha-8"));
 
-        assertThat(new SonarCloudRemediationService(
-            new SonarCloudGateway(), null, mock(RemoteRemediationAiService.class),
+        SonarCloudRemediationService defaultConstructorService = new SonarCloudRemediationService(
+            new SonarCloudGateway(), mock(BackendBuildService.class), mock(RemoteRemediationAiService.class),
             new AdrContextRetriever(), new VerifiedBranchPublisher(new GitWorktreeService()),
             mock(RemoteCiHealingService.class), mock(LoopCircuitBreaker.class), new SecretRedactionFilter()
-        )).isNotNull();
+        );
+        assertThat(defaultConstructorService.remediateIfNeeded(createRequest(noKeyConfig, PullRequestRefMother.draft(8L))).skipped()).isTrue();
+    }
+
+    @Test
+    @DisplayName("Given null required SonarRemediationRequest fields - when building - then fails fast with NullPointerException")
+    void givenNullRequiredSonarRemediationRequestFields_whenBuilding_thenFailsFast() {
+        PullRequestRef pr = PullRequestRefMother.draft(11L);
+        var coordinate = GitHubCoordinateMother.githubCom();
+        TaskId taskId = TaskId.of("TASK-SONAR-11");
+        BranchName branch = BranchName.of("feature/TASK-11");
+
+        var missingRepoRoot = SonarCloudRemediationService.SonarRemediationRequest.builder()
+            .worktreePath(tempDir)
+            .coordinate(coordinate)
+            .taskId(taskId)
+            .pullRequest(pr)
+            .branch(branch);
+        assertThatThrownBy(missingRepoRoot::build)
+            .isInstanceOf(NullPointerException.class)
+            .hasMessageContaining("repoRoot");
+
+        var missingTaskId = SonarCloudRemediationService.SonarRemediationRequest.builder()
+            .repoRoot(tempDir)
+            .worktreePath(tempDir)
+            .coordinate(coordinate)
+            .pullRequest(pr)
+            .branch(branch);
+        assertThatThrownBy(missingTaskId::build)
+            .isInstanceOf(NullPointerException.class)
+            .hasMessageContaining("taskId");
+
+        var missingBranch = SonarCloudRemediationService.SonarRemediationRequest.builder()
+            .repoRoot(tempDir)
+            .worktreePath(tempDir)
+            .coordinate(coordinate)
+            .taskId(taskId)
+            .pullRequest(pr);
+        assertThatThrownBy(missingBranch::build)
+            .isInstanceOf(NullPointerException.class)
+            .hasMessageContaining("branch");
     }
 
     private DevAgentConfig sonarConfigWithRetries(int retries) {
@@ -460,21 +501,22 @@ class SonarCloudRemediationServiceTest {
     }
 
     private SonarCloudRemediationService.SonarRemediationRequest createRequest(DevAgentConfig config, PullRequestRef pr) {
-        return SonarCloudRemediationService.SonarRemediationRequest.builder()
+        SonarCloudRemediationService.SonarRemediationRequest request = SonarCloudRemediationService.SonarRemediationRequest.builder()
             .repoRoot(tempDir)
             .worktreePath(tempDir)
             .coordinate(GitHubCoordinateMother.githubCom())
             .githubToken("ghp_tok")
-            .taskId("TASK-SONAR-15")
+            .taskId(TaskId.of("TASK-SONAR-15"))
             .pullRequest(pr)
-            .branch("feature/TASK-15")
-            .headSha("sha-1")
-            .baseCommit("abc123")
+            .branch(BranchName.of("feature/TASK-15"))
+            .headSha(CommitSha.of("sha-1"))
+            .baseCommit(CommitSha.of("abc123"))
             .rulesContext("Rules")
-            .targetDir("target-agent")
             .sonarToken("squ_secret")
             .deliveryConfig(config.delivery())
             .budgetConfig(config.budget())
             .build();
+        assertThat(request.targetDir()).isEqualTo(TargetDir.DEFAULT);
+        return request;
     }
 }

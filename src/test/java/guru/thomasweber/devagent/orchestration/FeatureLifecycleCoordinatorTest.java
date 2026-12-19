@@ -8,6 +8,7 @@ import guru.thomasweber.devagent.entity.TaskPersistenceService;
 import guru.thomasweber.devagent.model.CognitiveContext;
 import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.CognitiveExecutionResult;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
@@ -206,7 +207,7 @@ class FeatureLifecycleCoordinatorTest {
             CognitiveExecutionResult.builder()
                 .succeeded(true)
                 .approvedPlanJson("{\"summary\":\"Add endpoint\"}")
-                .firstCandidateSha("sha-cand-1")
+                .firstCandidateSha(CommitSha.of("sha-cand-1"))
                 .internalReviewTurns(1)
                 .triggerSources(List.of("ARCHITECT_GATE"))
                 .remediationNotes(List.of("Added @Blocking"))
@@ -221,14 +222,14 @@ class FeatureLifecycleCoordinatorTest {
                 .deliverySucceeded(true)
                 .promotedReady(true)
                 .pullRequest(PullRequestRefMother.ready(55L))
-                .initialPrSha("sha-pr-1")
-                .finalCommitSha("sha-final-2")
+                .initialPrSha(CommitSha.of("sha-pr-1"))
+                .finalCommitSha(CommitSha.of("sha-final-2"))
                 .remoteRemediationTurns(1)
                 .triggerSources(List.of("REMOTE_CI"))
                 .summaryMessage("PR #55 ready")
                 .build()
         );
-        when(persistenceService.findByProjectAndTask(ProjectId.fromCoordinate("proj-cog").idString(), "TASK-COG-1"))
+        when(persistenceService.findByProjectAndTask(ProjectId.fromCoordinate("proj-cog"), TaskId.of("TASK-COG-1")))
             .thenReturn(Optional.empty());
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> {
             TaskRun run = inv.getArgument(0);
@@ -263,8 +264,8 @@ class FeatureLifecycleCoordinatorTest {
         ArgumentCaptor<RetrospectiveDistillationService.DistillationRequest> retroCaptor =
             ArgumentCaptor.forClass(RetrospectiveDistillationService.DistillationRequest.class);
         verify(retrospectiveCoordinator).recordAndDistill(retroCaptor.capture());
-        assertThat(retroCaptor.getValue().firstCandidateSha()).isEqualTo("sha-cand-1");
-        assertThat(retroCaptor.getValue().finalCommitSha()).isEqualTo("sha-final-2");
+        assertThat(retroCaptor.getValue().firstCandidateSha()).contains(CommitSha.of("sha-cand-1"));
+        assertThat(retroCaptor.getValue().finalCommitSha()).contains(CommitSha.of("sha-final-2"));
         assertThat(retroCaptor.getValue().internalReviewTurns()).isEqualTo(1);
         assertThat(retroCaptor.getValue().remoteRemediationTurns()).isEqualTo(1);
         assertThat(retroCaptor.getValue().triggerSources()).containsExactly("ARCHITECT_GATE", "REMOTE_CI");
@@ -334,7 +335,7 @@ class FeatureLifecycleCoordinatorTest {
         when(cognitivePipeline.execute(any())).thenReturn(
             CognitiveExecutionResult.builder()
                 .succeeded(true)
-                .firstCandidateSha("sha-1")
+                .firstCandidateSha(CommitSha.of("sha-1"))
                 .internalReviewTurns(0)
                 .summaryMessage("Clean")
                 .build()
@@ -342,10 +343,10 @@ class FeatureLifecycleCoordinatorTest {
         when(worktreeService.resolveCurrentCommit(worktreeDir)).thenReturn("sha-committed");
         TaskRun existingRun = TaskRunMother.builder("TASK-COG-OFF")
             .id(99L)
-            .baseCommit("")
+            .baseCommit(null)
             .checkpointStash("")
             .build();
-        when(persistenceService.findByProjectAndTask(ProjectId.fromCoordinate("proj-cog").idString(), "TASK-COG-OFF"))
+        when(persistenceService.findByProjectAndTask(ProjectId.fromCoordinate("proj-cog"), TaskId.of("TASK-COG-OFF")))
             .thenReturn(Optional.of(existingRun));
         when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
         when(retrospectiveCoordinator.recordAndDistill(any())).thenThrow(new IllegalStateException("retro disk full"));
@@ -363,10 +364,10 @@ class FeatureLifecycleCoordinatorTest {
         );
 
         WorktreeAllocation alloc = WorktreeAllocation.builder()
-            .taskId("TASK-COG-OFF")
-            .branch("feature/TASK-COG-OFF")
+            .taskId(TaskId.of("TASK-COG-OFF"))
+            .branch(BranchName.of("feature/TASK-COG-OFF"))
             .worktreePath(worktreeDir)
-            .baseCommit("b1")
+            .baseCommit(CommitSha.of("b1"))
             .checkpointStash("s1")
             .hydrated(true)
             .build();
@@ -386,7 +387,9 @@ class FeatureLifecycleCoordinatorTest {
         assertThat(result.status()).isEqualTo(TaskStatus.COMPLETED);
         verify(worktreeService).commitChanges(eq(worktreeDir), any(String.class));
         verify(persistenceService, atLeastOnce()).saveTask(argThat(run ->
-            Long.valueOf(99L).equals(run.id()) && "b1".equals(run.baseCommit()) && "s1".equals(run.checkpointStash())
+            Long.valueOf(99L).equals(run.id())
+                && Optional.of(CommitSha.of("b1")).equals(run.baseCommit())
+                && "s1".equals(run.checkpointStash())
         ));
     }
 
@@ -464,9 +467,9 @@ class FeatureLifecycleCoordinatorTest {
         RetrospectiveLearningCoordinator retroCoordinator = mock(RetrospectiveLearningCoordinator.class);
 
         when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(false);
-        when(persistenceService.saveTask(any())).thenReturn(null);
+        when(persistenceService.saveTask(any(TaskRun.class))).thenAnswer(inv -> inv.getArgument(0));
         when(cognitivePipeline.execute(any())).thenReturn(
-            CognitiveExecutionResult.builder().succeeded(true).firstCandidateSha("sha-1").build()
+            CognitiveExecutionResult.builder().succeeded(true).firstCandidateSha(CommitSha.of("sha-1")).build()
         );
         when(orchestrator.deliver(any()))
             .thenReturn(RemoteDeliveryOutcome.builder().executed(false).skipped(true).summaryMessage("No remote").build())
@@ -515,7 +518,7 @@ class FeatureLifecycleCoordinatorTest {
         when(contextLoader.load(eq(tempDir), eq(worktreeDir), eq("Build service"), any())).thenReturn(loadedContext);
         CognitiveTddPipeline cognitivePipeline = mock(CognitiveTddPipeline.class);
         when(cognitivePipeline.execute(any())).thenReturn(
-            CognitiveExecutionResult.builder().succeeded(true).firstCandidateSha("sha-ctx").build()
+            CognitiveExecutionResult.builder().succeeded(true).firstCandidateSha(CommitSha.of("sha-ctx")).build()
         );
         WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
             JacksonTestFixture.stateSocketService(),
@@ -548,5 +551,57 @@ class FeatureLifecycleCoordinatorTest {
         verify(cognitivePipeline).execute(captor.capture());
         assertThat(captor.getValue().taskId().value()).isEqualTo("TASK-CTX-1");
         assertThat(captor.getValue().context()).isEqualTo(loadedContext);
+        assertThat(captor.getValue().targetDir()).isEqualTo(TargetDir.DEFAULT);
+        assertThat(captor.getValue().baseCommit()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Given blank cognitive failure summary or blank resolved commit - when execute runs - then applies fallback messages and empty finalCommitSha")
+    void givenBlankFailureSummaryAndBlankResolvedCommit_whenExecute_thenAppliesFallbacks() throws IOException {
+        Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-BLNK-1"));
+        BackendBuildService buildService = mock(BackendBuildService.class);
+        when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(false);
+        GitWorktreeService worktreeService = mock(GitWorktreeService.class);
+        when(worktreeService.resolveCurrentCommit(worktreeDir)).thenReturn("   ");
+        CognitiveTddPipeline cognitivePipeline = mock(CognitiveTddPipeline.class);
+        when(cognitivePipeline.execute(any()))
+            .thenReturn(CognitiveExecutionResult.builder().succeeded(false).summaryMessage("   ").build())
+            .thenReturn(CognitiveExecutionResult.builder().succeeded(true).summaryMessage("OK").build());
+        RemoteDeliveryOrchestrator deliveryOrchestrator = mock(RemoteDeliveryOrchestrator.class);
+        when(deliveryOrchestrator.deliver(any())).thenReturn(RemoteDeliveryOutcome.builder().skipped(true).build());
+        RetrospectiveLearningCoordinator retroCoordinator = mock(RetrospectiveLearningCoordinator.class);
+        when(retroCoordinator.recordAndDistill(any())).thenReturn(LessonRetrospectiveMother.proposed("TASK-BLNK-1"));
+
+        WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
+            JacksonTestFixture.stateSocketService(),
+            mock(StateSyncService.class),
+            buildService,
+            mock(DesktopAlertService.class),
+            mock(TaskPersistenceService.class),
+            worktreeService
+        );
+        FeatureLifecycleCoordinator coordinator = new FeatureLifecycleCoordinator(
+            executor, cognitivePipeline, deliveryOrchestrator, retroCoordinator, new DevAgentConfigLoader()
+        );
+
+        WorktreeTaskExecutor.ExecutionRequest req = WorktreeTaskExecutor.ExecutionRequest.builder()
+            .repoRoot(tempDir)
+            .executionRoot(worktreeDir)
+            .initialState(WorktreeStateMother.builder("TASK-BLNK-1").projectId(ProjectId.fromCoordinate("proj-blnk")).build())
+            .instruction("Verify blank fallbacks")
+            .autoApprove(true)
+            .offline(false)
+            .build();
+
+        WorktreeState failed = coordinator.execute(req);
+        assertThat(failed.status()).isEqualTo(TaskStatus.FAILED);
+        assertThat(failed.lastMessage().value()).isEqualTo("Cognitive TDD execution failed");
+
+        WorktreeState completed = coordinator.execute(req);
+        assertThat(completed.status()).isEqualTo(TaskStatus.COMPLETED);
+        ArgumentCaptor<RetrospectiveDistillationService.DistillationRequest> retroCaptor =
+            ArgumentCaptor.forClass(RetrospectiveDistillationService.DistillationRequest.class);
+        verify(retroCoordinator).recordAndDistill(retroCaptor.capture());
+        assertThat(retroCaptor.getValue().finalCommitSha()).isEmpty();
     }
 }

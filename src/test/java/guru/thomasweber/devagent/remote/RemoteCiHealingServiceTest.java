@@ -8,8 +8,11 @@ import guru.thomasweber.devagent.cognitive.LoopCircuitBreaker;
 import guru.thomasweber.devagent.cognitive.RemoteRemediationAiService;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.CiCheckStatus;
+import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.LoopAction;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.spi.build.SanitizedLog;
 import guru.thomasweber.devagent.testutil.GateVerdictMother;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
@@ -139,7 +142,7 @@ class RemoteCiHealingServiceTest {
         when(gatekeeper.evaluate(anyString(), anyString())).thenReturn(GateVerdictMother.approved("Clean"));
 
         LoopCircuitBreaker breaker = mock(LoopCircuitBreaker.class);
-        when(breaker.recordFailure(eq("TASK-CI-1"), anyString(), eq(tempDir))).thenReturn(LoopAction.CONTINUE);
+        when(breaker.recordFailure(eq(TaskId.of("TASK-CI-1")), anyString(), eq(tempDir))).thenReturn(LoopAction.CONTINUE);
 
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         when(worktreeService.computeDiffAgainstBase(tempDir, "sha-1")).thenReturn("--- a/App.java\n+++ b/App.java\n+fix");
@@ -167,7 +170,7 @@ class RemoteCiHealingServiceTest {
 
         assertThat(result.status()).isEqualTo(CiCheckStatus.PASSED);
         assertThat(result.turnsUsed()).isEqualTo(1);
-        assertThat(result.headSha()).isEqualTo("sha-2");
+        assertThat(result.headSha()).contains(CommitSha.of("sha-2"));
         verify(worktreeService).pushBranch(tempDir, "feature/TASK-CI-1");
         verify(aiService).remediateCiFailure(anyString(), anyString(), anyString());
     }
@@ -186,7 +189,7 @@ class RemoteCiHealingServiceTest {
         when(logDownloader.downloadJobLog(any(), eq(20L), eq("tok"))).thenThrow(new RemoteException("no logs"));
 
         LoopCircuitBreaker breaker = mock(LoopCircuitBreaker.class);
-        when(breaker.recordFailure(eq("TASK-CI-1"), anyString(), eq(tempDir))).thenReturn(LoopAction.TRIP_AND_HALT);
+        when(breaker.recordFailure(eq(TaskId.of("TASK-CI-1")), anyString(), eq(tempDir))).thenReturn(LoopAction.TRIP_AND_HALT);
         RemoteRemediationAiService aiService = mock(RemoteRemediationAiService.class);
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
 
@@ -244,7 +247,7 @@ class RemoteCiHealingServiceTest {
         when(logDownloader.downloadJobLog(any(), eq(30L), eq("tok"))).thenReturn("Compilation error");
 
         LoopCircuitBreaker breaker = mock(LoopCircuitBreaker.class);
-        when(breaker.recordFailure(eq("TASK-CI-1"), anyString(), eq(tempDir)))
+        when(breaker.recordFailure(eq(TaskId.of("TASK-CI-1")), anyString(), eq(tempDir)))
             .thenReturn(LoopAction.INJECT_WARNING)
             .thenReturn(LoopAction.ROLLBACK_AND_PIVOT);
 
@@ -292,7 +295,7 @@ class RemoteCiHealingServiceTest {
         when(logDownloader.downloadJobLog(any(), eq(33L), eq("tok"))).thenReturn("Null conclusion run");
 
         LoopCircuitBreaker breaker = mock(LoopCircuitBreaker.class);
-        when(breaker.recordFailure(eq("TASK-CI-1"), anyString(), eq(tempDir))).thenReturn(LoopAction.CONTINUE);
+        when(breaker.recordFailure(eq(TaskId.of("TASK-CI-1")), anyString(), eq(tempDir))).thenReturn(LoopAction.CONTINUE);
 
         BackendBuildService buildService = mock(BackendBuildService.class);
         when(buildService.hasApplicableBuildSystem(tempDir)).thenReturn(true);
@@ -327,7 +330,7 @@ class RemoteCiHealingServiceTest {
         when(logDownloader.downloadJobLog(any(), eq(34L), eq("tok"))).thenReturn("Build error");
 
         LoopCircuitBreaker breaker = mock(LoopCircuitBreaker.class);
-        when(breaker.recordFailure(eq("TASK-CI-1"), anyString(), eq(tempDir))).thenReturn(LoopAction.CONTINUE);
+        when(breaker.recordFailure(eq(TaskId.of("TASK-CI-1")), anyString(), eq(tempDir))).thenReturn(LoopAction.CONTINUE);
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         when(worktreeService.computeDiffAgainstBase(any(), anyString())).thenReturn("");
         when(worktreeService.commitChanges(eq(tempDir), anyString())).thenReturn(false);
@@ -385,7 +388,7 @@ class RemoteCiHealingServiceTest {
         when(logDownloader.downloadJobLog(any(), eq(60L), eq("tok"))).thenReturn("Stale error");
 
         LoopCircuitBreaker breaker = mock(LoopCircuitBreaker.class);
-        when(breaker.recordFailure(eq("TASK-CI-1"), anyString(), eq(tempDir))).thenReturn(LoopAction.CONTINUE);
+        when(breaker.recordFailure(eq(TaskId.of("TASK-CI-1")), anyString(), eq(tempDir))).thenReturn(LoopAction.CONTINUE);
 
         BackendBuildService buildService = mock(BackendBuildService.class);
         when(buildService.hasApplicableBuildSystem(tempDir)).thenReturn(true);
@@ -473,20 +476,71 @@ class RemoteCiHealingServiceTest {
         );
     }
 
+    @Test
+    @DisplayName("Given null required CiHealingRequest fields - when building - then fails fast with NullPointerException")
+    void givenNullRequiredCiHealingRequestFields_whenBuilding_thenFailsFast() {
+        var coordinate = GitHubCoordinateMother.githubCom();
+        TaskId taskId = TaskId.of("TASK-CI-1");
+        BranchName branch = BranchName.of("feature/TASK-CI-1");
+        CommitSha headSha = CommitSha.of("sha-1");
+
+        var missingRepoRoot = RemoteCiHealingService.CiHealingRequest.builder()
+            .worktreePath(tempDir)
+            .coordinate(coordinate)
+            .taskId(taskId)
+            .branch(branch)
+            .headSha(headSha);
+        assertThatThrownBy(missingRepoRoot::build)
+            .isInstanceOf(NullPointerException.class)
+            .hasMessageContaining("repoRoot");
+
+        var missingTaskId = RemoteCiHealingService.CiHealingRequest.builder()
+            .repoRoot(tempDir)
+            .worktreePath(tempDir)
+            .coordinate(coordinate)
+            .branch(branch)
+            .headSha(headSha);
+        assertThatThrownBy(missingTaskId::build)
+            .isInstanceOf(NullPointerException.class)
+            .hasMessageContaining("taskId");
+
+        var missingBranch = RemoteCiHealingService.CiHealingRequest.builder()
+            .repoRoot(tempDir)
+            .worktreePath(tempDir)
+            .coordinate(coordinate)
+            .taskId(taskId)
+            .headSha(headSha);
+        assertThatThrownBy(missingBranch::build)
+            .isInstanceOf(NullPointerException.class)
+            .hasMessageContaining("branch");
+
+        var missingHeadSha = RemoteCiHealingService.CiHealingRequest.builder()
+            .repoRoot(tempDir)
+            .worktreePath(tempDir)
+            .coordinate(coordinate)
+            .taskId(taskId)
+            .branch(branch);
+        assertThatThrownBy(missingHeadSha::build)
+            .isInstanceOf(NullPointerException.class)
+            .hasMessageContaining("headSha");
+    }
+
     private RemoteCiHealingService.CiHealingRequest createRequest(DevAgentConfig config) {
-        return RemoteCiHealingService.CiHealingRequest.builder()
+        RemoteCiHealingService.CiHealingRequest request = RemoteCiHealingService.CiHealingRequest.builder()
             .repoRoot(tempDir)
             .worktreePath(tempDir)
             .coordinate(GitHubCoordinateMother.githubCom())
             .token("tok")
-            .taskId("TASK-CI-1")
-            .branch("feature/TASK-CI-1")
-            .headSha("sha-1")
-            .baseCommit("abc123")
+            .taskId(TaskId.of("TASK-CI-1"))
+            .branch(BranchName.of("feature/TASK-CI-1"))
+            .headSha(CommitSha.of("sha-1"))
+            .baseCommit(CommitSha.of("abc123"))
             .rulesContext("Follow ADRs.")
-            .targetDir("target-agent")
             .deliveryConfig(config.delivery())
             .budgetConfig(config.budget())
             .build();
+        assertThat(request.targetDir()).isEqualTo(TargetDir.DEFAULT);
+        assertThat(request.baseCommit()).contains(CommitSha.of("abc123"));
+        return request;
     }
 }

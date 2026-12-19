@@ -12,6 +12,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -39,7 +40,7 @@ class VerifiedBranchPublisherTest {
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
         VerifiedBranchPublisher publisher = new VerifiedBranchPublisher(verifier, worktreeService);
 
-        when(verifier.verifyChanges(tempDir, TargetDir.DEFAULT, "sha-1", "adrs"))
+        when(verifier.verifyChanges(any(PrePushChangeVerifier.VerificationRequest.class)))
             .thenReturn(false)
             .thenReturn(true)
             .thenReturn(true);

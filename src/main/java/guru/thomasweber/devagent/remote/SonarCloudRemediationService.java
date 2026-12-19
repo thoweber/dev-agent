@@ -15,6 +15,7 @@ import guru.thomasweber.devagent.model.LoopAction;
 import guru.thomasweber.devagent.model.PullRequestRef;
 import guru.thomasweber.devagent.model.SonarIssue;
 import guru.thomasweber.devagent.model.SonarQualityGateResult;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.tool.CodeWorkspaceTools;
 import guru.thomasweber.devagent.workspace.BackendBuildService;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
@@ -22,6 +23,10 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import lombok.Builder;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.ToString;
+import lombok.experimental.Accessors;
 import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
@@ -139,38 +144,108 @@ public class SonarCloudRemediationService {
     }
 
     @RegisterForReflection
+    @Getter
+    @Accessors(fluent = true)
+    @EqualsAndHashCode
+    @ToString
     @Builder(toBuilder = true)
-    public record SonarRemediationRequest(
-        Path repoRoot,
-        Path worktreePath,
-        GitHubCoordinate coordinate,
-        String githubToken,
-        String taskId,
-        PullRequestRef pullRequest,
-        String branch,
-        String headSha,
-        String baseCommit,
-        String rulesContext,
-        String targetDir,
-        String sonarToken,
-        DevAgentConfig.DeliveryConfig deliveryConfig,
-        DevAgentConfig.BudgetConfig budgetConfig
-    ) {
+    public static final class SonarRemediationRequest {
+
+        private final Path repoRoot;
+        private final Path worktreePath;
+        private final GitHubCoordinate coordinate;
+        private final String githubToken;
+        private final TaskId taskId;
+        private final PullRequestRef pullRequest;
+        private final BranchName branch;
+        private final CommitSha headSha;
+        private final @Nullable CommitSha baseCommit;
+        private final String rulesContext;
+        private final TargetDir targetDir;
+        private final String sonarToken;
+        private final DevAgentConfig.DeliveryConfig deliveryConfig;
+        private final DevAgentConfig.BudgetConfig budgetConfig;
+
+        @SuppressWarnings({"java:S107", "java:S1144"})
+        private SonarRemediationRequest(
+            Path repoRoot,
+            Path worktreePath,
+            GitHubCoordinate coordinate,
+            String githubToken,
+            TaskId taskId,
+            PullRequestRef pullRequest,
+            BranchName branch,
+            CommitSha headSha,
+            @Nullable CommitSha baseCommit,
+            String rulesContext,
+            TargetDir targetDir,
+            String sonarToken,
+            DevAgentConfig.DeliveryConfig deliveryConfig,
+            DevAgentConfig.BudgetConfig budgetConfig
+        ) {
+            this.repoRoot = Objects.requireNonNull(repoRoot, "repoRoot must not be null");
+            this.worktreePath = Objects.requireNonNull(worktreePath, "worktreePath must not be null");
+            this.coordinate = Objects.requireNonNull(coordinate, "coordinate must not be null");
+            this.githubToken = githubToken;
+            this.taskId = Objects.requireNonNull(taskId, "taskId must not be null");
+            this.pullRequest = Objects.requireNonNull(pullRequest, "pullRequest must not be null");
+            this.branch = Objects.requireNonNull(branch, "branch must not be null");
+            this.headSha = Objects.requireNonNull(headSha, "headSha must not be null");
+            this.baseCommit = baseCommit;
+            this.rulesContext = rulesContext;
+            this.targetDir = Objects.requireNonNull(targetDir, "targetDir must not be null");
+            this.sonarToken = sonarToken;
+            this.deliveryConfig = Objects.requireNonNull(deliveryConfig, "deliveryConfig must not be null");
+            this.budgetConfig = Objects.requireNonNull(budgetConfig, "budgetConfig must not be null");
+        }
+
+        public static SonarRemediationRequestBuilder builder() {
+            return new SonarRemediationRequestBuilder().targetDir(TargetDir.DEFAULT);
+        }
+
+        public Optional<CommitSha> baseCommit() {
+            return Optional.ofNullable(baseCommit);
+        }
     }
 
     @RegisterForReflection
+    @Getter
+    @Accessors(fluent = true)
+    @EqualsAndHashCode
+    @ToString
     @Builder(toBuilder = true)
-    public record SonarRemediationResult(
-        boolean passed,
-        boolean skipped,
-        int fixesApplied,
-        String headSha,
-        String status,
-        String summary
-    ) {
+    public static final class SonarRemediationResult {
+
+        private final boolean passed;
+        private final boolean skipped;
+        private final int fixesApplied;
+        private final @Nullable CommitSha headSha;
+        private final String status;
+        private final String summary;
+
+        @SuppressWarnings("java:S1144")
+        private SonarRemediationResult(
+            boolean passed,
+            boolean skipped,
+            int fixesApplied,
+            @Nullable CommitSha headSha,
+            String status,
+            String summary
+        ) {
+            this.passed = passed;
+            this.skipped = skipped;
+            this.fixesApplied = fixesApplied;
+            this.headSha = headSha;
+            this.status = status;
+            this.summary = summary;
+        }
+
+        public Optional<CommitSha> headSha() {
+            return Optional.ofNullable(headSha);
+        }
+
         public static SonarRemediationResultBuilder builder() {
             return new SonarRemediationResultBuilder()
-                .headSha("")
                 .status("")
                 .summary("");
         }
@@ -188,7 +263,7 @@ public class SonarCloudRemediationService {
         String projectKey = projectKeyOpt.get();
 
         int maxTurns = Math.max(0, request.budgetConfig().maxSelfHealingRetries());
-        String currentSha = request.headSha();
+        CommitSha currentSha = request.headSha();
         int fixesApplied = 0;
 
         while (true) {
@@ -223,14 +298,14 @@ public class SonarCloudRemediationService {
 
     private sealed interface SonarTurnOutcome permits ContinueSonar, TerminalSonar {}
 
-    private record ContinueSonar(int fixesApplied, String nextSha) implements SonarTurnOutcome {}
+    private record ContinueSonar(int fixesApplied, CommitSha nextSha) implements SonarTurnOutcome {}
 
     private record TerminalSonar(SonarRemediationResult result) implements SonarTurnOutcome {}
 
     private SonarTurnOutcome executeSonarFixTurn(
         SonarRemediationRequest request,
         SonarQualityGateResult gate,
-        String currentSha,
+        CommitSha currentSha,
         int fixesAppliedBefore,
         int maxTurns
     ) {
@@ -254,11 +329,12 @@ public class SonarCloudRemediationService {
         VerifiedBranchPublisher.VerificationOutcome commitOutcome = branchPublisher.verifyCommitAndPush(
             VerifiedBranchPublisher.PublishRequest.builder()
                 .worktreePath(request.worktreePath())
-                .targetDir(TargetDir.of(request.targetDir()))
-                .currentSha(CommitSha.of(currentSha))
+                .targetDir(request.targetDir())
+                .currentSha(currentSha)
                 .formattedAdrs(formattedAdrs)
                 .commitMessage(CommitMessage.of(buildSonarCommitMessage(gate.issues())))
-                .branch(BranchName.of(request.branch()))
+                .branch(request.branch())
+                .taskId(request.taskId())
                 .build()
         );
         if (commitOutcome == VerifiedBranchPublisher.VerificationOutcome.REJECTED_ROLLED_BACK) {
@@ -275,7 +351,7 @@ public class SonarCloudRemediationService {
             );
         }
 
-        String updatedSha = branchPublisher.resolveCurrentCommit(request.worktreePath()).value();
+        CommitSha updatedSha = branchPublisher.resolveCurrentCommit(request.worktreePath());
         recordCircuitSuccess(request);
         return handlePostPushVerification(request, updatedSha, fixesApplied);
     }
@@ -284,7 +360,7 @@ public class SonarCloudRemediationService {
         if (isNull(circuitBreaker)) {
             return Optional.of(issueSummary);
         }
-        LoopAction action = circuitBreaker.recordFailure(resolveTaskId(request), issueSummary, request.worktreePath());
+        LoopAction action = circuitBreaker.recordFailure(request.taskId(), issueSummary, request.worktreePath());
         if (action == LoopAction.TRIP_AND_HALT) {
             return Optional.empty();
         }
@@ -296,11 +372,11 @@ public class SonarCloudRemediationService {
 
     private void recordCircuitSuccess(SonarRemediationRequest request) {
         if (nonNull(circuitBreaker)) {
-            circuitBreaker.recordSuccess(resolveTaskId(request));
+            circuitBreaker.recordSuccess(request.taskId());
         }
     }
 
-    private SonarTurnOutcome handlePostPushVerification(SonarRemediationRequest request, String updatedSha, int fixesApplied) {
+    private SonarTurnOutcome handlePostPushVerification(SonarRemediationRequest request, CommitSha updatedSha, int fixesApplied) {
         if (isNull(ciHealingService) || !request.deliveryConfig().ci().enabled()) {
             sleeper.accept(POLL_SLEEP);
             return new ContinueSonar(fixesApplied, updatedSha);
@@ -311,10 +387,10 @@ public class SonarCloudRemediationService {
                 .worktreePath(request.worktreePath())
                 .coordinate(request.coordinate())
                 .token(request.githubToken())
-                .taskId(resolveTaskId(request))
+                .taskId(request.taskId())
                 .branch(request.branch())
                 .headSha(updatedSha)
-                .baseCommit(request.baseCommit())
+                .baseCommit(request.baseCommit().orElse(null))
                 .rulesContext(request.rulesContext())
                 .targetDir(request.targetDir())
                 .deliveryConfig(request.deliveryConfig())
@@ -323,13 +399,13 @@ public class SonarCloudRemediationService {
         );
         if (postPushCi.status() != CiCheckStatus.PASSED) {
             return new TerminalSonar(
-                failedResult(fixesApplied, postPushCi.headSha(), "ERROR", postPushCi.summary())
+                failedResult(fixesApplied, postPushCi.headSha().orElse(updatedSha), "ERROR", postPushCi.summary())
             );
         }
-        return new ContinueSonar(fixesApplied, postPushCi.headSha());
+        return new ContinueSonar(fixesApplied, postPushCi.headSha().orElse(updatedSha));
     }
 
-    private static SonarRemediationResult skippedResult(String headSha, String summary) {
+    private static SonarRemediationResult skippedResult(CommitSha headSha, String summary) {
         return SonarRemediationResult.builder()
             .passed(true)
             .skipped(true)
@@ -340,7 +416,7 @@ public class SonarCloudRemediationService {
             .build();
     }
 
-    private static SonarRemediationResult passedResult(int fixesApplied, String headSha) {
+    private static SonarRemediationResult passedResult(int fixesApplied, CommitSha headSha) {
         return SonarRemediationResult.builder()
             .passed(true)
             .skipped(false)
@@ -351,7 +427,7 @@ public class SonarCloudRemediationService {
             .build();
     }
 
-    private static SonarRemediationResult failedResult(int fixesApplied, String headSha, String status, String summary) {
+    private static SonarRemediationResult failedResult(int fixesApplied, CommitSha headSha, String status, String summary) {
         return SonarRemediationResult.builder()
             .passed(false)
             .skipped(false)
@@ -415,12 +491,5 @@ public class SonarCloudRemediationService {
             return Optional.empty();
         }
         return backendBuildService.resolveSonarProjectKey(worktreePath).filter(key -> !key.isBlank());
-    }
-
-    private static String resolveTaskId(SonarRemediationRequest request) {
-        if (!request.taskId().isBlank()) {
-            return request.taskId();
-        }
-        return "sonar-" + request.pullRequest().number();
     }
 }

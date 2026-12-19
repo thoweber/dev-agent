@@ -59,17 +59,27 @@ public class StatusCommand extends BaseAgentCommand {
     private final StateSocketService socketService;
     private final MarkdownParserService markdownParserService;
     private final ObjectMapper objectMapper;
-    private final SecretRedactionFilter secretFilter = new SecretRedactionFilter();
+    private final SecretRedactionFilter secretFilter;
 
     @Inject
     public StatusCommand(
         StateSocketService socketService,
         MarkdownParserService markdownParserService,
-        ObjectMapper objectMapper
+        ObjectMapper objectMapper,
+        SecretRedactionFilter secretFilter
     ) {
         this.socketService = socketService;
         this.markdownParserService = markdownParserService;
         this.objectMapper = objectMapper;
+        this.secretFilter = secretFilter;
+    }
+
+    public StatusCommand(
+        StateSocketService socketService,
+        MarkdownParserService markdownParserService,
+        ObjectMapper objectMapper
+    ) {
+        this(socketService, markdownParserService, objectMapper, new SecretRedactionFilter());
     }
 
     @Override

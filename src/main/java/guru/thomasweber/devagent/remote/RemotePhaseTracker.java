@@ -60,8 +60,8 @@ public class RemotePhaseTracker {
             try {
                 persistenceService.recordStateChange(
                     TaskStateChangeEvent.builder()
-                        .projectId(state.projectId().idString())
-                        .taskId(state.taskId().value())
+                        .projectId(state.projectId())
+                        .taskId(state.taskId())
                         .newStatus(TaskStatus.CI_POLLING)
                         .phaseName(phase)
                         .stepSummary(sanitized.value())

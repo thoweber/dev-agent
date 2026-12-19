@@ -108,7 +108,7 @@ class CognitivePlannerTest {
 
         CognitivePlanner headless = new CognitivePlanner(plannerAi, JacksonTestFixture.objectMapper());
         when(plannerAi.draftPlan(anyString(), anyString(), anyString(), anyString())).thenReturn(ImplementationPlanMother.simple());
-        assertThat(headless.draftPlan("TASK-PLAN-3", "Quick", CognitiveContext.empty()).summary())
+        assertThat(headless.draftPlan(TaskId.of("TASK-PLAN-3"), "Quick", CognitiveContext.empty()).summary())
             .isEqualTo("Implement health check endpoint");
 
         when(plannerAi.draftPlan(anyString(), anyString(), anyString(), anyString()))
@@ -122,7 +122,7 @@ class CognitivePlannerTest {
             });
         RecordingCdiEvent<UiEvent> nullModelEvents = new RecordingCdiEvent<>();
         CognitivePlanner nullModelPlanner = new CognitivePlanner(plannerAi, JacksonTestFixture.objectMapper(), nullModelEvents);
-        nullModelPlanner.draftPlan("TASK-PLAN-4", "Null model", CognitiveContext.empty());
+        nullModelPlanner.draftPlan(TaskId.of("TASK-PLAN-4"), "Null model", CognitiveContext.empty());
         assertThat(nullModelEvents.events())
             .filteredOn(CostUpdatedEvent.class::isInstance)
             .map(CostUpdatedEvent.class::cast)
