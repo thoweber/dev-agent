@@ -61,8 +61,9 @@ class StepAuditPayloadEntityTest {
     @DisplayName("Given uninitialized Panache runtime - when invoking active-record query helpers - then fails explicitly")
     void testActiveRecordHelpersWithoutPanache() {
         Instant cutoff = Instant.EPOCH;
+        List<Long> stepIds = List.of(1L);
         assertThatThrownBy(() -> StepAuditPayloadEntity.findByStepAuditId(1L)).isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> StepAuditPayloadEntity.findByStepAuditIds(List.of(1L))).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> StepAuditPayloadEntity.findByStepAuditIds(stepIds)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> StepAuditPayloadEntity.countOlderThan(cutoff)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> StepAuditPayloadEntity.deleteOlderThan(cutoff)).isInstanceOf(IllegalStateException.class);
     }

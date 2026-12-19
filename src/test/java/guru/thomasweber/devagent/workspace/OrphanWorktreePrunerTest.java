@@ -183,4 +183,19 @@ class OrphanWorktreePrunerTest {
         assertThat(Files.exists(strayFile)).isTrue();
         verify(executor, never()).execute(any(), any(), any());
     }
+
+    @Test
+    @DisplayName("Given unreadable non-security exception from readState - when pruning orphans - then preserves worktree safely")
+    void testUnreadableStateRuntimeExceptionPreserved() throws IOException {
+        Path dir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-ERR"));
+        StateSocketService socketService = mock(StateSocketService.class);
+        when(socketService.readState(tempDir, TaskId.of("TASK-ERR")))
+            .thenThrow(new IllegalStateException("transient IO read failure"));
+        SubprocessExecutor executor = mock(SubprocessExecutor.class);
+        OrphanWorktreePruner pruner = new OrphanWorktreePruner(socketService, executor);
+
+        assertThat(pruner.pruneOrphans(tempDir)).isEmpty();
+        assertThat(Files.exists(dir)).isTrue();
+        verify(executor, never()).execute(any(), any(), any());
+    }
 }
