@@ -201,12 +201,18 @@ class CognitiveTddPipelineTest {
                 assertThat(e.modelName()).isEqualTo("claude-sonnet-4-6");
                 assertThat(e.promptTokens()).isEqualTo(210);
                 assertThat(e.completionTokens()).isEqualTo(65);
+                assertThat(e.modelCost().usd().signum()).isPositive();
             })
             .anySatisfy(e -> {
                 assertThat(e.cognitivePhase()).isEqualTo(CognitivePhase.CODER);
                 assertThat(e.modelName()).isEqualTo("qwen2.5-coder");
                 assertThat(e.promptTokens()).isEqualTo(180);
                 assertThat(e.completionTokens()).isEqualTo(90);
+                assertThat(e.modelCost().usd().signum()).isPositive();
+            })
+            .anySatisfy(e -> {
+                assertThat(e.cognitivePhase()).isEqualTo(CognitivePhase.GATEKEEPER);
+                assertThat(e.cacheHit()).isTrue();
             });
         verify(breaker, times(3)).recordSuccess(TaskId.of("TASK-100"));
 

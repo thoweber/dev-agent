@@ -23,6 +23,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class DoctorCommandTest {
@@ -31,17 +33,17 @@ class DoctorCommandTest {
     Path tempDir;
 
     @Test
-    @DisplayName("Given healthy toolchain and no orphans - when doctor runs with --json - then exits 0 with valid JSON report")
-    void testHealthyJsonDryRun() {
+    @DisplayName("Given healthy toolchain and no orphans - when doctor runs with --json - then uses DB-free inspectFileOnly and exits 0")
+    void testHealthyJsonDryRunUsesFileOnlyInspection() {
         ToolchainDoctorService toolchain = mock(ToolchainDoctorService.class);
         OrphanWorktreePruner pruner = mock(OrphanWorktreePruner.class);
         DatabaseMaintenanceService maintenance = mock(DatabaseMaintenanceService.class);
         when(toolchain.checkToolchain(any())).thenReturn(List.of(DoctorCheckResult.ok("git", "git 2.47")));
         when(pruner.findOrphans(any())).thenReturn(List.of());
-        when(maintenance.inspect(any(), any())).thenReturn(DatabaseHealthReport.builder()
+        when(maintenance.inspectFileOnly(any())).thenReturn(DatabaseHealthReport.builder()
             .dbPath(tempDir.resolve("agent.mv.db"))
             .sizeBytes(0L)
-            .summary("Database healthy")
+            .summary("Database file not created yet")
             .build());
 
         DoctorCommand cmd = new DoctorCommand(toolchain, pruner, maintenance, JacksonTestFixture.objectMapper());
@@ -53,6 +55,8 @@ class DoctorCommandTest {
 
         assertThat(exitCode).isZero();
         assertThat(out.toString()).contains("\"healthy\":true", "\"fixRequested\":false", "\"git\"");
+        verify(maintenance).inspectFileOnly(any());
+        verify(maintenance, never()).inspect(any(), any());
     }
 
     @Test
@@ -87,6 +91,31 @@ class DoctorCommandTest {
     }
 
     @Test
+    @DisplayName("Given oversized DB or failed compaction - when doctor runs - then marks database check WARN")
+    void testOversizedDatabaseMarksWarn() {
+        ToolchainDoctorService toolchain = mock(ToolchainDoctorService.class);
+        OrphanWorktreePruner pruner = mock(OrphanWorktreePruner.class);
+        DatabaseMaintenanceService maintenance = mock(DatabaseMaintenanceService.class);
+        when(toolchain.checkToolchain(any())).thenReturn(List.of(DoctorCheckResult.ok("git", "git 2.47")));
+        when(pruner.findOrphans(any())).thenReturn(List.of());
+        when(maintenance.inspectFileOnly(any())).thenReturn(DatabaseHealthReport.builder()
+            .dbPath(tempDir.resolve("agent.mv.db"))
+            .sizeBytes(DatabaseMaintenanceService.COMPACTION_THRESHOLD_BYTES + 1L)
+            .summary("Database file size: 100 MB — exceeds compaction threshold")
+            .build());
+
+        DoctorCommand cmd = new DoctorCommand(toolchain, pruner, maintenance, JacksonTestFixture.objectMapper());
+        StringWriter out = new StringWriter();
+        CommandLine cli = new CommandLine(cmd);
+        cli.setOut(new PrintWriter(out));
+
+        int exitCode = cli.execute("--dir=" + tempDir);
+
+        assertThat(exitCode).isZero();
+        assertThat(out.toString()).contains("[WARN] database");
+    }
+
+    @Test
     @DisplayName("Given failing required toolchain check - when doctor runs - then exits 1 and reports UNHEALTHY")
     void testUnhealthyExitCode() {
         ToolchainDoctorService toolchain = mock(ToolchainDoctorService.class);
@@ -94,7 +123,7 @@ class DoctorCommandTest {
         DatabaseMaintenanceService maintenance = mock(DatabaseMaintenanceService.class);
         when(toolchain.checkToolchain(any())).thenReturn(List.of(DoctorCheckResult.fail("git", "missing")));
         when(pruner.findOrphans(any())).thenReturn(List.of("TASK-ORPHAN"));
-        when(maintenance.inspect(any(), any())).thenReturn(DatabaseHealthReport.builder()
+        when(maintenance.inspectFileOnly(any())).thenReturn(DatabaseHealthReport.builder()
             .dbPath(tempDir.resolve("agent.mv.db"))
             .summary("Database healthy")
             .build());
@@ -108,5 +137,43 @@ class DoctorCommandTest {
 
         assertThat(exitCode).isEqualTo(1);
         assertThat(out.toString()).contains("UNHEALTHY", "[FAIL] git", "run with --fix");
+    }
+
+    @Test
+    @DisplayName("Given negative retention days - when doctor --fix runs - then clamps retention window to zero days")
+    void testNegativeRetentionDaysClamped() {
+        ToolchainDoctorService toolchain = mock(ToolchainDoctorService.class);
+        OrphanWorktreePruner pruner = mock(OrphanWorktreePruner.class);
+        DatabaseMaintenanceService maintenance = mock(DatabaseMaintenanceService.class);
+        when(toolchain.checkToolchain(any())).thenReturn(List.of());
+        when(pruner.pruneOrphans(any())).thenReturn(List.of());
+        when(maintenance.maintain(any(), eq(Duration.ZERO), eq(DatabaseMaintenanceService.COMPACTION_THRESHOLD_BYTES)))
+            .thenReturn(DatabaseHealthReport.builder()
+                .dbPath(tempDir.resolve("agent.mv.db"))
+                .summary("compaction failed: locked")
+                .build());
+
+        DoctorCommand cmd = new DoctorCommand(toolchain, pruner, maintenance, JacksonTestFixture.objectMapper());
+        StringWriter out = new StringWriter();
+        CommandLine cli = new CommandLine(cmd);
+        cli.setOut(new PrintWriter(out));
+
+        int exitCode = cli.execute("--dir=" + tempDir, "--fix", "--payload-retention-days=-5");
+
+        assertThat(exitCode).isZero();
+        assertThat(out.toString()).contains("[WARN] database", "compaction failed");
+        verify(maintenance).maintain(any(), eq(Duration.ZERO), eq(DatabaseMaintenanceService.COMPACTION_THRESHOLD_BYTES));
+    }
+
+    @Test
+    @DisplayName("Given H2 JDBC URLs - when parsing database file path - then handles file URLs, variables, and non-file URLs")
+    void testParseH2FilePath() {
+        String home = System.getProperty("user.home", ".");
+        assertThat(DoctorCommand.parseH2FilePath("jdbc:h2:file:${user.home}/.config/dev-agent/data/agent;AUTO_SERVER=TRUE"))
+            .contains(Path.of(home, ".config", "dev-agent", "data", "agent.mv.db"));
+        assertThat(DoctorCommand.parseH2FilePath("jdbc:h2:file:/tmp/custom.mv.db;MODE=PostgreSQL"))
+            .contains(Path.of("/tmp/custom.mv.db"));
+        assertThat(DoctorCommand.parseH2FilePath("jdbc:h2:mem:dev_agent_test;DB_CLOSE_DELAY=-1")).isEmpty();
+        assertThat(DoctorCommand.parseH2FilePath("jdbc:h2:file:;AUTO_SERVER=TRUE")).isEmpty();
     }
 }

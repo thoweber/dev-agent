@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.remote;
 
 import guru.thomasweber.devagent.cognitive.AdrContextRetriever;
+import guru.thomasweber.devagent.cognitive.LlmTelemetryRecorder;
 import guru.thomasweber.devagent.cognitive.LoopCircuitBreaker;
 import guru.thomasweber.devagent.cognitive.RemoteRemediationAiService;
 import guru.thomasweber.devagent.config.DevAgentConfig;
@@ -10,17 +11,20 @@ import guru.thomasweber.devagent.model.CommitMessage;
 import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.workspace.TargetDir;
 import guru.thomasweber.devagent.model.CiCheckStatus;
+import guru.thomasweber.devagent.model.CognitivePhase;
 import guru.thomasweber.devagent.model.GitHubCoordinate;
 import guru.thomasweber.devagent.model.LoopAction;
 import guru.thomasweber.devagent.model.PullRequestRef;
 import guru.thomasweber.devagent.model.SonarIssue;
 import guru.thomasweber.devagent.model.SonarQualityGateResult;
 import guru.thomasweber.devagent.model.TaskId;
+import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.tool.CodeWorkspaceTools;
 import guru.thomasweber.devagent.workspace.BackendBuildService;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Event;
 import jakarta.inject.Inject;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
@@ -64,6 +68,7 @@ public class SonarCloudRemediationService {
     private final @Nullable LoopCircuitBreaker circuitBreaker;
     private final SecretRedactionFilter secretFilter;
     private final Consumer<Duration> sleeper;
+    private final Consumer<UiEvent> uiEventSink;
 
     @RegisterForReflection
     @Builder(toBuilder = true)
@@ -71,7 +76,8 @@ public class SonarCloudRemediationService {
         RemoteCiHealingService ciHealingService,
         LoopCircuitBreaker circuitBreaker,
         SecretRedactionFilter secretFilter,
-        Consumer<Duration> sleeper
+        Consumer<Duration> sleeper,
+        Consumer<UiEvent> uiEventSink
     ) {
     }
 
@@ -84,7 +90,8 @@ public class SonarCloudRemediationService {
         VerifiedBranchPublisher branchPublisher,
         RemoteCiHealingService ciHealingService,
         LoopCircuitBreaker circuitBreaker,
-        SecretRedactionFilter secretFilter
+        SecretRedactionFilter secretFilter,
+        Event<UiEvent> uiEvents
     ) {
         this(
             sonarGateway,
@@ -97,6 +104,7 @@ public class SonarCloudRemediationService {
                 .circuitBreaker(circuitBreaker)
                 .secretFilter(secretFilter)
                 .sleeper(PollingBackoff::sleepSafely)
+                .uiEventSink(uiEvents::fire)
                 .build()
         );
     }
@@ -141,6 +149,7 @@ public class SonarCloudRemediationService {
         this.circuitBreaker = effective.circuitBreaker();
         this.secretFilter = Objects.requireNonNullElseGet(effective.secretFilter(), SecretRedactionFilter::new);
         this.sleeper = Objects.requireNonNullElse(effective.sleeper(), PollingBackoff::sleepSafely);
+        this.uiEventSink = Objects.requireNonNullElse(effective.uiEventSink(), _ -> {});
     }
 
     @RegisterForReflection
@@ -321,8 +330,14 @@ public class SonarCloudRemediationService {
 
         List<ArchitecturalRecord> adrs = adrRetriever.retrieveTopAdrs(request.repoRoot(), enrichedSummary, 4);
         String formattedAdrs = adrRetriever.formatAdrs(adrs);
-        CodeWorkspaceTools.runInRemoteRemediationScope(() ->
-            remediationAiService.remediateSonarIssues(enrichedSummary, request.rulesContext(), formattedAdrs)
+        LlmTelemetryRecorder.runWithCostTelemetry(
+            request.taskId(),
+            CognitivePhase.REMEDIATION,
+            "remediation",
+            uiEventSink,
+            () -> CodeWorkspaceTools.runInRemoteRemediationScope(() ->
+                remediationAiService.remediateSonarIssues(enrichedSummary, request.rulesContext(), formattedAdrs)
+            )
         );
 
         int fixesApplied = fixesAppliedBefore + 1;

@@ -90,6 +90,14 @@ public class AgentArchitectureTest {
             .allowEmptyShould(true);
 
     @ArchTest
+    public static final ArchRule toolsMustRegisterReflection =
+        methods()
+            .that().areAnnotatedWith(Tool.class)
+            .should().beDeclaredInClassesThat().areAnnotatedWith(RegisterForReflection.class)
+            .allowEmptyShould(true)
+            .as("All @Tool beans must carry @RegisterForReflection for GraalVM Mandrel native compliance");
+
+    @ArchTest
     public static final ArchRule recordsAndEntitiesMustRegisterReflection =
         classes()
             .that().resideInAnyPackage("..model..", "..entity..", "..remote..", "..gui..")

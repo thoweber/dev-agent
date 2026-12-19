@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.workspace;
 
 import guru.thomasweber.devagent.model.Pid;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.TaskStatus;
 import guru.thomasweber.devagent.model.WorkerProcess;
 import guru.thomasweber.devagent.model.WorktreeState;
@@ -10,6 +11,8 @@ import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -18,6 +21,7 @@ import java.time.Duration;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -40,33 +44,11 @@ class OrphanWorktreePrunerTest {
     }
 
     @Test
-    @DisplayName("Given live, dead terminal, missing-state, and symlink entries - when pruning - then removes only dead/missing orphans and preserves live worker")
-    void testPrunesOnlySafeOrphans() throws IOException {
+    @DisplayName("Given live worker worktree - when pruning orphans - then preserves directory and skips git prune")
+    void testLiveWorkerPreserved() throws IOException {
         StateSocketService socketService = JacksonTestFixture.stateSocketService();
         SubprocessExecutor executor = mock(SubprocessExecutor.class);
-        when(executor.execute(eq(List.of("git", "worktree", "prune")), eq(tempDir), any(Duration.class)))
-            .thenReturn(ProcessResultMother.success(""));
-
-        Path worktreesRoot = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees"));
-        Path liveDir = Files.createDirectories(worktreesRoot.resolve("TASK-LIVE"));
-        Path deadDir = Files.createDirectories(worktreesRoot.resolve("TASK-DEAD"));
-        Path missingStateDir = Files.createDirectories(worktreesRoot.resolve("TASK-NOSTATE"));
-        Files.writeString(missingStateDir.resolve("stray.txt"), "data");
-        Path outside = Files.createDirectories(tempDir.resolve("outside"));
-        Files.createSymbolicLink(worktreesRoot.resolve("TASK-LINK"), outside);
-        Files.createDirectories(worktreesRoot.resolve("..invalid"));
-        Files.writeString(worktreesRoot.resolve("not-a-dir.txt"), "skip");
-        Path corruptDir = Files.createDirectories(worktreesRoot.resolve("TASK-CORRUPT"));
-        Files.writeString(corruptDir.resolve("state.json"), "{invalid-json");
-        Path pendingNoPidDir = Files.createDirectories(worktreesRoot.resolve("TASK-QUEUED"));
-        socketService.writeHeartbeat(
-            tempDir,
-            WorktreeStateMother.builder("TASK-QUEUED")
-                .status(TaskStatus.QUEUED)
-                .pid(Pid.NONE)
-                .build()
-        );
-
+        Path liveDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-LIVE"));
         WorkerProcess current = WorkerProcess.current();
         WorktreeState liveState = WorktreeStateMother.builder("TASK-LIVE")
             .status(TaskStatus.GREEN_PATCH)
@@ -75,28 +57,130 @@ class OrphanWorktreePrunerTest {
             .build();
         socketService.writeHeartbeat(tempDir, liveState);
 
-        WorktreeState deadState = WorktreeStateMother.builder("TASK-DEAD")
-            .status(TaskStatus.COMPLETED)
-            .pid(Pid.of(999_999_999L))
-            .build();
-        socketService.writeHeartbeat(tempDir, deadState);
+        OrphanWorktreePruner pruner = new OrphanWorktreePruner(socketService, executor);
+
+        assertThat(pruner.findOrphans(tempDir)).isEmpty();
+        assertThat(pruner.pruneOrphans(tempDir)).isEmpty();
+        assertThat(Files.exists(liveDir)).isTrue();
+        verify(executor, never()).execute(any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TaskStatus.class, names = {"COMPLETED", "FAILED", "ABORTED"})
+    @DisplayName("Given terminal dead-PID worktree - when inspecting then pruning - then reports on dry-run and deletes on prune")
+    void testTerminalDeadPidReportedThenPruned(TaskStatus status) throws IOException {
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
+        SubprocessExecutor executor = mock(SubprocessExecutor.class);
+        when(executor.execute(eq(List.of("git", "worktree", "prune")), eq(tempDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success(""));
+
+        Path deadDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-DEAD"));
+        Files.writeString(deadDir.resolve("marker.txt"), "data");
+        socketService.writeHeartbeat(
+            tempDir,
+            WorktreeStateMother.builder("TASK-DEAD")
+                .status(status)
+                .pid(Pid.of(999_999_999L))
+                .build()
+        );
 
         OrphanWorktreePruner pruner = new OrphanWorktreePruner(socketService, executor);
 
-        List<String> dryRun = pruner.findOrphans(tempDir);
-        assertThat(dryRun).containsExactlyInAnyOrder("TASK-DEAD", "TASK-NOSTATE", "TASK-CORRUPT");
+        assertThat(pruner.findOrphans(tempDir)).containsExactly("TASK-DEAD");
         assertThat(Files.exists(deadDir)).isTrue();
-        assertThat(Files.exists(pendingNoPidDir)).isTrue();
         verify(executor, never()).execute(any(), any(), any());
 
-        List<String> pruned = pruner.pruneOrphans(tempDir);
-        assertThat(pruned).containsExactlyInAnyOrder("TASK-DEAD", "TASK-NOSTATE", "TASK-CORRUPT");
-        assertThat(Files.exists(liveDir)).isTrue();
-        assertThat(Files.exists(pendingNoPidDir)).isTrue();
+        assertThat(pruner.pruneOrphans(tempDir)).containsExactly("TASK-DEAD");
         assertThat(Files.exists(deadDir)).isFalse();
-        assertThat(Files.exists(missingStateDir)).isFalse();
-        assertThat(Files.exists(corruptDir)).isFalse();
-        assertThat(Files.exists(outside)).isTrue();
         verify(executor).execute(eq(List.of("git", "worktree", "prune")), eq(tempDir), any(Duration.class));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TaskStatus.class, names = {"PLANNING", "RED_TEST", "GREEN_PATCH", "VERIFYING", "QUEUED"})
+    @DisplayName("Given non-terminal dead-PID worktree - when pruning orphans - then preserves worktree for dev-agent resume")
+    void testNonTerminalDeadPidPreservedForResume(TaskStatus status) throws IOException {
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
+        SubprocessExecutor executor = mock(SubprocessExecutor.class);
+        Path resumableDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-RESUMABLE"));
+        socketService.writeHeartbeat(
+            tempDir,
+            WorktreeStateMother.builder("TASK-RESUMABLE")
+                .status(status)
+                .pid(Pid.of(999_999_999L))
+                .build()
+        );
+
+        OrphanWorktreePruner pruner = new OrphanWorktreePruner(socketService, executor);
+
+        assertThat(pruner.findOrphans(tempDir)).isEmpty();
+        assertThat(pruner.pruneOrphans(tempDir)).isEmpty();
+        assertThat(Files.exists(resumableDir)).isTrue();
+        verify(executor, never()).execute(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Given worktree missing state.json - when pruning orphans - then preserves directory conservatively")
+    void testMissingStateJsonPreservedConservatively() throws IOException {
+        Path initDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-INIT"));
+        Files.writeString(initDir.resolve("placeholder.txt"), "initializing");
+        SubprocessExecutor executor = mock(SubprocessExecutor.class);
+        OrphanWorktreePruner pruner = new OrphanWorktreePruner(JacksonTestFixture.stateSocketService(), executor);
+
+        assertThat(pruner.findOrphans(tempDir)).isEmpty();
+        assertThat(pruner.pruneOrphans(tempDir)).isEmpty();
+        assertThat(Files.exists(initDir)).isTrue();
+        verify(executor, never()).execute(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Given worktree with corrupt state.json - when pruning orphans - then preserves directory safely")
+    void testCorruptStateJsonPreservedConservatively() throws IOException {
+        Path corruptDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-CORRUPT"));
+        Files.writeString(corruptDir.resolve("state.json"), "{invalid-json");
+        SubprocessExecutor executor = mock(SubprocessExecutor.class);
+        OrphanWorktreePruner pruner = new OrphanWorktreePruner(JacksonTestFixture.stateSocketService(), executor);
+
+        assertThat(pruner.findOrphans(tempDir)).isEmpty();
+        assertThat(pruner.pruneOrphans(tempDir)).isEmpty();
+        assertThat(Files.exists(corruptDir)).isTrue();
+        verify(executor, never()).execute(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Given symlink SecurityException from readState - when finding or pruning orphans - then propagates without deleting directory")
+    void testSecurityExceptionPropagatesWithoutDeleting() throws IOException {
+        Path dir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-SYM"));
+        StateSocketService socketService = mock(StateSocketService.class);
+        when(socketService.readState(eq(tempDir), eq(TaskId.of("TASK-SYM"))))
+            .thenThrow(new SecurityException("Forbidden symlink detected"));
+        SubprocessExecutor executor = mock(SubprocessExecutor.class);
+        OrphanWorktreePruner pruner = new OrphanWorktreePruner(socketService, executor);
+
+        assertThatThrownBy(() -> pruner.findOrphans(tempDir))
+            .isInstanceOf(SecurityException.class)
+            .hasMessageContaining("symlink");
+        assertThatThrownBy(() -> pruner.pruneOrphans(tempDir))
+            .isInstanceOf(SecurityException.class)
+            .hasMessageContaining("symlink");
+        assertThat(Files.exists(dir)).isTrue();
+        verify(executor, never()).execute(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Given symlink, invalid name, and regular file entries - when pruning orphans - then skips all safely")
+    void testSymlinkInvalidNameAndFileSkipped() throws IOException {
+        Path worktreesRoot = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees"));
+        Path outside = Files.createDirectories(tempDir.resolve("outside"));
+        Files.createSymbolicLink(worktreesRoot.resolve("TASK-LINK"), outside);
+        Path invalidDir = Files.createDirectories(worktreesRoot.resolve("..invalid"));
+        Path strayFile = Files.writeString(worktreesRoot.resolve("not-a-dir.txt"), "skip");
+        SubprocessExecutor executor = mock(SubprocessExecutor.class);
+        OrphanWorktreePruner pruner = new OrphanWorktreePruner(JacksonTestFixture.stateSocketService(), executor);
+
+        assertThat(pruner.pruneOrphans(tempDir)).isEmpty();
+        assertThat(Files.exists(outside)).isTrue();
+        assertThat(Files.exists(invalidDir)).isTrue();
+        assertThat(Files.exists(strayFile)).isTrue();
+        verify(executor, never()).execute(any(), any(), any());
     }
 }

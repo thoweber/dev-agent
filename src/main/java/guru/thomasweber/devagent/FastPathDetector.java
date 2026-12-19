@@ -2,6 +2,8 @@ package guru.thomasweber.devagent;
 
 import java.util.Set;
 
+import static java.util.Objects.isNull;
+
 /**
  * Classifies CLI invocations before Quarkus runtime bootstrap so read-only and diagnostic
  * subcommands skip eager Agroal/Hibernate/H2 initialization and satisfy the &lt;50 ms cold-start SLA
@@ -52,12 +54,12 @@ public final class FastPathDetector {
             if (arg.startsWith("-")) {
                 continue;
             }
-            if (subcommand == null) {
+            if (isNull(subcommand)) {
                 subcommand = arg;
             }
         }
 
-        if (subcommand == null) {
+        if (isNull(subcommand)) {
             return true;
         }
         if (ALWAYS_DB_FREE_COMMANDS.contains(subcommand)) {

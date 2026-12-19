@@ -4,9 +4,18 @@ import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.output.TokenUsage;
+import guru.thomasweber.devagent.model.CognitivePhase;
+import guru.thomasweber.devagent.model.ModelCostEstimator;
+import guru.thomasweber.devagent.model.TaskId;
+import guru.thomasweber.devagent.model.UiEvent;
+import jakarta.enterprise.event.Event;
+import org.jspecify.annotations.Nullable;
 
+import java.math.BigDecimal;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
@@ -15,21 +24,21 @@ import static java.util.Objects.nonNull;
  * Thread-scoped recorder capturing actual {@link ChatResponse} model names and {@link TokenUsage}
  * across LangChain4j {@link ChatModel} invocations for accurate cost/token telemetry (ADR-016, ADR-017).
  */
-final class LlmTelemetryRecorder {
+public final class LlmTelemetryRecorder {
 
     private static final ThreadLocal<TokenTelemetry> CURRENT = new ThreadLocal<>();
 
     private LlmTelemetryRecorder() {
     }
 
-    record TokenTelemetry(String modelName, int promptTokens, int completionTokens) {
+    public record TokenTelemetry(String modelName, int promptTokens, int completionTokens) {
     }
 
-    static void startCapture() {
+    public static void startCapture() {
         CURRENT.remove();
     }
 
-    static void capture(ChatResponse response) {
+    public static void capture(ChatResponse response) {
         Objects.requireNonNull(response, "response must not be null");
         String modelName = Objects.requireNonNullElse(response.modelName(), "");
         int inputTokens = 0;
@@ -59,14 +68,69 @@ final class LlmTelemetryRecorder {
         ));
     }
 
-    static Optional<TokenTelemetry> consumeCapture() {
+    public static Optional<TokenTelemetry> consumeCapture() {
         TokenTelemetry captured = CURRENT.get();
         CURRENT.remove();
         return Optional.ofNullable(captured);
     }
 
-    static void clear() {
+    public static void clear() {
         CURRENT.remove();
+    }
+
+    public static <T> T runWithCostTelemetry(
+        TaskId taskId,
+        CognitivePhase phase,
+        String defaultModel,
+        Consumer<UiEvent> uiEventSink,
+        Supplier<T> action
+    ) {
+        startCapture();
+        T result;
+        Optional<TokenTelemetry> telemetryOpt;
+        try {
+            result = action.get();
+            telemetryOpt = consumeCapture();
+        } finally {
+            clear();
+        }
+        telemetryOpt.ifPresent(telemetry -> emitCostEvent(taskId, phase, defaultModel, telemetry, uiEventSink));
+        return result;
+    }
+
+    public static <T> T runWithCostTelemetry(
+        TaskId taskId,
+        CognitivePhase phase,
+        String defaultModel,
+        @Nullable Event<UiEvent> uiEvents,
+        Supplier<T> action
+    ) {
+        Consumer<UiEvent> sink = nonNull(uiEvents) ? uiEvents::fire : _ -> {};
+        return runWithCostTelemetry(taskId, phase, defaultModel, sink, action);
+    }
+
+    public static void emitCostEvent(
+        TaskId taskId,
+        CognitivePhase phase,
+        String defaultModel,
+        TokenTelemetry telemetry,
+        Event<UiEvent> uiEvents
+    ) {
+        emitCostEvent(taskId, phase, defaultModel, telemetry, uiEvents::fire);
+    }
+
+    public static void emitCostEvent(
+        TaskId taskId,
+        CognitivePhase phase,
+        String defaultModel,
+        TokenTelemetry telemetry,
+        Consumer<UiEvent> uiEventSink
+    ) {
+        String modelName = telemetry.modelName().isBlank() ? defaultModel : telemetry.modelName();
+        BigDecimal costUsd = ModelCostEstimator.estimateUsd(modelName, telemetry.promptTokens(), telemetry.completionTokens());
+        uiEventSink.accept(UiEvent.cost(
+            taskId, phase, modelName, telemetry.promptTokens(), telemetry.completionTokens(), costUsd, false
+        ));
     }
 
     static ChatModel wrap(ChatModel delegate) {

@@ -8,6 +8,9 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
 import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -62,5 +65,26 @@ class DatabaseMaintenanceServiceTest {
 
         assertThat(service.compactIfNeeded(smallFile, 256L)).isFalse();
         assertThat(service.pruneExpiredPayloads(Duration.ofDays(7))).isZero();
+        assertThat(service.inspectFileOnly(smallFile).summary()).contains("512 B");
+        assertThat(service.inspectFileOnly(tempDir.resolve("absent.mv.db")).summary()).contains("not created yet");
+    }
+
+    @Test
+    @DisplayName("Given real file-backed H2 DB - when maintaining with zero threshold - then compacts successfully and reports size delta")
+    void testRealFileBackedCompactionSucceeds() throws Exception {
+        DatabaseMaintenanceService service = new DatabaseMaintenanceService();
+        Path dbBase = tempDir.resolve("unit-compact");
+        Path dbFile = tempDir.resolve("unit-compact.mv.db");
+        try (Connection conn = DriverManager.getConnection("jdbc:h2:file:" + dbBase);
+             Statement stmt = conn.createStatement()) {
+            stmt.execute("CREATE TABLE t (id INT PRIMARY KEY)");
+        }
+        DatabaseHealthReport report = service.maintain(dbFile, Duration.ofDays(7), 0L);
+        assertThat(report.compacted()).isTrue();
+        assertThat(report.summary()).contains("compacted from");
+
+        DatabaseHealthReport failedCompact = service.maintain(tempDir.resolve("small.mv.db"), Duration.ofDays(7), 0L);
+        assertThat(failedCompact.compacted()).isFalse();
+        assertThat(service.compactNow(tempDir.resolve("absent-now.mv.db"))).isFalse();
     }
 }

@@ -20,7 +20,6 @@ import org.jspecify.annotations.Nullable;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 
 import static java.util.Objects.isNull;
@@ -54,6 +53,12 @@ public class StepAuditPayloadEntity extends PanacheEntityBase {
     @Column(name = "output_blob", columnDefinition = "BYTEA")
     public byte @Nullable [] outputBlob;
 
+    @Column(name = "input_uncompressed_bytes", nullable = false)
+    public long inputUncompressedBytes;
+
+    @Column(name = "output_uncompressed_bytes", nullable = false)
+    public long outputUncompressedBytes;
+
     @Column(name = "uncompressed_bytes", nullable = false)
     public long uncompressedBytes;
 
@@ -61,19 +66,19 @@ public class StepAuditPayloadEntity extends PanacheEntityBase {
     public Instant createdAt;
 
     public void setCompressedInput(SanitizedOutput input) {
-        Objects.requireNonNull(input, "input must not be null");
         String value = input.value();
         this.codec = PayloadCodec.CODEC_GZIP;
         this.inputBlob = PayloadCodec.compress(value);
-        recalculateUncompressedBytes(value, decompressOutput());
+        this.inputUncompressedBytes = value.getBytes(StandardCharsets.UTF_8).length;
+        this.uncompressedBytes = this.inputUncompressedBytes + this.outputUncompressedBytes;
     }
 
     public void setCompressedOutput(SanitizedOutput output) {
-        Objects.requireNonNull(output, "output must not be null");
         String value = output.value();
         this.codec = PayloadCodec.CODEC_GZIP;
         this.outputBlob = PayloadCodec.compress(value);
-        recalculateUncompressedBytes(decompressInput(), value);
+        this.outputUncompressedBytes = value.getBytes(StandardCharsets.UTF_8).length;
+        this.uncompressedBytes = this.inputUncompressedBytes + this.outputUncompressedBytes;
     }
 
     public String decompressInput() {
@@ -92,13 +97,15 @@ public class StepAuditPayloadEntity extends PanacheEntityBase {
         return PayloadCodec.decompress(bytes);
     }
 
-    private void recalculateUncompressedBytes(String inputText, String outputText) {
-        this.uncompressedBytes = inputText.getBytes(StandardCharsets.UTF_8).length
-            + (long) outputText.getBytes(StandardCharsets.UTF_8).length;
-    }
-
     public static Optional<StepAuditPayloadEntity> findByStepAuditId(Long stepAuditId) {
         return Optional.ofNullable(find("stepAudit.id", stepAuditId).firstResult());
+    }
+
+    public static List<StepAuditPayloadEntity> findByStepAuditIds(List<Long> stepAuditIds) {
+        if (stepAuditIds.isEmpty()) {
+            return List.of();
+        }
+        return list("stepAudit.id in ?1", stepAuditIds);
     }
 
     public static long countOlderThan(Instant cutoff) {
@@ -106,11 +113,6 @@ public class StepAuditPayloadEntity extends PanacheEntityBase {
     }
 
     public static long deleteOlderThan(Instant cutoff) {
-        List<StepAuditPayloadEntity> expired = list("createdAt < ?1", cutoff);
-        long count = expired.size();
-        for (StepAuditPayloadEntity entity : expired) {
-            entity.delete();
-        }
-        return count;
+        return delete("createdAt < ?1", cutoff);
     }
 }

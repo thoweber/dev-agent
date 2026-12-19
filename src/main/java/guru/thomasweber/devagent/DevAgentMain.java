@@ -6,6 +6,8 @@ import io.quarkus.runtime.annotations.QuarkusMain;
 
 import java.util.Locale;
 
+import static java.util.Objects.isNull;
+
 /**
  * Custom Quarkus CLI entrypoint that suppresses eager Agroal/Hibernate/H2 startup on
  * read-only and diagnostic invocations before handing off to {@link PicocliRunner} (ADR-001, ADR-006).
@@ -13,10 +15,10 @@ import java.util.Locale;
 @QuarkusMain
 public final class DevAgentMain {
 
-    private static final String DATASOURCE_ACTIVE_PROP = "quarkus.datasource.active";
-    private static final String HIBERNATE_ACTIVE_PROP = "quarkus.hibernate-orm.active";
+    static final String DATASOURCE_ACTIVE_PROP = "quarkus.datasource.active";
+    static final String HIBERNATE_ACTIVE_PROP = "quarkus.hibernate-orm.active";
 
-    private DevAgentMain() {
+    DevAgentMain() {
     }
 
     public static void main(String... args) {
@@ -28,12 +30,12 @@ public final class DevAgentMain {
     }
 
     private static void setDefaultIfAbsent(String key, String value) {
-        if (System.getProperty(key) == null && System.getenv(toEnvKey(key)) == null) {
+        if (isNull(System.getProperty(key)) && isNull(System.getenv(toEnvKey(key)))) {
             System.setProperty(key, value);
         }
     }
 
-    private static String toEnvKey(String propertyKey) {
+    static String toEnvKey(String propertyKey) {
         return propertyKey.toUpperCase(Locale.ROOT).replace('.', '_').replace('-', '_');
     }
 }

@@ -7,6 +7,8 @@ import org.jboss.logging.Logger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -117,22 +119,33 @@ class NativeDevAgentIT extends DevAgentIT {
         assertThat(result.getOutput()).contains("--offline", "--yes");
     }
 
-    @Test
-    @DisplayName("Given compiled native binary - when running init --type rest-panache - then extracts bundled harness-templates resources")
-    void testNativeInitFromBundledHarnessTemplates(QuarkusMainLauncher launcher, @TempDir Path tempDir) {
-        LaunchResult result = launcher.launch("init", "--dir=" + tempDir, "--type=rest-panache");
+    @ParameterizedTest
+    @CsvSource({
+        "rest-panache, 01-quarkus-panache-invariants.md",
+        "reactive-messaging, 01-reactive-messaging-invariants.md",
+        "fullstack-angular, 01-angular-standalone-signals.md",
+        "modulith, 01-modulith-package-boundaries.md"
+    })
+    @DisplayName("Given compiled native binary - when running init for each archetype - then extracts bundled harness-templates resources")
+    void testNativeInitFromBundledHarnessTemplates(String archetype, String expectedRule, QuarkusMainLauncher launcher, @TempDir Path tempDir) {
+        LaunchResult result = launcher.launch("init", "--dir=" + tempDir, "--type=" + archetype);
 
         assertThat(result.exitCode()).isZero();
         assertThat(Files.exists(tempDir.resolve(".agents/dev-agent.yaml"))).isTrue();
-        assertThat(Files.exists(tempDir.resolve(".agents/rules/01-quarkus-panache-invariants.md"))).isTrue();
-        assertThat(Files.exists(tempDir.resolve(".agents/rules/02-rest-validation-rules.md"))).isTrue();
+        assertThat(Files.exists(tempDir.resolve(".agents/rules/" + expectedRule))).isTrue();
     }
 
     @Test
-    @DisplayName("Given compiled native binary - when querying doctor --json - then emits valid diagnostic JSON report")
-    void testNativeDoctorJsonEmitsReport(QuarkusMainLauncher launcher, @TempDir Path tempDir) {
+    @DisplayName("Given compiled native binary - when querying doctor --json - then exits 0 and emits valid diagnostic JSON report")
+    void testNativeDoctorJsonEmitsReport(QuarkusMainLauncher launcher, @TempDir Path tempDir) throws IOException {
+        Path mvnw = Files.writeString(tempDir.resolve("mvnw"), "#!/bin/sh\necho 'Apache Maven 3.9.9'\n");
+        mvnw.toFile().setExecutable(true);
         LaunchResult result = launcher.launch("doctor", "--dir=" + tempDir, "--json");
 
-        assertThat(result.getOutput()).contains("\"checks\"", "\"worktrees\"", "\"database\"");
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.getOutput().strip())
+            .startsWith("{")
+            .endsWith("}")
+            .contains("\"healthy\":true", "\"checks\"", "\"worktrees\"", "\"database\"");
     }
 }

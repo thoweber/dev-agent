@@ -21,10 +21,14 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 
+import static java.util.Objects.isNull;
+import static java.util.Objects.nonNull;
+
 /**
- * Detects and optionally prunes orphaned worktree directories under
- * {@code .git/dev-agent-worktrees/<taskId>/} while strictly preserving live workers
- * and validating {@link TaskId} allowlist + symlink absence (ADR-003, ADR-004).
+ * Detects and optionally prunes terminal orphaned worktree directories under
+ * {@code .git/dev-agent-worktrees/<taskId>/} while strictly preserving live workers,
+ * resumable non-terminal tasks, uninitialized directories missing {@code state.json},
+ * and propagating symlink {@link SecurityException}s (ADR-003, ADR-004).
  */
 @ApplicationScoped
 @RegisterForReflection
@@ -70,7 +74,7 @@ public class OrphanWorktreePruner {
                     continue;
                 }
                 Path fileName = candidate.getFileName();
-                if (fileName == null) {
+                if (isNull(fileName)) {
                     continue;
                 }
                 Optional<TaskId> validTaskId = parseTaskIdSafely(fileName.toString());
@@ -102,18 +106,23 @@ public class OrphanWorktreePruner {
         Optional<WorktreeState> stateOpt;
         try {
             stateOpt = socketService.readState(repoRoot, taskId);
-        } catch (RuntimeException _) {
-            return true;
+        } catch (SecurityException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            LOG.warnf(ex, "Preserving worktree %s due to unreadable state.json", taskId);
+            return false;
         }
         if (stateOpt.isEmpty()) {
-            return true;
+            LOG.debugf("Preserving worktree %s without state.json (may still be initializing)", taskId);
+            return false;
         }
         WorktreeState state = stateOpt.get();
         boolean processAlive = WorkerProcess.fromState(state).map(WorkerProcess::isAlive).orElse(false);
         if (processAlive) {
             return false;
         }
-        return state.status().isTerminal() || state.pid().isPresent();
+        // Preserve non-terminal dead-PID worktrees so `dev-agent resume` can recover them
+        return state.status().isTerminal();
     }
 
     private static Optional<TaskId> parseTaskIdSafely(String rawName) {
@@ -137,7 +146,7 @@ public class OrphanWorktreePruner {
 
             @Override
             public FileVisitResult postVisitDirectory(Path dir, IOException exc) throws IOException {
-                if (exc != null) {
+                if (nonNull(exc)) {
                     throw exc;
                 }
                 Files.deleteIfExists(dir);

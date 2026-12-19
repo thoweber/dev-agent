@@ -7,6 +7,7 @@ import guru.thomasweber.devagent.workspace.RepoPath;
 import guru.thomasweber.devagent.workspace.WorkspaceContextResolver;
 import guru.thomasweber.devagent.workspace.WorkspaceException;
 import guru.thomasweber.devagent.workspace.WorkspaceJailValidator;
+import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
@@ -30,6 +31,7 @@ import java.util.function.Supplier;
  * and consuming strongly-typed {@link RepoPath} for all write sinks (ADR-003, ADR-008).
  */
 @ApplicationScoped
+@RegisterForReflection
 public class CodeWorkspaceTools {
 
     private static final ScopedValue<Boolean> REMOTE_REMEDIATION_ACTIVE = ScopedValue.newInstance();

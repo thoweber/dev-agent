@@ -5,6 +5,8 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 
+import static java.util.Objects.isNull;
+
 /**
  * Loads declarative archetype configuration and rule templates bundled under
  * {@code classpath:harness-templates/**} so native AOT builds carry zero hardcoded rule prose.
@@ -31,7 +33,7 @@ final class ArchetypeTemplateLoader {
     private static String readResource(String resourcePath) {
         ClassLoader loader = ArchetypeTemplateLoader.class.getClassLoader();
         try (InputStream stream = loader.getResourceAsStream(resourcePath)) {
-            if (stream == null) {
+            if (isNull(stream)) {
                 throw new IllegalStateException("Missing bundled harness template resource: " + resourcePath);
             }
             return new String(stream.readAllBytes(), StandardCharsets.UTF_8);

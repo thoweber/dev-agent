@@ -11,6 +11,7 @@ import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.CognitiveExecutionResult;
 import guru.thomasweber.devagent.model.CognitivePhase;
 import guru.thomasweber.devagent.model.CommitSha;
+import guru.thomasweber.devagent.model.ModelCost;
 import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.RemoteDeliveryOutcome;
@@ -49,11 +50,13 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -645,8 +648,12 @@ class FeatureLifecycleCoordinatorTest {
             mock(TaskPersistenceService.class),
             worktreeService
         );
+        RemoteDeliveryOrchestrator delivery = mock(RemoteDeliveryOrchestrator.class);
+        when(delivery.deliver(any())).thenReturn(RemoteDeliveryOutcome.builder().skipped(true).build());
+        RetrospectiveLearningCoordinator retro = mock(RetrospectiveLearningCoordinator.class);
+        when(retro.recordAndDistill(any())).thenReturn(LessonRetrospectiveMother.proposed("TASK-BUD-1"));
         FeatureLifecycleCoordinator coordinator = new FeatureLifecycleCoordinator(
-            executor, cognitivePipeline, null, null, budgetTracker, new DevAgentConfigLoader()
+            executor, cognitivePipeline, delivery, retro, budgetTracker, new DevAgentConfigLoader()
         );
         StringWriter out = new StringWriter();
 
@@ -703,8 +710,12 @@ class FeatureLifecycleCoordinatorTest {
             mock(TaskPersistenceService.class),
             worktreeService
         );
+        RemoteDeliveryOrchestrator delivery = mock(RemoteDeliveryOrchestrator.class);
+        when(delivery.deliver(any())).thenReturn(RemoteDeliveryOutcome.builder().skipped(true).build());
+        RetrospectiveLearningCoordinator retro = mock(RetrospectiveLearningCoordinator.class);
+        when(retro.recordAndDistill(any())).thenReturn(LessonRetrospectiveMother.proposed("TASK-BUD-1"));
         FeatureLifecycleCoordinator coordinator = new FeatureLifecycleCoordinator(
-            executor, cognitivePipeline, null, null, budgetTracker, new DevAgentConfigLoader()
+            executor, cognitivePipeline, delivery, retro, budgetTracker, new DevAgentConfigLoader()
         );
 
         WorktreeState outcome = coordinator.execute(
@@ -722,5 +733,174 @@ class FeatureLifecycleCoordinatorTest {
         assertThat(outcome.lastMessage().value()).contains("Budget ceiling exceeded", "retained");
         verify(worktreeService, never()).resetToBase(any(), anyString(), anyString());
         assertThat(outcome.modelCost().tokens()).isEqualTo(120_000L);
+    }
+
+    @Test
+    @DisplayName("Given budget ceiling breached during retrospective phase - when execute runs - then propagates BudgetExceededException and marks task FAILED")
+    void givenBudgetBreachDuringRetrospective_whenExceeded_thenMarksFailedWithConsumedCost() throws IOException {
+        Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-BUD-RETRO"));
+        TaskId taskId = TaskId.of("TASK-BUD-RETRO");
+        Files.createDirectories(tempDir.resolve(".agents"));
+        Files.writeString(tempDir.resolve(".agents/dev-agent.yaml"), """
+            agent:
+              budget:
+                max-task-cost-usd: 1.00
+                max-task-tokens: 250000
+                on-limit-exceeded: halt
+            """);
+        DevAgentConfig config = new DevAgentConfigLoader().loadForWorkspace(tempDir);
+        TaskBudgetTracker budgetTracker = new TaskBudgetTracker(new RecordingCdiEvent<>());
+        BackendBuildService buildService = mock(BackendBuildService.class);
+        when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(false);
+        CognitiveTddPipeline cognitivePipeline = mock(CognitiveTddPipeline.class);
+        when(cognitivePipeline.execute(any())).thenReturn(CognitiveExecutionResult.builder().succeeded(true).build());
+        RemoteDeliveryOrchestrator delivery = mock(RemoteDeliveryOrchestrator.class);
+        when(delivery.deliver(any())).thenReturn(RemoteDeliveryOutcome.builder().skipped(true).build());
+        RetrospectiveLearningCoordinator retro = mock(RetrospectiveLearningCoordinator.class);
+        when(retro.recordAndDistill(any())).thenAnswer(inv -> {
+            budgetTracker.onUiEvent(UiEvent.cost(taskId, CognitivePhase.RETROSPECTIVE, "retro", 4_000, 1_000, new BigDecimal("1.50"), false));
+            return LessonRetrospectiveMother.proposed("TASK-BUD-RETRO");
+        });
+
+        WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
+            JacksonTestFixture.stateSocketService(),
+            mock(StateSyncService.class),
+            buildService,
+            mock(DesktopAlertService.class),
+            mock(TaskPersistenceService.class),
+            mock(GitWorktreeService.class)
+        );
+        FeatureLifecycleCoordinator coordinator = new FeatureLifecycleCoordinator(
+            executor, cognitivePipeline, delivery, retro, budgetTracker, new DevAgentConfigLoader()
+        );
+
+        WorktreeState outcome = coordinator.execute(
+            WorktreeTaskExecutor.ExecutionRequest.builder()
+                .repoRoot(tempDir)
+                .executionRoot(worktreeDir)
+                .initialState(WorktreeStateMother.builder("TASK-BUD-RETRO").build())
+                .instruction("Retro breach")
+                .config(config)
+                .build()
+        );
+
+        assertThat(outcome.status()).isEqualTo(TaskStatus.FAILED);
+        assertThat(outcome.modelCost()).isEqualTo(ModelCost.of(5_000L, new BigDecimal("1.50")));
+        assertThat(outcome.lastMessage().value()).contains("Budget ceiling exceeded", "retained");
+    }
+
+    @Test
+    @DisplayName("Given rollback policy with missing base commit or failed git reset - when budget exceeded - then reports accurate status without claiming rollback")
+    void givenMissingBaseOrRollbackFailure_whenBudgetExceeded_thenReportsHonestStatus() throws IOException {
+        Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-BUD-MISS"));
+        TaskId taskId = TaskId.of("TASK-BUD-MISS");
+        Files.createDirectories(tempDir.resolve(".agents"));
+        Files.writeString(tempDir.resolve(".agents/dev-agent.yaml"), """
+            agent:
+              budget:
+                max-task-cost-usd: 0.50
+                max-task-tokens: 250000
+                on-limit-exceeded: rollback
+            """);
+        DevAgentConfig config = new DevAgentConfigLoader().loadForWorkspace(tempDir);
+        TaskBudgetTracker budgetTracker = new TaskBudgetTracker(new RecordingCdiEvent<>());
+        GitWorktreeService worktreeService = mock(GitWorktreeService.class);
+        when(worktreeService.isGitRepository(worktreeDir)).thenReturn(false);
+        CognitiveTddPipeline cognitivePipeline = mock(CognitiveTddPipeline.class);
+        when(cognitivePipeline.execute(any())).thenAnswer(inv -> {
+            budgetTracker.onUiEvent(UiEvent.cost(taskId, CognitivePhase.CODER, "coder", 5_000, 0, new BigDecimal("1.00"), false));
+            return CognitiveExecutionResult.builder().succeeded(true).build();
+        });
+        RemoteDeliveryOrchestrator delivery = mock(RemoteDeliveryOrchestrator.class);
+        RetrospectiveLearningCoordinator retro = mock(RetrospectiveLearningCoordinator.class);
+        WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
+            JacksonTestFixture.stateSocketService(),
+            mock(StateSyncService.class),
+            mock(BackendBuildService.class),
+            mock(DesktopAlertService.class),
+            mock(TaskPersistenceService.class),
+            worktreeService
+        );
+        FeatureLifecycleCoordinator coordinator = new FeatureLifecycleCoordinator(
+            executor, cognitivePipeline, delivery, retro, budgetTracker, new DevAgentConfigLoader()
+        );
+
+        WorktreeState missingBase = coordinator.execute(
+            WorktreeTaskExecutor.ExecutionRequest.builder()
+                .repoRoot(tempDir)
+                .executionRoot(worktreeDir)
+                .initialState(WorktreeStateMother.builder("TASK-BUD-MISS").build())
+                .instruction("No base commit")
+                .config(config)
+                .build()
+        );
+        assertThat(missingBase.lastMessage().value())
+            .contains("rollback skipped: missing base commit")
+            .doesNotContain("rolled back");
+
+        doThrow(new RuntimeException("git reset failed"))
+            .when(worktreeService).resetToBase(eq(worktreeDir), eq("abc1234"), eq(TargetDir.DEFAULT_VALUE));
+        WorktreeState failedReset = coordinator.execute(
+            WorktreeTaskExecutor.ExecutionRequest.builder()
+                .repoRoot(tempDir)
+                .executionRoot(worktreeDir)
+                .initialState(WorktreeStateMother.builder("TASK-BUD-MISS").build())
+                .baseCommit(CommitSha.of("abc1234"))
+                .instruction("Reset fails")
+                .config(config)
+                .build()
+        );
+        assertThat(failedReset.lastMessage().value())
+            .contains("rollback failed")
+            .doesNotContain("rolled back");
+    }
+
+    @Test
+    @DisplayName("Given SecurityException during budget rollback - when budget exceeded - then propagates SecurityException")
+    void givenSecurityExceptionDuringRollback_whenBudgetExceeded_thenPropagates() throws IOException {
+        Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-BUD-SEC"));
+        TaskId taskId = TaskId.of("TASK-BUD-SEC");
+        Files.createDirectories(tempDir.resolve(".agents"));
+        Files.writeString(tempDir.resolve(".agents/dev-agent.yaml"), """
+            agent:
+              budget:
+                max-task-cost-usd: 0.50
+                max-task-tokens: 250000
+                on-limit-exceeded: rollback
+            """);
+        DevAgentConfig config = new DevAgentConfigLoader().loadForWorkspace(tempDir);
+        TaskBudgetTracker budgetTracker = new TaskBudgetTracker(new RecordingCdiEvent<>());
+        GitWorktreeService worktreeService = mock(GitWorktreeService.class);
+        doThrow(new SecurityException("symlink escape"))
+            .when(worktreeService).resetToBase(eq(worktreeDir), eq("abc1234"), eq(TargetDir.DEFAULT_VALUE));
+        CognitiveTddPipeline cognitivePipeline = mock(CognitiveTddPipeline.class);
+        when(cognitivePipeline.execute(any())).thenAnswer(inv -> {
+            budgetTracker.onUiEvent(UiEvent.cost(taskId, CognitivePhase.CODER, "coder", 5_000, 0, new BigDecimal("1.00"), false));
+            return CognitiveExecutionResult.builder().succeeded(true).build();
+        });
+        WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
+            JacksonTestFixture.stateSocketService(),
+            mock(StateSyncService.class),
+            mock(BackendBuildService.class),
+            mock(DesktopAlertService.class),
+            mock(TaskPersistenceService.class),
+            worktreeService
+        );
+        FeatureLifecycleCoordinator coordinator = new FeatureLifecycleCoordinator(
+            executor, cognitivePipeline, mock(RemoteDeliveryOrchestrator.class), mock(RetrospectiveLearningCoordinator.class), budgetTracker, new DevAgentConfigLoader()
+        );
+
+        WorktreeTaskExecutor.ExecutionRequest request = WorktreeTaskExecutor.ExecutionRequest.builder()
+            .repoRoot(tempDir)
+            .executionRoot(worktreeDir)
+            .initialState(WorktreeStateMother.builder("TASK-BUD-SEC").build())
+            .baseCommit(CommitSha.of("abc1234"))
+            .instruction("Security failure")
+            .config(config)
+            .build();
+
+        assertThatThrownBy(() -> coordinator.execute(request))
+            .isInstanceOf(SecurityException.class)
+            .hasMessageContaining("symlink escape");
     }
 }

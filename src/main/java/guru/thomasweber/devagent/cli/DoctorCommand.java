@@ -11,6 +11,7 @@ import guru.thomasweber.devagent.workspace.ToolchainDoctorService;
 import io.quarkus.arc.Unremovable;
 import jakarta.enterprise.context.Dependent;
 import jakarta.inject.Inject;
+import org.eclipse.microprofile.config.ConfigProvider;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -19,10 +20,13 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 
 /**
  * Operational self-diagnostics and optional hygiene repair command ({@code dev-agent doctor [--fix]}).
+ * Without {@code --fix}, database inspection is strictly filesystem-only so the fast path never
+ * initializes Hibernate/JPA/JTA (ADR-001, ADR-006).
  */
 @Dependent
 @Unremovable
@@ -33,7 +37,9 @@ import java.util.concurrent.Callable;
 )
 public class DoctorCommand extends BaseAgentCommand implements Callable<Integer> {
 
-    @Option(names = {"--fix"}, description = "Prune orphaned worktrees, tombstone expired payloads, and compact H2 if needed")
+    private static final String JDBC_FILE_PREFIX = "jdbc:h2:file:";
+
+    @Option(names = {"--fix"}, description = "Prune terminal orphaned worktrees, tombstone expired payloads, and compact H2 if needed")
     private boolean fix;
 
     @Option(names = {"--json"}, description = "Output diagnostic report formatted as JSON")
@@ -68,17 +74,12 @@ public class DoctorCommand extends BaseAgentCommand implements Callable<Integer>
         List<String> orphans = fix ? orphanPruner.pruneOrphans(repoRoot) : orphanPruner.findOrphans(repoRoot);
         checks.add(buildWorktreeCheck(orphans, fix));
 
-        Path dbFile = resolveDefaultDbFile();
+        Path dbFile = resolveConfiguredDbFile();
         Duration retention = Duration.ofDays(Math.max(0, payloadRetentionDays));
         DatabaseHealthReport dbReport = fix
             ? databaseMaintenance.maintain(dbFile, retention, DatabaseMaintenanceService.COMPACTION_THRESHOLD_BYTES)
-            : databaseMaintenance.inspect(dbFile, retention);
-        checks.add(DoctorCheckResult.builder()
-            .name("database")
-            .status(DoctorCheckResult.CheckStatus.OK)
-            .detail(dbReport.summary())
-            .fixApplied(fix ? "maintained" : "")
-            .build());
+            : databaseMaintenance.inspectFileOnly(dbFile);
+        checks.add(buildDatabaseCheck(dbReport, fix));
 
         boolean healthy = checks.stream().noneMatch(check -> check.status() == DoctorCheckResult.CheckStatus.FAIL);
         DoctorReport report = DoctorReport.builder()
@@ -115,6 +116,20 @@ public class DoctorCommand extends BaseAgentCommand implements Callable<Integer>
         );
     }
 
+    private DoctorCheckResult buildDatabaseCheck(DatabaseHealthReport dbReport, boolean fixApplied) {
+        boolean needsAttention = dbReport.sizeBytes() >= DatabaseMaintenanceService.COMPACTION_THRESHOLD_BYTES
+            || dbReport.summary().contains("compaction failed");
+        DoctorCheckResult.CheckStatus status = needsAttention
+            ? DoctorCheckResult.CheckStatus.WARN
+            : DoctorCheckResult.CheckStatus.OK;
+        return DoctorCheckResult.builder()
+            .name("database")
+            .status(status)
+            .detail(dbReport.summary())
+            .fixApplied(fixApplied ? (dbReport.compacted() ? "compacted" : "maintained") : "")
+            .build();
+    }
+
     private void render(DoctorReport report) {
         PrintWriter out = getOut();
         if (json) {
@@ -131,8 +146,36 @@ public class DoctorCommand extends BaseAgentCommand implements Callable<Integer>
         }
     }
 
-    private static Path resolveDefaultDbFile() {
+    static Path resolveConfiguredDbFile() {
+        try {
+            Optional<String> jdbcUrl = ConfigProvider.getConfig()
+                .getOptionalValue("quarkus.datasource.jdbc.url", String.class);
+            if (jdbcUrl.isPresent()) {
+                Optional<Path> parsed = parseH2FilePath(jdbcUrl.get());
+                if (parsed.isPresent()) {
+                    return parsed.get();
+                }
+            }
+        } catch (RuntimeException _) {
+            // MicroProfile Config unavailable in pure L1 unit tests
+        }
         String userHome = System.getProperty("user.home", ".");
         return Path.of(userHome, ".config", "dev-agent", "data", "agent.mv.db");
+    }
+
+    static Optional<Path> parseH2FilePath(String jdbcUrl) {
+        if (!jdbcUrl.startsWith(JDBC_FILE_PREFIX)) {
+            return Optional.empty();
+        }
+        String remainder = jdbcUrl.substring(JDBC_FILE_PREFIX.length());
+        int semi = remainder.indexOf(';');
+        String rawPath = semi >= 0 ? remainder.substring(0, semi) : remainder;
+        String userHome = System.getProperty("user.home", ".");
+        String expanded = rawPath.replace("${user.home}", userHome);
+        if (expanded.isBlank()) {
+            return Optional.empty();
+        }
+        String fileName = expanded.endsWith(".mv.db") ? expanded : expanded + ".mv.db";
+        return Optional.of(Path.of(fileName));
     }
 }

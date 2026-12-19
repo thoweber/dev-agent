@@ -72,13 +72,8 @@ public class CognitiveCodeStepRunner {
             LlmTelemetryRecorder.clear();
         }
 
-        if (telemetryOpt.isPresent()) {
-            LlmTelemetryRecorder.TokenTelemetry telemetry = telemetryOpt.get();
-            String coderModel = telemetry.modelName();
-            if (coderModel.isBlank()) {
-                coderModel = "coder";
-            }
-            fireEvent(UiEvent.cost(taskId, CognitivePhase.CODER, coderModel, telemetry.promptTokens(), telemetry.completionTokens()));
+        if (telemetryOpt.isPresent() && nonNull(uiEvents)) {
+            LlmTelemetryRecorder.emitCostEvent(taskId, CognitivePhase.CODER, "coder", telemetryOpt.get(), uiEvents);
         }
         String safeOutput = Objects.requireNonNullElse(output, "");
         if (!safeOutput.isBlank()) {

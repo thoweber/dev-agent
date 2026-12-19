@@ -34,6 +34,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 import static java.util.Objects.isNull;
+import static java.util.Objects.nonNull;
 
 /**
  * Coordinates the multi-stage cognitive loop inside an isolated worktree:
@@ -305,9 +306,8 @@ public class CognitiveTddPipeline {
     }
 
     private void emitGatekeeperCost(TaskId taskId, LlmTelemetryRecorder.@Nullable TokenTelemetry telemetry) {
-        if (telemetry != null) {
-            String modelName = telemetry.modelName().isBlank() ? "gatekeeper" : telemetry.modelName();
-            uiEvents.fire(UiEvent.cost(taskId, CognitivePhase.GATEKEEPER, modelName, telemetry.promptTokens(), telemetry.completionTokens()));
+        if (nonNull(telemetry)) {
+            LlmTelemetryRecorder.emitCostEvent(taskId, CognitivePhase.GATEKEEPER, "gatekeeper", telemetry, uiEvents);
         } else {
             uiEvents.fire(UiEvent.cost(taskId, CognitivePhase.GATEKEEPER, "gatekeeper", 0, 0, BigDecimal.ZERO, true));
         }
