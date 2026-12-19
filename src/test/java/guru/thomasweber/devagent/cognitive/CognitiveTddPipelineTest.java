@@ -175,7 +175,14 @@ class CognitiveTddPipelineTest {
         when(preCommitGate.evaluate(eq("TASK-100"), eq(worktreeDir), anyString(), any(), eq(false)))
             .thenReturn(PreCommitGateService.PreCommitGateResult.builder().passed(true).summary("ok").build());
         when(gitService.createCandidateSnapshot(worktreeDir)).thenReturn("candidate-sha-1");
-        when(gatekeeper.evaluate(anyString(), anyList())).thenReturn(GateVerdictMother.approved());
+        when(gatekeeper.evaluate(anyString(), anyList())).thenAnswer(_ -> {
+            LlmTelemetryRecorder.capture(ChatResponse.builder()
+                .aiMessage(AiMessage.from("{\"approved\":true}"))
+                .modelName("gemini-2.5-flash")
+                .tokenUsage(new TokenUsage(400, 100))
+                .build());
+            return GateVerdictMother.approved();
+        });
 
         CognitiveTddPipeline pipeline = newPipeline(
             planner, coder, gatekeeper, preCommitGate, buildService, gitService, breaker, uiEvents,
@@ -226,7 +233,9 @@ class CognitiveTddPipelineTest {
             })
             .anySatisfy(e -> {
                 assertThat(e.cognitivePhase()).isEqualTo(CognitivePhase.GATEKEEPER);
-                assertThat(e.cacheHit()).isTrue();
+                assertThat(e.modelName()).isEqualTo("gemini-2.5-flash");
+                assertThat(e.modelCost().usd().signum()).isPositive();
+                assertThat(e.cacheHit()).isFalse();
             });
     }
 
@@ -420,7 +429,14 @@ class CognitiveTddPipelineTest {
         when(preCommitGate.evaluate(eq("TASK-106"), eq(worktreeDir), anyString(), any(), eq(false)))
             .thenReturn(PreCommitGateService.PreCommitGateResult.builder().passed(true).summary("ok").build());
         when(gitService.createCandidateSnapshot(worktreeDir)).thenReturn("cand");
-        when(gatekeeper.evaluate(anyString(), anyList())).thenReturn(GateVerdictMother.approved());
+        when(gatekeeper.evaluate(anyString(), anyList())).thenAnswer(_ -> {
+            LlmTelemetryRecorder.capture(ChatResponse.builder()
+                .aiMessage(AiMessage.from("{\"approved\":true}"))
+                .modelName("gemini-2.5-flash")
+                .tokenUsage(new TokenUsage(400, 100))
+                .build());
+            return GateVerdictMother.approved();
+        });
 
         CognitiveTddPipeline pipeline = newPipeline(
             planner, coder, gatekeeper, preCommitGate, buildService, gitService,
@@ -731,7 +747,14 @@ class CognitiveTddPipelineTest {
         when(preCommitGate.evaluate(eq("TASK-113"), eq(worktreeDir), anyString(), any(), eq(false)))
             .thenReturn(PreCommitGateService.PreCommitGateResult.builder().passed(true).summary("ok").build());
         when(gitService.createCandidateSnapshot(worktreeDir)).thenReturn("cand");
-        when(gatekeeper.evaluate(anyString(), anyList())).thenReturn(GateVerdictMother.approved());
+        when(gatekeeper.evaluate(anyString(), anyList())).thenAnswer(_ -> {
+            LlmTelemetryRecorder.capture(ChatResponse.builder()
+                .aiMessage(AiMessage.from("{\"approved\":true}"))
+                .modelName("gemini-2.5-flash")
+                .tokenUsage(new TokenUsage(400, 100))
+                .build());
+            return GateVerdictMother.approved();
+        });
 
         CognitiveTddPipeline pipeline = newPipeline(
             planner, coder, gatekeeper, preCommitGate, buildService, gitService,
