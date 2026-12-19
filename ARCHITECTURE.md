@@ -28,7 +28,7 @@ The system operates as an **independent developer infrastructure tool** hosted i
 │ TWO-AXIS EXTENSIBILITY & EXECUTION LAYER                                                                │
 │                                                                                                         │
 │  Axis 1: BackendBuildSystem & FrontendBuildSystem SPIs   Axis 2: BackendFrameworkConvention SPI        │
-│  • MavenBuildSystem (Active) / Gradle (Extension)        • QuarkusConvention (Cycle 5B+) / Spring Boot  │
+│  • MavenBuildSystem (Active) / Gradle (Extension)        • QuarkusConvention (Active)    / Spring Boot  │
 │  • NpmBuildSystem (Future Backlog)                       • AngularConvention (Future Backlog)           │
 └────────────────────────────────────────┬────────────────────────────────────────────────────────────────┘
                                          │ Tool Dispatches
@@ -103,7 +103,7 @@ To guarantee that the agent begins with a hardened **Quarkus/Maven** engine acro
       ┌──────────────┴──────────────┐               ┌──────────────┴──────────────┐
       ▼                             ▼               ▼                             ▼
 ┌──────────────┐             ┌──────────────┐ ┌──────────────┐             ┌──────────────┐
-│ MavenBuild-  │ (Active)    │ GradleBuild- │ │ Quarkus-     │ (Cycle 5B+) │ SpringBoot-  │
+│ MavenBuild-  │ (Active)    │ GradleBuild- │ │ Quarkus-     │ (Active)    │ SpringBoot-  │
 │ System       │             │ System       │ │ Convention   │             │ Convention   │
 └──────────────┘             └──────────────┘ └──────────────┘             └──────────────┘
 ┌──────────────┐             ┌──────────────┐ ┌──────────────┐             ┌──────────────┐
@@ -178,9 +178,9 @@ public interface FrontendFrameworkConvention {
 }
 ```
 
-#### Planned Engine & Future Implementations
+#### Active & Future Implementations
 
-1. **`QuarkusConvention`** *(Cycle 5B — Locked)*:
+1. **`QuarkusConvention`** *(Active — Cycle 5B)*:
    * Injects CDI scoping invariants (`@ApplicationScoped` vs `@RequestScoped`) and Vert.x reactive non-blocking loop rules.
    * Directs TDD tests to use `@QuarkusTest` and `@InjectMock`.
    * **Dev Services Container Suppressor**: Injects `-Dquarkus.devservices.enabled=false -Dquarkus.datasource.jdbc.url=jdbc:h2:mem:tdd_test;DB_CLOSE_DELAY=-1 -Dquarkus.datasource.db-kind=h2` during inner micro-TDD loops to prevent unexpected Docker container pulls and startup crashes.
@@ -806,8 +806,8 @@ Following systematic reviews across Cycle 1 and Cycle 2, all 10 high-priority ar
 | **Cycle 4** | **Async Isolation & Detached Workers** | Dedicated Git worktrees, Maven build target slicing (`target-agent/`), non-locking `state.json` heartbeats, single-invocation worker concurrency gate (default 2), detached `worker`, `abort`/`status`/`logs`, desktop alerts (`FeatureCommand`/`WorkerCommand` cognitive loop wiring deferred cleanly). | **DONE** ([Cycle 4 Plan](docs/plans/cycle-4-implementation-plan.md)) |
 | **Cycle 4.5** | **Opt-In Per-Session Logging & Redacted Diagnostics** | Silent-by-default logging (`min-level=ALL`, runtime `OFF`), 4-tier inheritable `-v`..`-vvvv` verbosity scoping (`dev-agent` vs 3rd-party levels), opt-in `agent.logging` YAML schema, per-session default log files under `~/.config/dev-agent/logs/`, `SecretRedactionFilter` formatter quarantine, and detached worker verbosity propagation. | **DONE** ([Cycle 4.5 Plan](docs/plans/cycle-4.5-logging-plan.md)) |
 | **Cycle 5A** | **Remote Quality Gates & Automated Review** | Automatic Draft PR lifecycle (`DraftPullRequestService`), declarative `@RegisterRestClient` GitHub/SonarCloud clients (`RemoteClientFactory`), jailed `CodeWorkspaceTools` (`RepoPath`), remote Maven CI self-healing (`RemoteCiHealingService`), SonarCloud auto-patcher (`SonarCloudRemediationService`), CodeRabbit 3-way triage (`CodeRabbitTriageService`), `VerifiedBranchPublisher`, and `RemoteDeliveryOrchestrator`. | **DONE** ([Cycle 5A Plan](docs/plans/cycle-5-implementation-plan.md)) |
-| **Cycle 5B** | **Cognitive Loop Wiring, Quick Wins & Learning Loop** | Cognitive loop wiring (`FeatureCommand`/`WorkerCommand`/`PlanCommand`), `QuarkusConvention` (`-Dquarkus.devservices.enabled=false` + Error Prone flags), zero-binary secret/entropy + `OSV.dev` pre-commit gate, typed UI events (`TokenDeltaEvent`, `ToolStartedEvent`, `DiffApprovalEvent`, `DiagnosticEvent`, `CostUpdatedEvent`), and unified `conductPostMortem` learning loop (`first_candidate_sha`, `$0.00` clean-run skip, `.agents/lessons/`, `status: proposed` `.agents/rules/learned/`, `lesson_retrospectives` H2 schema, `RETROSPECTIVE` cost phase). | **Next (Locked)** ([Cycle 5B Plan](docs/plans/cycle-5b-cognitive-and-learning-plan.md)) |
-| **Cycle 6** | **Native Hardening, Operational Hygiene & Quarkus v1.0** | Sub-50 ms GraalVM/Mandrel AOT native binary (`~/.local/bin/dev-agent`) bundling `harness-templates/**`, `$2.00` / `250k` hard spend stops, H2 MVStore tuning (`RETENTION_TIME=0`, `MAX_LENGTH_INPLACE_LOB=4096`, `MAX_COMPACT_TIME=50`, `StepAuditPayloadEntity` compression), and `dev-agent doctor [--fix]`. | **v1.0 Release (Locked)** ([Cycle 6 Plan](docs/plans/cycle-6-native-v1-plan.md)) |
+| **Cycle 5B** | **Cognitive Loop Wiring, Quick Wins & Learning Loop** | Cognitive loop wiring (`FeatureCommand`/`WorkerCommand`/`PlanCommand`), `QuarkusConvention` (`-Dquarkus.devservices.enabled=false` + Error Prone flags), zero-binary secret/entropy + `OSV.dev` pre-commit gate, typed UI events (`TokenDeltaEvent`, `ToolStartedEvent`, `DiffApprovalEvent`, `DiagnosticEvent`, `CostUpdatedEvent`), and unified `conductPostMortem` learning loop (`first_candidate_sha`, `$0.00` clean-run skip, `.agents/lessons/`, `status: proposed` `.agents/rules/learned/`, `lesson_retrospectives` H2 schema, `RETROSPECTIVE` cost phase). | **DONE** ([Cycle 5B Plan](docs/plans/cycle-5b-cognitive-and-learning-plan.md)) |
+| **Cycle 6** | **Native Hardening, Operational Hygiene & Quarkus v1.0** | Sub-50 ms GraalVM/Mandrel AOT native binary (`~/.local/bin/dev-agent`) bundling `harness-templates/**`, `$2.00` / `250k` hard spend stops, H2 MVStore tuning (`RETENTION_TIME=0`, `MAX_LENGTH_INPLACE_LOB=4096`, `MAX_COMPACT_TIME=50`, `StepAuditPayloadEntity` compression), and `dev-agent doctor [--fix]`. | **Next (v1.0 Release, Locked)** ([Cycle 6 Plan](docs/plans/cycle-6-native-v1-plan.md)) |
 | **Cycle 7** | **Interactive JLine 3 TUI, Learning Telemetry & Rule Eval** | `dev-agent metrics [--learning]` (first-pass green rate, Rule Rot, Failure Hotspot Matrix), `dev-agent eval [--compare]` (`.agents/evals/`), and lazy-initialized JLine 3 TUI (`Shift+Tab`, `[y/a/n/e]` inline diffs, `/undo`, `/` + `@` autocomplete, sticky footer). | **Planned** ([Cycles 7–9 Plan](docs/plans/cycles-7-to-9-roadmap-plan.md)) |
 | **Cycle 8** | **Deterministic Quarkus Invariants & AST Java Editing** | Bundled Quarkus/CDI ArchUnit rule pack (`<2 s` bytecode gate on `target-agent/classes`) and pure-Java `JavaParser` structural editing tools (`addImport`, `addMethod`, `replaceMethod`, `organizeImports`). | **Planned** ([Cycles 7–9 Plan](docs/plans/cycles-7-to-9-roadmap-plan.md)) |
 | **Cycle 9** | **Security Gate, PITest Mutation & MCP Server Facade** | Context-triggered `SecurityEngineerAiService.auditDiff(...)` (2-turn cap + HTTP 401/403/404 negative tests), scoped PITest mutation gate (`-DtargetClasses`/`-DtargetTests`), and `dev-agent mcp-serve` stdio MCP server facade. | **Planned** ([Cycles 7–9 Plan](docs/plans/cycles-7-to-9-roadmap-plan.md)) |
