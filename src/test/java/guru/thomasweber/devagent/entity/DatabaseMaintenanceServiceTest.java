@@ -159,4 +159,25 @@ class DatabaseMaintenanceServiceTest {
             assertThat(maintained.summary()).contains("unable to inspect database file size");
         }
     }
+
+    @Test
+    @DisplayName("Given Files.size fails only after pruning - when maintaining below threshold - then reports WARN with size inspection error")
+    void testMaintainDetectsSizeInspectionFailureAfterPrune() throws IOException {
+        DatabaseMaintenanceService service = new DatabaseMaintenanceService();
+        Path dbFile = tempDir.resolve("flaky-after-prune.mv.db");
+        Files.write(dbFile, new byte[64]);
+
+        try (MockedStatic<Files> filesMock = mockStatic(Files.class)) {
+            filesMock.when(() -> Files.exists(dbFile)).thenReturn(true);
+            filesMock.when(() -> Files.size(dbFile))
+                .thenReturn(64L)
+                .thenReturn(64L)
+                .thenThrow(new IOException("I/O error after prune"));
+
+            DatabaseHealthReport report = service.maintain(dbFile, Duration.ofDays(7), 1024L);
+            assertThat(report.status()).isEqualTo(DatabaseHealthReport.HealthStatus.WARN);
+            assertThat(report.error()).isEqualTo("size inspection failed");
+            assertThat(report.summary()).contains("unable to inspect database file size");
+        }
+    }
 }
