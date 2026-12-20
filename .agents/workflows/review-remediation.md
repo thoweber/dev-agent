@@ -120,27 +120,37 @@ Before pushing any commit, verify that all local checks pass in accordance with 
      exit 1
    fi
    ```
-5. Bounded CodeRabbit Review Completion Polling:
-   After pushing a new commit, CodeRabbit automatically triggers a background review on GitHub. To determine when CodeRabbit has finished its review, use one of the two canonical detection methods:
+5. Bounded CodeRabbit Review Trigger & Completion Polling:
+   First confirm whether a manual trigger is necessary (respecting CodeRabbit's **free-tier `< 100` changed files limit** and avoiding duplicate triggers that cancel active runs):
+   * Wait ~30–60s after pushing so CodeRabbit has time to register a check run.
+   * Run:
+     ```bash
+     ./scripts/check_pr_reviews.py --trigger-if-needed
+     ```
+     * If `changedFiles >= 100`, do **NOT** trigger `@coderabbitai review` — stop and advise the maintainer to split the PR or review incrementally.
+     * If the CodeRabbit Check Run is `queued`, `in_progress`, or `completed` (`success`/`neutral`), do **NOT** trigger.
+     * If no Check Run exists or `conclusion == "skipped"`, the script posts `@coderabbitai review` **at most once per `<HEAD_SHA>`**.
 
-   **Method A: Commit Status API (Recommended)**  
-   CodeRabbit registers a commit status check on `<HEAD_SHA>` with context `"CodeRabbit"`.
-   * **In-Progress**: `state: "pending"`, `description: "Review in progress"`
-   * **Completed**: `state: "success"`, `description: "Review completed"`
+   To determine when CodeRabbit has finished its review, use one of the two canonical detection methods:
+
+   **Method A: GitHub Check Runs API (Recommended)**  
+   CodeRabbit registers a Check Run on `<HEAD_SHA>` with `name == "CodeRabbit"`.
+   * **In-Progress**: `status: "queued"` or `"in_progress"`
+   * **Completed**: `status: "completed"`, `conclusion: "success"` or `"neutral"` (or `"skipped"` if blocked by rate limit or `< 100` file limit)
 
    ```bash
    HEAD_SHA=$(git rev-parse HEAD)
-   echo "Polling CodeRabbit commit status on ${HEAD_SHA:0:7}..."
+   echo "Polling CodeRabbit check run on ${HEAD_SHA:0:7}..."
    for i in {1..10}; do
-     STATUS_JSON=$(gh api "repos/{owner}/{repo}/commits/${HEAD_SHA}/statuses" \
-       --jq '[.[] | select(.context == "CodeRabbit")][0]')
-     STATE=$(echo "$STATUS_JSON" | jq -r '.state // empty')
-     DESC=$(echo "$STATUS_JSON" | jq -r '.description // empty')
+     RUN_JSON=$(gh api "repos/{owner}/{repo}/commits/${HEAD_SHA}/check-runs" \
+       --jq '[.check_runs[] | select(.name == "CodeRabbit")][0]')
+     STATUS=$(echo "$RUN_JSON" | jq -r '.status // empty')
+     CONCLUSION=$(echo "$RUN_JSON" | jq -r '.conclusion // empty')
 
-     echo "CodeRabbit status (attempt $i/10): state=${STATE:-pending}, desc='${DESC:-Review in progress}'"
+     echo "CodeRabbit check run (attempt $i/10): status=${STATUS:-missing}, conclusion=${CONCLUSION:-pending}"
 
-     if [ "$STATE" = "success" ]; then
-       echo "CodeRabbit review completed successfully!"
+     if [ "$STATUS" = "completed" ]; then
+       echo "CodeRabbit review finished (conclusion=${CONCLUSION})!"
        break
      fi
      sleep 30

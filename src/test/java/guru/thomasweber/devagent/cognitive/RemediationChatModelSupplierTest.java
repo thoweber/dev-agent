@@ -34,21 +34,22 @@ class RemediationChatModelSupplierTest {
         when(instance.isResolvable()).thenReturn(true);
         when(instance.get()).thenReturn(custom);
 
-        LlmTelemetryRecorder.startCapture();
-        try {
-            RemediationChatModelSupplier supplier = new RemediationChatModelSupplier(instance);
-            ChatRequest req = ChatRequest.builder().messages(UserMessage.from("fix")).build();
-            ChatResponse actual = supplier.get().doChat(req);
-            LlmTelemetryRecorder.TokenTelemetry captured = LlmTelemetryRecorder.consumeCapture().orElseThrow();
-
-            assertThat(actual).isSameAs(expected);
-            assertThat(captured.modelName()).isEqualTo("claude-sonnet-4-6");
-            assertThat(captured.promptTokens()).isEqualTo(12);
-            assertThat(captured.completionTokens()).isEqualTo(8);
-            verify(custom).chat(req);
-        } finally {
-            LlmTelemetryRecorder.clear();
-        }
+        RemediationChatModelSupplier supplier = new RemediationChatModelSupplier(instance);
+        ChatRequest req = ChatRequest.builder().messages(UserMessage.from("fix")).build();
+        LlmTelemetryRecorder.captureAround(
+            capturedOpt -> {
+                LlmTelemetryRecorder.TokenTelemetry captured = capturedOpt.orElseThrow();
+                assertThat(captured.modelName()).isEqualTo("claude-sonnet-4-6");
+                assertThat(captured.promptTokens()).isEqualTo(12);
+                assertThat(captured.completionTokens()).isEqualTo(8);
+            },
+            () -> {
+                ChatResponse actual = supplier.get().doChat(req);
+                assertThat(actual).isSameAs(expected);
+                return actual;
+            }
+        );
+        verify(custom).chat(req);
     }
 
     @Test
