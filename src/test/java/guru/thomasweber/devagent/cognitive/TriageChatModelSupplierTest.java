@@ -34,21 +34,22 @@ class TriageChatModelSupplierTest {
         when(instance.isResolvable()).thenReturn(true);
         when(instance.get()).thenReturn(custom);
 
-        LlmTelemetryRecorder.startCapture();
-        try {
-            TriageChatModelSupplier supplier = new TriageChatModelSupplier(instance);
-            ChatRequest req = ChatRequest.builder().messages(UserMessage.from("triage")).build();
-            ChatResponse actual = supplier.get().doChat(req);
-            LlmTelemetryRecorder.TokenTelemetry captured = LlmTelemetryRecorder.consumeCapture().orElseThrow();
-
-            assertThat(actual).isSameAs(expected);
-            assertThat(captured.modelName()).isEqualTo("claude-haiku-4-5");
-            assertThat(captured.promptTokens()).isEqualTo(20);
-            assertThat(captured.completionTokens()).isEqualTo(5);
-            verify(custom).chat(req);
-        } finally {
-            LlmTelemetryRecorder.clear();
-        }
+        TriageChatModelSupplier supplier = new TriageChatModelSupplier(instance);
+        ChatRequest req = ChatRequest.builder().messages(UserMessage.from("triage")).build();
+        LlmTelemetryRecorder.captureAround(
+            capturedOpt -> {
+                LlmTelemetryRecorder.TokenTelemetry captured = capturedOpt.orElseThrow();
+                assertThat(captured.modelName()).isEqualTo("claude-haiku-4-5");
+                assertThat(captured.promptTokens()).isEqualTo(20);
+                assertThat(captured.completionTokens()).isEqualTo(5);
+            },
+            () -> {
+                ChatResponse actual = supplier.get().doChat(req);
+                assertThat(actual).isSameAs(expected);
+                return actual;
+            }
+        );
+        verify(custom).chat(req);
     }
 
     @Test

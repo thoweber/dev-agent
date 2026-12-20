@@ -12,9 +12,12 @@ Usage:
     ./scripts/check_pr_reviews.py --details
     ./scripts/check_pr_reviews.py --json
     ./scripts/check_pr_reviews.py --check-status
+    ./scripts/check_pr_reviews.py --trigger-if-needed
     ./scripts/check_pr_reviews.py --thread PRRT_kwDO... --reply "Resolved." --resolve
     ./scripts/check_pr_reviews.py --fail-on-unresolved
 """
+
+CODERABBIT_FREE_TIER_MAX_FILES = 100
 
 import argparse
 import json
@@ -159,6 +162,154 @@ def check_coderabbit_progress(owner: str, repo: str, pr_num: int) -> Dict[str, A
             }
 
     return {"in_progress": False, "status": "No CodeRabbit review comment found", "run_id": None}
+
+
+def _parse_gh_json_stream(raw: str) -> Optional[List[Dict[str, Any]]]:
+    items: List[Dict[str, Any]] = []
+    decoder = json.JSONDecoder()
+    text = raw.strip()
+    idx = 0
+    while idx < len(text):
+        sub = text[idx:].lstrip()
+        if not sub:
+            break
+        try:
+            obj, offset = decoder.raw_decode(sub)
+        except json.JSONDecodeError:
+            return None
+        if isinstance(obj, list):
+            items.extend(obj)
+        elif isinstance(obj, dict):
+            items.append(obj)
+        idx += (len(text[idx:]) - len(sub)) + offset
+    return items
+
+
+def check_coderabbit_check_run(owner: str, repo: str, head_sha: str) -> Dict[str, Any]:
+    """Query GitHub Check Runs API for the CodeRabbit review status on head_sha."""
+    code, out, _ = run_gh_cmd(["api", f"repos/{owner}/{repo}/commits/{head_sha}/check-runs"])
+    if code != 0 or not out:
+        return {"found": False, "status": None, "conclusion": None, "summary": ""}
+    try:
+        data = json.loads(out)
+    except json.JSONDecodeError:
+        return {"found": False, "status": None, "conclusion": None, "summary": ""}
+    runs = [r for r in data.get("check_runs", []) if r.get("name") == "CodeRabbit"]
+    if not runs:
+        return {"found": False, "status": None, "conclusion": None, "summary": ""}
+    latest = runs[0]
+    return {
+        "found": True,
+        "status": latest.get("status"),
+        "conclusion": latest.get("conclusion"),
+        "summary": (latest.get("output") or {}).get("summary") or "",
+    }
+
+
+def _has_trigger_comment_since(owner: str, repo: str, pr_num: int, since_iso: str) -> bool:
+    code, out, _ = run_gh_cmd(["api", "--paginate", f"repos/{owner}/{repo}/issues/{pr_num}/comments"])
+    if code != 0 or not out:
+        return False
+    comments = _parse_gh_json_stream(out)
+    if comments is None:
+        return False
+    for comment in comments:
+        body = (comment.get("body") or "").lower()
+        created_at = comment.get("created_at") or ""
+        if "@coderabbitai review" in body and (not since_iso or created_at >= since_iso):
+            return True
+    return False
+
+
+def evaluate_coderabbit_trigger(
+    owner: str,
+    repo: str,
+    pr_num: int,
+    max_files: int = CODERABBIT_FREE_TIER_MAX_FILES,
+) -> Dict[str, Any]:
+    """Determine whether a manual '@coderabbitai review' trigger is needed and allowed."""
+    code, out, err = run_gh_cmd([
+        "pr", "view", str(pr_num), "--repo", f"{owner}/{repo}", "--json", "headRefOid,changedFiles"
+    ])
+    if code != 0 or not out:
+        return {"should_trigger": False, "triggered": False, "reason": f"Failed to inspect PR: {err}"}
+    try:
+        pr_meta = json.loads(out)
+    except json.JSONDecodeError:
+        return {"should_trigger": False, "triggered": False, "reason": "Invalid PR metadata JSON"}
+
+    head_sha = pr_meta.get("headRefOid") or ""
+    changed_files = int(pr_meta.get("changedFiles") or 0)
+    if changed_files >= max_files:
+        return {
+            "should_trigger": False,
+            "triggered": False,
+            "head_sha": head_sha,
+            "changed_files": changed_files,
+            "reason": f"PR has {changed_files} changed files (>= {max_files} free-tier limit); split or review incrementally",
+        }
+
+    check_run = check_coderabbit_check_run(owner, repo, head_sha)
+    if check_run["found"]:
+        status = check_run["status"]
+        conclusion = check_run["conclusion"]
+        if status in ("queued", "in_progress"):
+            return {
+                "should_trigger": False,
+                "triggered": False,
+                "head_sha": head_sha,
+                "changed_files": changed_files,
+                "check_run": check_run,
+                "reason": f"CodeRabbit check run already {status}",
+            }
+        if status == "completed" and conclusion in ("success", "neutral"):
+            return {
+                "should_trigger": False,
+                "triggered": False,
+                "head_sha": head_sha,
+                "changed_files": changed_files,
+                "check_run": check_run,
+                "reason": f"CodeRabbit review already completed (conclusion={conclusion})",
+            }
+
+    commit_date = ""
+    c_code, c_out, _ = run_gh_cmd(["api", f"repos/{owner}/{repo}/commits/{head_sha}", "--jq", ".commit.committer.date"])
+    if c_code == 0 and c_out:
+        commit_date = c_out.strip()
+
+    if _has_trigger_comment_since(owner, repo, pr_num, commit_date):
+        return {
+            "should_trigger": False,
+            "triggered": False,
+            "head_sha": head_sha,
+            "changed_files": changed_files,
+            "check_run": check_run,
+            "reason": "Manual '@coderabbitai review' trigger already posted for current HEAD",
+        }
+
+    reason = (
+        f"CodeRabbit check run conclusion={check_run['conclusion']}"
+        if check_run["found"]
+        else "No CodeRabbit check run found for current HEAD"
+    )
+    return {
+        "should_trigger": True,
+        "triggered": False,
+        "head_sha": head_sha,
+        "changed_files": changed_files,
+        "check_run": check_run,
+        "reason": reason,
+    }
+
+
+def trigger_coderabbit_review(owner: str, repo: str, pr_num: int) -> Tuple[bool, str]:
+    """Post a single '@coderabbitai review' comment on the PR."""
+    code, _, err = run_gh_cmd([
+        "pr", "comment", str(pr_num), "--repo", f"{owner}/{repo}", "--body", "@coderabbitai review"
+    ])
+    if code != 0:
+        return False, err or "Failed to post review trigger comment"
+    return True, "Posted '@coderabbitai review'"
 
 
 def fetch_review_threads(owner: str, repo: str, pr_num: int) -> Dict[str, Any]:
@@ -696,6 +847,11 @@ def main() -> None:
     parser.add_argument("-d", "--details", action="store_true", help="Display complete comment bodies and prompts")
     parser.add_argument("--json", action="store_true", help="Output threads and status as JSON")
     parser.add_argument("--check-status", action="store_true", help="Only check and report review progress status")
+    parser.add_argument(
+        "--trigger-if-needed",
+        action="store_true",
+        help="Check Check Runs API, <100 changed-files free-tier limit, and post '@coderabbitai review' once if needed",
+    )
     parser.add_argument("--thread", type=str, default=None, help="Target review thread ID for actions")
     parser.add_argument("--reply", type=str, default=None, help="Post a reply comment to the specified --thread")
     parser.add_argument("--resolve", action="store_true", help="Resolve the specified --thread (or reply + resolve)")
@@ -719,6 +875,21 @@ def main() -> None:
         sys.exit(0)
 
     owner, repo, pr_num = detect_repo_and_pr(args.repo, args.pr)
+
+    if args.trigger_if_needed:
+        decision = evaluate_coderabbit_trigger(owner, repo, pr_num)
+        if decision.get("should_trigger"):
+            ok, msg = trigger_coderabbit_review(owner, repo, pr_num)
+            decision["triggered"] = ok
+            decision["trigger_message"] = msg
+        if args.json:
+            print(json.dumps(decision, indent=2))
+        else:
+            print(f"Repository: {owner}/{repo} | PR: #{pr_num}")
+            print(f"Changed files: {decision.get('changed_files', 'unknown')} / {CODERABBIT_FREE_TIER_MAX_FILES} (free-tier limit)")
+            print(f"Trigger needed: {decision['should_trigger']} | Triggered: {decision['triggered']}")
+            print(f"Reason: {decision['reason']}")
+        sys.exit(0 if (not decision.get("should_trigger") or decision.get("triggered")) else 1)
 
     # 1. Check CodeRabbit review progress
     progress = check_coderabbit_progress(owner, repo, pr_num)

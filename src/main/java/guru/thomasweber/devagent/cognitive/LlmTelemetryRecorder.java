@@ -1,6 +1,7 @@
 package guru.thomasweber.devagent.cognitive;
 
 import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.listener.ChatModelListener;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.output.TokenUsage;
@@ -10,10 +11,13 @@ import guru.thomasweber.devagent.model.ModelCostEstimator;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.UiEvent;
 import jakarta.enterprise.event.Event;
+import org.jspecify.annotations.Nullable;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -22,12 +26,13 @@ import static java.util.Objects.nonNull;
 import static java.util.Objects.requireNonNullElse;
 
 /**
- * Thread-scoped recorder capturing actual {@link ChatResponse} model names and {@link TokenUsage}
- * across LangChain4j {@link ChatModel} invocations for accurate cost/token telemetry (ADR-016, ADR-017).
+ * {@link ScopedValue}-backed recorder capturing actual {@link ChatResponse} model names and
+ * {@link TokenUsage} across LangChain4j {@link ChatModel} and {@link ChatModelListener}
+ * invocations for leak-free cost/token telemetry (ADR-016, ADR-017).
  */
 public final class LlmTelemetryRecorder {
 
-    private static final ThreadLocal<TokenTelemetry> CURRENT = new ThreadLocal<>();
+    private static final ScopedValue<TelemetryAccumulator> ACTIVE_SCOPE = ScopedValue.newInstance();
 
     private LlmTelemetryRecorder() {
     }
@@ -35,58 +40,22 @@ public final class LlmTelemetryRecorder {
     public record TokenTelemetry(String modelName, int promptTokens, int completionTokens) {
     }
 
-    public static void startCapture() {
-        CURRENT.remove();
-    }
-
     public static void capture(ChatResponse response) {
-        String modelName = requireNonNullElse(response.modelName(), "");
-        int inputTokens = 0;
-        int outputTokens = 0;
-        TokenUsage usage = response.tokenUsage();
-        if (nonNull(usage)) {
-            if (nonNull(usage.inputTokenCount())) {
-                inputTokens = usage.inputTokenCount();
-            }
-            if (nonNull(usage.outputTokenCount())) {
-                outputTokens = usage.outputTokenCount();
-            }
-        }
-        TokenTelemetry existing = CURRENT.get();
-        if (isNull(existing)) {
-            CURRENT.set(new TokenTelemetry(modelName, inputTokens, outputTokens));
+        if (!ACTIVE_SCOPE.isBound()) {
             return;
         }
-        String mergedModel = existing.modelName();
-        if (!modelName.isBlank()) {
-            mergedModel = modelName;
-        }
-        CURRENT.set(new TokenTelemetry(
-            mergedModel,
-            existing.promptTokens() + inputTokens,
-            existing.completionTokens() + outputTokens
-        ));
-    }
-
-    public static Optional<TokenTelemetry> consumeCapture() {
-        TokenTelemetry captured = CURRENT.get();
-        CURRENT.remove();
-        return Optional.ofNullable(captured);
-    }
-
-    public static void clear() {
-        CURRENT.remove();
+        ACTIVE_SCOPE.get().record(response);
     }
 
     public static <T> T captureAround(Consumer<Optional<TokenTelemetry>> onComplete, Supplier<T> action) {
-        startCapture();
+        TelemetryAccumulator accumulator = new TelemetryAccumulator();
         T result;
         Optional<TokenTelemetry> telemetryOpt;
         try {
-            result = action.get();
-            telemetryOpt = consumeCapture();
+            result = ScopedValue.where(ACTIVE_SCOPE, accumulator).call(action::get);
+            telemetryOpt = accumulator.snapshot();
         } catch (RuntimeException actionFailure) {
-            Optional<TokenTelemetry> capturedOnFailure = consumeCapture();
+            Optional<TokenTelemetry> capturedOnFailure = accumulator.snapshot();
             try {
                 onComplete.accept(capturedOnFailure);
             } catch (BudgetExceededException budgetEx) {
@@ -96,8 +65,6 @@ public final class LlmTelemetryRecorder {
                 actionFailure.addSuppressed(callbackEx);
             }
             throw actionFailure;
-        } finally {
-            clear();
         }
         onComplete.accept(telemetryOpt);
         return result;
@@ -197,6 +164,54 @@ public final class LlmTelemetryRecorder {
                 capture(response);
                 return response;
             }
+
+            @Override
+            public List<ChatModelListener> listeners() {
+                return delegate.listeners();
+            }
         };
+    }
+
+    private static final class TelemetryAccumulator {
+
+        private final AtomicReference<@Nullable TokenTelemetry> current = new AtomicReference<>();
+        private final AtomicReference<@Nullable ChatResponse> lastResponse = new AtomicReference<>();
+
+        private void record(ChatResponse response) {
+            ChatResponse previous = lastResponse.getAndSet(response);
+            if (previous == response) {
+                return;
+            }
+            String modelName = requireNonNullElse(response.modelName(), "");
+            int inputTokens = 0;
+            int outputTokens = 0;
+            TokenUsage usage = response.tokenUsage();
+            if (nonNull(usage)) {
+                if (nonNull(usage.inputTokenCount())) {
+                    inputTokens = usage.inputTokenCount();
+                }
+                if (nonNull(usage.outputTokenCount())) {
+                    outputTokens = usage.outputTokenCount();
+                }
+            }
+            TokenTelemetry delta = new TokenTelemetry(modelName, inputTokens, outputTokens);
+            current.updateAndGet(existing -> merge(existing, delta));
+        }
+
+        private static TokenTelemetry merge(@Nullable TokenTelemetry existing, TokenTelemetry delta) {
+            if (isNull(existing)) {
+                return delta;
+            }
+            String mergedModel = delta.modelName().isBlank() ? existing.modelName() : delta.modelName();
+            return new TokenTelemetry(
+                mergedModel,
+                existing.promptTokens() + delta.promptTokens(),
+                existing.completionTokens() + delta.completionTokens()
+            );
+        }
+
+        private Optional<TokenTelemetry> snapshot() {
+            return Optional.ofNullable(current.get());
+        }
     }
 }

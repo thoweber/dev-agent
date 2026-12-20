@@ -596,7 +596,64 @@ Fix old bug
         redacted = check_pr_reviews.redact_sensitive_text(text)
         self.assertEqual(redacted, "Contact me at [REDACTED] for info")
 
+    # -------------------------------------------------------------------------
+    # CodeRabbit Check Runs API & free-tier guarded auto-trigger tests
+    # -------------------------------------------------------------------------
 
+    def test_evaluate_trigger_blocks_at_free_tier_limit(self):
+        with patch.object(
+            check_pr_reviews,
+            "run_gh_cmd",
+            return_value=(0, '{"headRefOid":"abc123","changedFiles":100}', ""),
+        ):
+            result = check_pr_reviews.evaluate_coderabbit_trigger("o", "r", 35)
+        self.assertFalse(result["should_trigger"])
+        self.assertIn("free-tier limit", result["reason"])
+
+    def test_evaluate_trigger_skips_when_in_progress_or_completed(self):
+        for status, conclusion in (("in_progress", None), ("queued", None), ("completed", "success")):
+            with self.subTest(status=status, conclusion=conclusion):
+                check_run_json = json.dumps({
+                    "check_runs": [{"name": "CodeRabbit", "status": status, "conclusion": conclusion, "output": {}}]
+                })
+                with patch.object(
+                    check_pr_reviews,
+                    "run_gh_cmd",
+                    side_effect=[
+                        (0, '{"headRefOid":"abc123","changedFiles":12}', ""),
+                        (0, check_run_json, ""),
+                    ],
+                ):
+                    result = check_pr_reviews.evaluate_coderabbit_trigger("o", "r", 35)
+                self.assertFalse(result["should_trigger"])
+
+    def test_evaluate_trigger_requests_once_when_missing_or_skipped(self):
+        with patch.object(
+            check_pr_reviews,
+            "run_gh_cmd",
+            side_effect=[
+                (0, '{"headRefOid":"abc123","changedFiles":15}', ""),
+                (0, '{"check_runs":[]}', ""),
+                (0, "2026-12-20T20:00:00Z", ""),
+                (0, '[]', ""),
+            ],
+        ):
+            result = check_pr_reviews.evaluate_coderabbit_trigger("o", "r", 35)
+        self.assertTrue(result["should_trigger"])
+
+        with patch.object(
+            check_pr_reviews,
+            "run_gh_cmd",
+            side_effect=[
+                (0, '{"headRefOid":"abc123","changedFiles":15}', ""),
+                (0, '{"check_runs":[{"name":"CodeRabbit","status":"completed","conclusion":"skipped","output":{}}]}', ""),
+                (0, "2026-12-20T20:00:00Z", ""),
+                (0, '[{"body":"@coderabbitai review","created_at":"2026-12-20T20:01:00Z"}]', ""),
+            ],
+        ):
+            deduped = check_pr_reviews.evaluate_coderabbit_trigger("o", "r", 35)
+        self.assertFalse(deduped["should_trigger"])
+        self.assertIn("already posted", deduped["reason"])
 
 
 if __name__ == "__main__":
