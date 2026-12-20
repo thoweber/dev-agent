@@ -10,7 +10,6 @@ import org.jboss.logging.Logger;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -61,6 +60,9 @@ public class OrphanWorktreePruner {
         Path worktreesRoot = layout.worktreesRoot();
         WorktreeLayout.validateNoSymlinks(layout.repoRoot(), worktreesRoot);
         if (!Files.isDirectory(worktreesRoot, LinkOption.NOFOLLOW_LINKS)) {
+            if (applyFix && hasGitWorktreeMetadata(layout.repoRoot())) {
+                runGitWorktreePrune(repoRoot, List.of());
+            }
             return List.of();
         }
 
@@ -74,7 +76,7 @@ public class OrphanWorktreePruner {
             String message = orphans.isEmpty()
                 ? "Failed to scan or prune worktrees directory " + worktreesRoot
                 : "Failed after pruning " + joinTaskIds(orphans) + " in " + worktreesRoot;
-            primaryFailure = new UncheckedIOException(message, ex);
+            primaryFailure = new OrphanPruneException(message, ex, orphans);
             throw primaryFailure;
         } catch (RuntimeException ex) {
             primaryFailure = ex;
@@ -96,6 +98,11 @@ public class OrphanWorktreePruner {
 
         OrphanPruneException(String message, List<TaskId> prunedWorktrees) {
             super(message);
+            this.prunedWorktrees = List.copyOf(prunedWorktrees);
+        }
+
+        OrphanPruneException(String message, Throwable cause, List<TaskId> prunedWorktrees) {
+            super(message, cause);
             this.prunedWorktrees = List.copyOf(prunedWorktrees);
         }
 

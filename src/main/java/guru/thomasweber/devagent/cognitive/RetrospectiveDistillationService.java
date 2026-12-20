@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.cognitive;
 
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.BudgetExceededException;
 import guru.thomasweber.devagent.model.CognitivePhase;
 import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.LessonRetrospective;
@@ -219,9 +220,16 @@ public class RetrospectiveDistillationService {
             );
         } catch (RuntimeException artifactEx) {
             if (nonNull(uiEvents) && nonNull(capturedTelemetry.get())) {
-                LlmTelemetryRecorder.emitCostEvent(
-                    request.taskId(), CognitivePhase.RETROSPECTIVE, DEFAULT_MODEL_NAME, telemetry, uiEvents
-                );
+                try {
+                    LlmTelemetryRecorder.emitCostEvent(
+                        request.taskId(), CognitivePhase.RETROSPECTIVE, DEFAULT_MODEL_NAME, telemetry, uiEvents
+                    );
+                } catch (BudgetExceededException budgetEx) {
+                    budgetEx.addSuppressed(artifactEx);
+                    throw budgetEx;
+                } catch (RuntimeException emissionEx) {
+                    artifactEx.addSuppressed(emissionEx);
+                }
             }
             throw artifactEx;
         }

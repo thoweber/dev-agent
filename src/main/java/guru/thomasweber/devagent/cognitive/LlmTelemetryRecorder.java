@@ -80,15 +80,15 @@ public final class LlmTelemetryRecorder {
 
     public static <T> T captureAround(Consumer<Optional<TokenTelemetry>> onComplete, Supplier<T> action) {
         startCapture();
+        T result;
+        Optional<TokenTelemetry> telemetryOpt;
         try {
-            T result = action.get();
-            Optional<TokenTelemetry> telemetryOpt = consumeCapture();
-            onComplete.accept(telemetryOpt);
-            return result;
+            result = action.get();
+            telemetryOpt = consumeCapture();
         } catch (RuntimeException actionFailure) {
-            Optional<TokenTelemetry> telemetryOpt = consumeCapture();
+            Optional<TokenTelemetry> capturedOnFailure = consumeCapture();
             try {
-                onComplete.accept(telemetryOpt);
+                onComplete.accept(capturedOnFailure);
             } catch (BudgetExceededException budgetEx) {
                 budgetEx.addSuppressed(actionFailure);
                 throw budgetEx;
@@ -99,6 +99,8 @@ public final class LlmTelemetryRecorder {
         } finally {
             clear();
         }
+        onComplete.accept(telemetryOpt);
+        return result;
     }
 
     public static <T> T runWithCostTelemetry(
