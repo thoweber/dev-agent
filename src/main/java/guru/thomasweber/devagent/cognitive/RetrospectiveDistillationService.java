@@ -198,30 +198,8 @@ public class RetrospectiveDistillationService {
         String existingLearnedRules = artifactStore.readExistingLearnedRules(request.repoRoot(), learnedDirRel);
 
         AtomicReference<LlmTelemetryRecorder.TokenTelemetry> capturedTelemetry = new AtomicReference<>();
-        AtomicBoolean failed = new AtomicBoolean(false);
-        PostMortemVerdict verdict = LlmTelemetryRecorder.captureAround(
-            telemetryOpt -> {
-                if (telemetryOpt.isPresent()) {
-                    LlmTelemetryRecorder.TokenTelemetry telemetry = telemetryOpt.get();
-                    capturedTelemetry.set(telemetry);
-                    if (failed.get() && nonNull(uiEvents)) {
-                        LlmTelemetryRecorder.emitCostEvent(
-                            request.taskId(), CognitivePhase.RETROSPECTIVE, DEFAULT_MODEL_NAME, telemetry, uiEvents
-                        );
-                    }
-                }
-            },
-            () -> {
-                try {
-                    return Objects.requireNonNullElseGet(
-                        architectGatekeeper.conductPostMortem(diff, dossier, existingLearnedRules),
-                        () -> fallbackVerdict(request.taskId(), dossier)
-                    );
-                } catch (RuntimeException ex) {
-                    failed.set(true);
-                    throw ex;
-                }
-            }
+        PostMortemVerdict verdict = runPostMortemWithTelemetry(
+            request.taskId(), diff, dossier, existingLearnedRules, capturedTelemetry
         );
 
         String safeTaskId = request.taskId().value();
@@ -248,6 +226,40 @@ public class RetrospectiveDistillationService {
             throw artifactEx;
         }
         return buildCompletedOutcome(retro, telemetry);
+    }
+
+    private PostMortemVerdict runPostMortemWithTelemetry(
+        TaskId taskId,
+        String diff,
+        String dossier,
+        String existingLearnedRules,
+        AtomicReference<LlmTelemetryRecorder.TokenTelemetry> capturedTelemetry
+    ) {
+        AtomicBoolean failed = new AtomicBoolean(false);
+        return LlmTelemetryRecorder.captureAround(
+            telemetryOpt -> {
+                if (telemetryOpt.isPresent()) {
+                    LlmTelemetryRecorder.TokenTelemetry telemetry = telemetryOpt.get();
+                    capturedTelemetry.set(telemetry);
+                    if (failed.get() && nonNull(uiEvents)) {
+                        LlmTelemetryRecorder.emitCostEvent(
+                            taskId, CognitivePhase.RETROSPECTIVE, DEFAULT_MODEL_NAME, telemetry, uiEvents
+                        );
+                    }
+                }
+            },
+            () -> {
+                try {
+                    return Objects.requireNonNullElseGet(
+                        architectGatekeeper.conductPostMortem(diff, dossier, existingLearnedRules),
+                        () -> fallbackVerdict(taskId, dossier)
+                    );
+                } catch (RuntimeException ex) {
+                    failed.set(true);
+                    throw ex;
+                }
+            }
+        );
     }
 
     private static String defaultIfBlank(String candidate, String fallback) {

@@ -26,7 +26,9 @@ import java.nio.file.Path;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -332,5 +334,41 @@ class WorktreeTaskExecutorTest {
         withoutGit.commitPendingLocalChangesSafely(tempDir, TaskId.of("TASK-BASE"));
         assertThat(withoutGit.resolveCommitSafely(tempDir, "fallback-only")).isEqualTo("fallback-only");
         assertThat(withoutGit.resolveBaseCommit(projB, taskBase, tempDir)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Given SecurityException and failing bookkeeping - when executeWithLifecycle unwinds - then propagates primary SecurityException with suppressed failures")
+    void givenSecurityExceptionAndFailingBookkeeping_whenExecuteWithLifecycle_thenSuppressesAndRethrows() {
+        StateSocketService socketService = mock(StateSocketService.class);
+        DesktopAlertService alertService = mock(DesktopAlertService.class);
+        TaskPersistenceService persistenceService = mock(TaskPersistenceService.class);
+        RuntimeException hbErr = new IllegalStateException("hb failed");
+        RuntimeException dbErr = new IllegalStateException("db failed");
+        RuntimeException alertErr = new IllegalStateException("alert failed");
+        doThrow(hbErr).when(socketService).writeHeartbeat(any(), any());
+        when(persistenceService.saveTask(any())).thenThrow(dbErr);
+        doThrow(alertErr).when(alertService).notifyTaskOutcome(any(), any());
+
+        WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
+            socketService,
+            mock(StateSyncService.class),
+            mock(BackendBuildService.class),
+            alertService,
+            persistenceService,
+            mock(GitWorktreeService.class)
+        );
+        WorktreeTaskExecutor.ExecutionRequest request = WorktreeTaskExecutor.ExecutionRequest.builder()
+            .repoRoot(tempDir)
+            .executionRoot(tempDir)
+            .initialState(WorktreeStateMother.builder("TASK-SEC-BOOK").build())
+            .instruction("sec test")
+            .build();
+        SecurityException primary = new SecurityException("symlink escape");
+
+        assertThatThrownBy(() -> executor.executeWithLifecycle(request, () -> {
+            throw primary;
+        }))
+            .isSameAs(primary)
+            .satisfies(ex -> assertThat(ex.getSuppressed()).hasSize(2).contains(hbErr, alertErr));
     }
 }

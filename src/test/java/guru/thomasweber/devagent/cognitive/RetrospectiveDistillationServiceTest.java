@@ -32,6 +32,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -500,6 +501,54 @@ class RetrospectiveDistillationServiceTest {
                 assertThat(cost.taskId()).isEqualTo(TaskId.of("TASK-509"));
                 assertThat(cost.promptTokens()).isEqualTo(500);
                 assertThat(cost.completionTokens()).isEqualTo(150);
+            });
+    }
+
+    @Test
+    @DisplayName("Given artifact write throws after successful post-mortem - when distill runs - then emits CostUpdatedEvent once and rethrows")
+    void givenArtifactWriteThrowsAfterPostMortem_whenDistill_thenEmitsCostAndRethrows() {
+        ArchitectGatekeeper gatekeeper = mock(ArchitectGatekeeper.class);
+        GitWorktreeService gitWorktreeService = mock(GitWorktreeService.class);
+        RetrospectiveArtifactStore artifactStore = mock(RetrospectiveArtifactStore.class);
+        RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
+        when(gitWorktreeService.computeDiffBetween(tempDir, "sha-1", "sha-2")).thenReturn("+ diff");
+        when(gitWorktreeService.listChangedFilesBetween(tempDir, "sha-1", "sha-2")).thenReturn(List.of("App.java"));
+        when(gatekeeper.conductPostMortem(anyString(), anyString(), anyString())).thenAnswer(_ -> {
+            LlmTelemetryRecorder.capture(ChatResponse.builder()
+                .aiMessage(AiMessage.from("ok"))
+                .modelName("claude-sonnet-4-6")
+                .tokenUsage(new TokenUsage(350, 90))
+                .build());
+            return PostMortemVerdictMother.noRule();
+        });
+        when(artifactStore.readExistingLearnedRules(any(), anyString())).thenReturn("");
+        when(artifactStore.writeLessonMarkdown(any(), anyString(), anyString(), anyString()))
+            .thenThrow(new SecurityException("symlink lesson target"));
+
+        RetrospectiveDistillationService service = new RetrospectiveDistillationService(
+            gatekeeper, gitWorktreeService, artifactStore, uiEvents
+        );
+        RetrospectiveDistillationService.DistillationRequest request = baseRequest(
+            "TASK-510", configLoader.loadFromYaml("").learning()
+        )
+            .taskRunId(10L)
+            .firstCandidateSha(CommitSha.of("sha-1"))
+            .finalCommitSha(CommitSha.of("sha-2"))
+            .internalReviewTurns(1)
+            .build();
+
+        assertThatThrownBy(() -> service.distill(request))
+            .isInstanceOf(SecurityException.class)
+            .hasMessage("symlink lesson target");
+
+        assertThat(uiEvents.events())
+            .filteredOn(CostUpdatedEvent.class::isInstance)
+            .map(CostUpdatedEvent.class::cast)
+            .singleElement()
+            .satisfies(cost -> {
+                assertThat(cost.taskId()).isEqualTo(TaskId.of("TASK-510"));
+                assertThat(cost.promptTokens()).isEqualTo(350);
+                assertThat(cost.completionTokens()).isEqualTo(90);
             });
     }
 }
