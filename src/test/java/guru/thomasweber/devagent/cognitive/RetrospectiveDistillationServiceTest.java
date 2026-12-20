@@ -19,6 +19,7 @@ import guru.thomasweber.devagent.testutil.PostMortemVerdictMother;
 import guru.thomasweber.devagent.testutil.RecordingCdiEvent;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.RetrospectiveArtifactStore;
+import jakarta.enterprise.event.Event;
 import guru.thomasweber.devagent.workspace.WorkspaceContextResolver;
 import guru.thomasweber.devagent.workspace.WorkspaceRulesLoader;
 import org.junit.jupiter.api.DisplayName;
@@ -34,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -550,5 +552,46 @@ class RetrospectiveDistillationServiceTest {
                 assertThat(cost.promptTokens()).isEqualTo(350);
                 assertThat(cost.completionTokens()).isEqualTo(90);
             });
+    }
+
+    @Test
+    @DisplayName("Given artifact write and ordinary cost emission both fail - when distill runs - then keeps artifact exception primary with suppressed emission failure")
+    void givenArtifactAndEmissionFail_whenDistill_thenKeepsArtifactExceptionPrimary() {
+        ArchitectGatekeeper gatekeeper = mock(ArchitectGatekeeper.class);
+        GitWorktreeService gitWorktreeService = mock(GitWorktreeService.class);
+        RetrospectiveArtifactStore artifactStore = mock(RetrospectiveArtifactStore.class);
+        when(gitWorktreeService.computeDiffBetween(tempDir, "sha-1", "sha-2")).thenReturn("+ diff");
+        when(gitWorktreeService.listChangedFilesBetween(tempDir, "sha-1", "sha-2")).thenReturn(List.of("App.java"));
+        when(gatekeeper.conductPostMortem(anyString(), anyString(), anyString())).thenAnswer(_ -> {
+            LlmTelemetryRecorder.capture(ChatResponse.builder()
+                .aiMessage(AiMessage.from("ok"))
+                .modelName("claude-sonnet-4-6")
+                .tokenUsage(new TokenUsage(350, 90))
+                .build());
+            return PostMortemVerdictMother.noRule();
+        });
+        when(artifactStore.readExistingLearnedRules(any(), anyString())).thenReturn("");
+        SecurityException artifactEx = new SecurityException("symlink lesson target");
+        when(artifactStore.writeLessonMarkdown(any(), anyString(), anyString(), anyString())).thenThrow(artifactEx);
+        IllegalStateException emissionEx = new IllegalStateException("event bus down");
+        @SuppressWarnings("unchecked")
+        Event<UiEvent> failingEvents = mock(Event.class);
+        doThrow(emissionEx).when(failingEvents).fire(any());
+
+        RetrospectiveDistillationService service = new RetrospectiveDistillationService(
+            gatekeeper, gitWorktreeService, artifactStore, failingEvents
+        );
+        RetrospectiveDistillationService.DistillationRequest request = baseRequest(
+            "TASK-511", configLoader.loadFromYaml("").learning()
+        )
+            .taskRunId(11L)
+            .firstCandidateSha(CommitSha.of("sha-1"))
+            .finalCommitSha(CommitSha.of("sha-2"))
+            .internalReviewTurns(1)
+            .build();
+
+        assertThatThrownBy(() -> service.distill(request))
+            .isSameAs(artifactEx)
+            .satisfies(ex -> assertThat(ex.getSuppressed()).containsExactly(emissionEx));
     }
 }

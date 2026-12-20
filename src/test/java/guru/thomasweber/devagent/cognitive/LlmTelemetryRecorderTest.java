@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -100,16 +101,18 @@ class LlmTelemetryRecorderTest {
     }
 
     @Test
-    @DisplayName("Given action that succeeds after capturing tokens when sink throws - then propagates sink exception directly")
+    @DisplayName("Given action that succeeds after capturing tokens when sink throws - then invokes sink once and propagates sink exception directly")
     void testSinkExceptionPropagatesWhenActionSucceeds() {
         TaskId taskId = TaskId.of("TASK-TEL-SINK");
         IllegalStateException sinkFailure = new IllegalStateException("budget exceeded");
+        AtomicInteger invocations = new AtomicInteger();
 
-        assertThatThrownBy(() -> LlmTelemetryRecorder.runWithCostTelemetry(
+        assertThatThrownBy(() -> LlmTelemetryRecorder.runWithCostTelemetryOrCacheHit(
             taskId,
-            CognitivePhase.CODER,
-            "coder",
+            CognitivePhase.GATEKEEPER,
+            "gatekeeper",
             _ -> {
+                invocations.incrementAndGet();
                 throw sinkFailure;
             },
             () -> {
@@ -122,6 +125,7 @@ class LlmTelemetryRecorderTest {
             }
         ))
             .isSameAs(sinkFailure);
+        assertThat(invocations.get()).isEqualTo(1);
     }
 
     @Test

@@ -16,7 +16,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -264,15 +263,36 @@ class OrphanWorktreePrunerTest {
                 .thenThrow(new IOException("EBUSY"));
 
             assertThatThrownBy(() -> pruner.pruneOrphans(tempDir))
-                .isInstanceOf(UncheckedIOException.class)
+                .isInstanceOf(OrphanWorktreePruner.OrphanPruneException.class)
+                .hasCauseInstanceOf(IOException.class)
                 .hasMessageContaining("TASK-1")
-                .satisfies(ex -> assertThat(ex.getSuppressed())
-                    .singleElement()
-                    .satisfies(suppressed -> {
-                        assertThat(suppressed).isInstanceOf(IllegalStateException.class);
-                        assertThat(suppressed.getMessage()).contains("git prune failed");
-                    }));
+                .satisfies(ex -> {
+                    assertThat(((OrphanWorktreePruner.OrphanPruneException) ex).prunedWorktrees())
+                        .containsExactly(TaskId.of("TASK-1"));
+                    assertThat(ex.getSuppressed())
+                        .singleElement()
+                        .satisfies(suppressed -> {
+                            assertThat(suppressed).isInstanceOf(IllegalStateException.class);
+                            assertThat(suppressed.getMessage()).contains("git prune failed");
+                        });
+                });
         }
         assertThat(Files.exists(first)).isFalse();
+    }
+
+    @Test
+    @DisplayName("Given missing worktrees root but existing .git/worktrees metadata - when pruning - then still runs git worktree prune")
+    void testMissingWorktreesRootStillPrunesStaleGitMetadata() throws IOException {
+        Files.createDirectories(tempDir.resolve(".git/worktrees/TASK-GONE"));
+        SubprocessExecutor executor = mock(SubprocessExecutor.class);
+        when(executor.execute(eq(List.of("git", "worktree", "prune")), eq(tempDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success(""));
+        OrphanWorktreePruner pruner = new OrphanWorktreePruner(JacksonTestFixture.stateSocketService(), executor);
+
+        assertThat(pruner.findOrphans(tempDir)).isEmpty();
+        verify(executor, never()).execute(any(), any(), any());
+
+        assertThat(pruner.pruneOrphans(tempDir)).isEmpty();
+        verify(executor).execute(eq(List.of("git", "worktree", "prune")), eq(tempDir), any(Duration.class));
     }
 }

@@ -203,4 +203,31 @@ class StepAuditPayloadEntityIT {
         assertThat(jpaInspected.sizeBytes()).isGreaterThan(0L);
         assertThat(jpaInspected.summary()).contains("expired payload(s)");
     }
+
+    @Test
+    @DisplayName("Given sanitized output exceeding decoder limit - when persisted and reloaded - then stores bounded payload and reloads cleanly")
+    void testOversizedPayloadBeyondDecoderLimitIsBoundedInDb() {
+        ProjectId projectId = ProjectId.fromCoordinate("github.com/test/cycle6-cap");
+        TaskId taskId = TaskId.of("TASK-LOB-CAP");
+        String huge = "B".repeat(PayloadCodec.DEFAULT_MAX_UNCOMPRESSED_BYTES + 256);
+        TaskStateChangeEvent event = TaskStateChangeEvent.builder()
+            .projectId(projectId)
+            .taskId(taskId)
+            .newStatus(TaskStatus.VERIFYING)
+            .phaseName("MAVEN_TEST")
+            .timestamp(Instant.now())
+            .build();
+
+        persistenceService.recordStateChange(event, new SanitizedOutput(huge));
+
+        StepAuditPayloadEntity stored = QuarkusTransaction.requiringNew().call(() ->
+            StepAuditPayloadEntity.<StepAuditPayloadEntity>findAll().firstResult()
+        );
+        assertThat(stored.outputUncompressedBytes).isEqualTo(PayloadCodec.DEFAULT_MAX_UNCOMPRESSED_BYTES);
+
+        TaskRun reloaded = persistenceService.findByProjectAndTask(projectId, taskId).orElseThrow();
+        assertThat(reloaded.steps()).singleElement().satisfies(step ->
+            assertThat(step.outputSummary()).hasSize(PayloadCodec.DEFAULT_MAX_UNCOMPRESSED_BYTES)
+        );
+    }
 }
