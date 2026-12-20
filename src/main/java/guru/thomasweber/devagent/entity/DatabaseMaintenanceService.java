@@ -31,6 +31,9 @@ public class DatabaseMaintenanceService {
 
     private static final Logger LOG = Logger.getLogger(DatabaseMaintenanceService.class);
 
+    private static final long MISSING_FILE_SIZE = -1L;
+    private static final long INSPECTION_ERROR_SIZE = -2L;
+
     /**
      * Pure filesystem inspection requiring zero JPA/Hibernate/JTA initialization,
      * used by the fast-path {@code dev-agent doctor} command (ADR-001, ADR-006).
@@ -38,14 +41,7 @@ public class DatabaseMaintenanceService {
     public DatabaseHealthReport inspectFileOnly(Path dbFile) {
         long sizeBytes = resolveFileSize(dbFile);
         if (sizeBytes < 0L) {
-            return DatabaseHealthReport.builder()
-                .dbPath(dbFile)
-                .sizeBytes(0L)
-                .tombstoneEligibleCount(0L)
-                .deletedPayloadCount(0L)
-                .compacted(false)
-                .summary("Database file not created yet")
-                .build();
+            return buildUnavailableReport(dbFile, sizeBytes);
         }
         String suffix = sizeBytes >= COMPACTION_THRESHOLD_BYTES
             ? " — exceeds compaction threshold, run with --fix"
@@ -64,14 +60,7 @@ public class DatabaseMaintenanceService {
     public DatabaseHealthReport inspect(Path dbFile, Duration maxAge) {
         long sizeBytes = resolveFileSize(dbFile);
         if (sizeBytes < 0L) {
-            return DatabaseHealthReport.builder()
-                .dbPath(dbFile)
-                .sizeBytes(0L)
-                .tombstoneEligibleCount(0L)
-                .deletedPayloadCount(0L)
-                .compacted(false)
-                .summary("Database file not created yet")
-                .build();
+            return buildUnavailableReport(dbFile, sizeBytes);
         }
         long eligible = countEligibleForTombstone(Instant.now().minus(maxAge));
         return DatabaseHealthReport.builder()
@@ -81,6 +70,20 @@ public class DatabaseMaintenanceService {
             .deletedPayloadCount(0L)
             .compacted(false)
             .summary("Database healthy (" + formatBytes(sizeBytes) + ", " + eligible + " expired payload(s))")
+            .build();
+    }
+
+    private static DatabaseHealthReport buildUnavailableReport(Path dbFile, long sizeSentinel) {
+        String summary = sizeSentinel == INSPECTION_ERROR_SIZE
+            ? "Unable to inspect database file size"
+            : "Database file not created yet";
+        return DatabaseHealthReport.builder()
+            .dbPath(dbFile)
+            .sizeBytes(0L)
+            .tombstoneEligibleCount(0L)
+            .deletedPayloadCount(0L)
+            .compacted(false)
+            .summary(summary)
             .build();
     }
 
@@ -163,13 +166,13 @@ public class DatabaseMaintenanceService {
 
     private static long resolveFileSize(Path dbFile) {
         if (!Files.exists(dbFile)) {
-            return -1L;
+            return MISSING_FILE_SIZE;
         }
         try {
             return Files.size(dbFile);
         } catch (IOException ex) {
             LOG.debugf(ex, "Unable to read database size for %s", dbFile);
-            return -1L;
+            return INSPECTION_ERROR_SIZE;
         }
     }
 

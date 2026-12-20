@@ -87,15 +87,38 @@ public final class LlmTelemetryRecorder {
     ) {
         startCapture();
         T result;
-        Optional<TokenTelemetry> telemetryOpt;
+        Throwable actionFailure = null;
         try {
             result = action.get();
-            telemetryOpt = consumeCapture();
+        } catch (Throwable ex) {
+            actionFailure = ex;
+            throw ex;
         } finally {
-            clear();
+            Optional<TokenTelemetry> telemetryOpt = consumeCapture();
+            if (telemetryOpt.isPresent()) {
+                emitCostEventSafely(taskId, phase, defaultModel, telemetryOpt.get(), uiEventSink, actionFailure);
+            }
         }
-        telemetryOpt.ifPresent(telemetry -> emitCostEvent(taskId, phase, defaultModel, telemetry, uiEventSink));
         return result;
+    }
+
+    static void emitCostEventSafely(
+        TaskId taskId,
+        CognitivePhase phase,
+        String defaultModel,
+        TokenTelemetry telemetry,
+        Consumer<UiEvent> uiEventSink,
+        @Nullable Throwable actionFailure
+    ) {
+        try {
+            emitCostEvent(taskId, phase, defaultModel, telemetry, uiEventSink);
+        } catch (RuntimeException emissionEx) {
+            if (nonNull(actionFailure)) {
+                actionFailure.addSuppressed(emissionEx);
+            } else {
+                throw emissionEx;
+            }
+        }
     }
 
     public static <T> T runWithCostTelemetry(

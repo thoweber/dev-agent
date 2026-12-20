@@ -6,6 +6,7 @@ import guru.thomasweber.devagent.model.BudgetSnapshot;
 import guru.thomasweber.devagent.model.CognitivePhase;
 import guru.thomasweber.devagent.model.DiagnosticEvent;
 import guru.thomasweber.devagent.model.DiagnosticLevel;
+import guru.thomasweber.devagent.model.ModelCost;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.testutil.RecordingCdiEvent;
@@ -152,6 +153,26 @@ class TaskBudgetTrackerTest {
             .isInstanceOfSatisfying(DiagnosticEvent.class, diag -> {
                 assertThat(diag.level()).isEqualTo(DiagnosticLevel.ERROR);
                 assertThat(diag.message()).contains("tokens");
+            });
+    }
+
+    @Test
+    @DisplayName("Given pre-existing task spend - when seeded scope receives delta crossing ceiling - then enforces cumulative budget")
+    void testSeededInitialSpendEnforced() {
+        RecordingCdiEvent<UiEvent> events = new RecordingCdiEvent<>();
+        TaskBudgetTracker tracker = new TaskBudgetTracker(events);
+        DevAgentConfig.BudgetConfig cfg = budgetConfig(2.00, 100_000L, "rollback");
+        ModelCost priorSpend = ModelCost.of(60_000L, new BigDecimal("1.50"));
+
+        assertThatThrownBy(() -> tracker.runWithinBudget(TASK_ID, cfg, priorSpend, () -> {
+            tracker.onUiEvent(UiEvent.cost(TASK_ID, CognitivePhase.CODER, "coder", 5_000, 1_000, new BigDecimal("0.60"), false));
+            return "unreachable";
+        }))
+            .isInstanceOf(BudgetExceededException.class)
+            .satisfies(ex -> {
+                BudgetSnapshot snap = ((BudgetExceededException) ex).snapshot();
+                assertThat(snap.consumed().usd()).isEqualByComparingTo(new BigDecimal("2.10"));
+                assertThat(snap.consumed().tokens()).isEqualTo(66_000L);
             });
     }
 }

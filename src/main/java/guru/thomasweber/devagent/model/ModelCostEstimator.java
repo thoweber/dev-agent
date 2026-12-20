@@ -20,6 +20,8 @@ public final class ModelCostEstimator {
     private static final BigDecimal PRO_OUTPUT_PER_M = new BigDecimal("10.00");
     private static final BigDecimal SONNET_INPUT_PER_M = new BigDecimal("3.00");
     private static final BigDecimal SONNET_OUTPUT_PER_M = new BigDecimal("15.00");
+    private static final BigDecimal OPUS_INPUT_PER_M = new BigDecimal("15.00");
+    private static final BigDecimal OPUS_OUTPUT_PER_M = new BigDecimal("75.00");
     private static final BigDecimal DEFAULT_INPUT_PER_M = new BigDecimal("1.00");
     private static final BigDecimal DEFAULT_OUTPUT_PER_M = new BigDecimal("4.00");
 
@@ -38,6 +40,9 @@ public final class ModelCostEstimator {
         if (normalized.contains("flash")) {
             inputRate = FLASH_INPUT_PER_M;
             outputRate = FLASH_OUTPUT_PER_M;
+        } else if (normalized.contains("opus")) {
+            inputRate = OPUS_INPUT_PER_M;
+            outputRate = OPUS_OUTPUT_PER_M;
         } else if (normalized.contains("sonnet") || normalized.contains("claude")) {
             inputRate = SONNET_INPUT_PER_M;
             outputRate = SONNET_OUTPUT_PER_M;

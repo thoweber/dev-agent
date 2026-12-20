@@ -210,11 +210,20 @@ public class CognitiveTddPipeline {
             LlmTelemetryRecorder.startCapture();
             GateVerdict evaluated;
             Optional<LlmTelemetryRecorder.TokenTelemetry> telemetryOpt;
+            Throwable gateFailure = null;
             try {
                 evaluated = architectGatekeeper.evaluate(diff, request.context().adrs());
-                telemetryOpt = LlmTelemetryRecorder.consumeCapture();
+            } catch (Throwable ex) {
+                gateFailure = ex;
+                throw ex;
             } finally {
-                LlmTelemetryRecorder.clear();
+                telemetryOpt = LlmTelemetryRecorder.consumeCapture();
+                if (nonNull(gateFailure)) {
+                    Throwable capturedFailure = gateFailure;
+                    telemetryOpt.ifPresent(telemetry -> LlmTelemetryRecorder.emitCostEventSafely(
+                        taskId, CognitivePhase.GATEKEEPER, "gatekeeper", telemetry, uiEvents::fire, capturedFailure
+                    ));
+                }
             }
             emitGatekeeperCost(taskId, telemetryOpt.orElse(null));
             GateVerdict verdict = Objects.requireNonNullElseGet(

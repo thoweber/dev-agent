@@ -30,6 +30,7 @@ class ModelCostEstimatorTest {
         assertThat(fallback).isEqualByComparingTo(new BigDecimal("0.140000"));
         assertThat(ModelCostEstimator.estimateUsd("gemini-2.5-flash", 0, 1_000)).isPositive();
         assertThat(ModelCostEstimator.estimateUsd("gemini-2.5-flash", 1_000, 0)).isPositive();
-        assertThat(ModelCostEstimator.estimateUsd("claude-opus-4", 10_000, 1_000)).isPositive();
+        assertThat(ModelCostEstimator.estimateUsd("claude-opus-4", 10_000, 1_000))
+            .isEqualByComparingTo(new BigDecimal("0.225000"));
     }
 }

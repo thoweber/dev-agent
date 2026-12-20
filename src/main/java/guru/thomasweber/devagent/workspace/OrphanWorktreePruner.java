@@ -9,6 +9,7 @@ import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -68,14 +69,40 @@ public class OrphanWorktreePruner {
                 inspectCandidate(repoRoot, layout, candidate, applyFix).ifPresent(orphans::add);
             }
         } catch (IOException ex) {
-            LOG.debugf(ex, "Failed to scan worktrees directory %s", worktreesRoot);
-            return List.of();
+            String message = orphans.isEmpty()
+                ? "Failed to scan or prune worktrees directory " + worktreesRoot
+                : "Failed after pruning " + String.join(", ", orphans) + " in " + worktreesRoot;
+            throw new UncheckedIOException(message, ex);
+        } finally {
+            if (applyFix && !orphans.isEmpty()) {
+                runGitWorktreePrune(repoRoot);
+            }
         }
 
-        if (applyFix && !orphans.isEmpty()) {
-            subprocessExecutor.execute(List.of("git", "worktree", "prune"), repoRoot, GIT_PRUNE_TIMEOUT);
+        if (applyFix && orphans.isEmpty() && hasGitWorktreeMetadata(layout.repoRoot())) {
+            runGitWorktreePrune(repoRoot);
         }
         return List.copyOf(orphans);
+    }
+
+    private void runGitWorktreePrune(Path repoRoot) {
+        ProcessResult result = subprocessExecutor.execute(List.of("git", "worktree", "prune"), repoRoot, GIT_PRUNE_TIMEOUT);
+        if (nonNull(result) && !result.isSuccess()) {
+            String detail = result.stdErr().isBlank() ? "exit code " + result.exitCode() : result.stdErr().strip();
+            throw new IllegalStateException("git worktree prune failed: " + detail);
+        }
+    }
+
+    private static boolean hasGitWorktreeMetadata(Path repoRoot) {
+        Path worktreesMeta = repoRoot.resolve(".git").resolve("worktrees");
+        if (!Files.isDirectory(worktreesMeta, LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        try (Stream<Path> entries = Files.list(worktreesMeta)) {
+            return entries.findAny().isPresent();
+        } catch (IOException _) {
+            return true;
+        }
     }
 
     private Optional<String> inspectCandidate(Path repoRoot, WorktreeLayout layout, Path candidate, boolean applyFix) throws IOException {

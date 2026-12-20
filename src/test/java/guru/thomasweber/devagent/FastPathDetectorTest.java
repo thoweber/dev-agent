@@ -33,10 +33,21 @@ class FastPathDetectorTest {
     }
 
     @Test
-    @DisplayName("Given doctor with --fix - when classifying - then keeps database active for maintenance")
+    @DisplayName("Given doctor with --fix or --fix=true - when classifying - then keeps database active while --fix=false stays fast path")
     void testDoctorFixUsesDatabase() {
         assertThat(FastPathDetector.isDatabaseFreeCommand("doctor", "--fix")).isFalse();
+        assertThat(FastPathDetector.isDatabaseFreeCommand("doctor", "--fix=true")).isFalse();
+        assertThat(FastPathDetector.isDatabaseFreeCommand("doctor", "--FIX=TRUE")).isFalse();
+        assertThat(FastPathDetector.isDatabaseFreeCommand("doctor", "--fix=false")).isTrue();
         assertThat(FastPathDetector.isDatabaseFreeCommand("-d", "/tmp/repo", "doctor", "--fix", "--json")).isFalse();
+    }
+
+    @Test
+    @DisplayName("Given end-of-options delimiter -- - when help or version token follows - then stops flag detection")
+    void testStopsFlagDetectionAfterDoubleDash() {
+        assertThat(FastPathDetector.isDatabaseFreeCommand("feature", "--", "--help")).isFalse();
+        assertThat(FastPathDetector.isDatabaseFreeCommand("--", "--version")).isFalse();
+        assertThat(FastPathDetector.isDatabaseFreeCommand("feature", "--help")).isTrue();
     }
 
     @ParameterizedTest

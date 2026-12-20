@@ -137,6 +137,25 @@ class TestInstallScript(unittest.TestCase):
             if os.uname().sysname != "Darwin":
                 self.assertIn("WSL2 (Ubuntu-24.04)", result.stdout)
 
+    def test_directory_at_command_path_exits_nonzero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = root / "dev-agent-runner"
+            binary.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+            dest = root / "bin"
+            (dest / "dev-agent").mkdir(parents=True)
+
+            result = subprocess.run(
+                ["bash", str(SCRIPT_PATH), "--source", str(binary), "--dest", str(dest)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("is a directory", result.stderr)
+            self.assertFalse((dest / "dev-agent" / "dev-agent-runner").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

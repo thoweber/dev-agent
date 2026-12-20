@@ -172,6 +172,7 @@ public class FeatureLifecycleCoordinator {
                 return budgetTracker.runWithinBudget(
                     initialState.taskId(),
                     effectiveConfig.budget(),
+                    initialState.modelCost(),
                     () -> executeBudgetedStages(request, repoRoot, executionRoot, initialState, targetDir, baseCommit, effectiveConfig)
                 );
             }

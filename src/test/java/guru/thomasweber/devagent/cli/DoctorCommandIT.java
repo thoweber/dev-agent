@@ -14,6 +14,7 @@ import guru.thomasweber.devagent.workspace.OrphanWorktreePruner;
 import guru.thomasweber.devagent.workspace.SanitizedOutput;
 import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import guru.thomasweber.devagent.workspace.StateSocketService;
+import guru.thomasweber.devagent.workspace.SubprocessExecutor;
 import guru.thomasweber.devagent.workspace.ToolchainDoctorService;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
@@ -27,8 +28,10 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -51,6 +54,9 @@ class DoctorCommandIT {
     StateSocketService stateSocketService;
 
     @Inject
+    SubprocessExecutor subprocessExecutor;
+
+    @Inject
     ObjectMapper objectMapper;
 
     @TempDir
@@ -60,6 +66,7 @@ class DoctorCommandIT {
     @DisplayName("Given terminal orphaned worktree, resumable worktree, and expired payload - when running doctor dry-run then --fix - then prunes only terminal orphan and removes expired rows")
     void testDoctorDryRunAndFixEndToEnd() throws IOException {
         persistenceService.deleteAll();
+        assertThat(subprocessExecutor.execute(List.of("git", "init"), tempDir, Duration.ofSeconds(10)).isSuccess()).isTrue();
         Path mvnw = Files.writeString(tempDir.resolve("mvnw"), "#!/bin/sh\necho 'Apache Maven 3.9.9'\n");
         mvnw.toFile().setExecutable(true);
         Path orphanDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-DOC-ORPHAN"));

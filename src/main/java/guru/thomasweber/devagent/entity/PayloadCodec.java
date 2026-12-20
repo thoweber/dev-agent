@@ -25,6 +25,41 @@ public final class PayloadCodec {
     private PayloadCodec() {
     }
 
+    public static String truncateToUtf8Bytes(String text, int maxBytes) {
+        if (maxBytes <= 0 || text.isEmpty()) {
+            return "";
+        }
+        if (text.getBytes(StandardCharsets.UTF_8).length <= maxBytes) {
+            return text;
+        }
+        int usedBytes = 0;
+        int index = 0;
+        while (index < text.length()) {
+            int codePoint = text.codePointAt(index);
+            int charCount = Character.charCount(codePoint);
+            int utf8Len = utf8ByteLength(codePoint);
+            if (usedBytes + utf8Len > maxBytes) {
+                break;
+            }
+            usedBytes += utf8Len;
+            index += charCount;
+        }
+        return text.substring(0, index);
+    }
+
+    private static int utf8ByteLength(int codePoint) {
+        if (codePoint <= 0x7F) {
+            return 1;
+        }
+        if (codePoint <= 0x7FF) {
+            return 2;
+        }
+        if (codePoint <= 0xFFFF) {
+            return 3;
+        }
+        return 4;
+    }
+
     public static byte[] compress(String text) {
         if (text.isEmpty()) {
             return new byte[0];

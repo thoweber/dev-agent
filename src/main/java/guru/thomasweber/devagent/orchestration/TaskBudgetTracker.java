@@ -40,9 +40,18 @@ public class TaskBudgetTracker {
         DevAgentConfig.BudgetConfig budgetConfig,
         Supplier<T> action
     ) {
+        return runWithinBudget(taskId, budgetConfig, ModelCost.ZERO, action);
+    }
+
+    public <T> T runWithinBudget(
+        TaskId taskId,
+        DevAgentConfig.BudgetConfig budgetConfig,
+        ModelCost initialConsumed,
+        Supplier<T> action
+    ) {
         BigDecimal maxUsd = BigDecimal.valueOf(budgetConfig.maxTaskCostUsd());
         long maxTokens = budgetConfig.maxTaskTokens();
-        BudgetAccumulator accumulator = new BudgetAccumulator(taskId, maxUsd, maxTokens);
+        BudgetAccumulator accumulator = new BudgetAccumulator(taskId, maxUsd, maxTokens, initialConsumed);
         return ScopedValue.where(ACTIVE_BUDGET, accumulator).call(action::get);
     }
 
@@ -74,12 +83,13 @@ public class TaskBudgetTracker {
         private final TaskId taskId;
         private final BigDecimal maxUsd;
         private final long maxTokens;
-        private final AtomicReference<ModelCost> consumed = new AtomicReference<>(ModelCost.ZERO);
+        private final AtomicReference<ModelCost> consumed;
 
-        private BudgetAccumulator(TaskId taskId, BigDecimal maxUsd, long maxTokens) {
+        private BudgetAccumulator(TaskId taskId, BigDecimal maxUsd, long maxTokens, ModelCost initialConsumed) {
             this.taskId = taskId;
             this.maxUsd = maxUsd;
             this.maxTokens = maxTokens;
+            this.consumed = new AtomicReference<>(initialConsumed);
         }
 
         private BudgetSnapshot accumulate(ModelCost delta) {

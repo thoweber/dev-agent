@@ -135,7 +135,7 @@ jobs:
             maven-${{ runner.os }}-
 
       - name: Build Native Image & Run NativeDevAgentIT via Docker
-        run: ./mvnw --batch-mode verify -Dnative -Dquarkus.native.container-runtime=docker
+        run: ./mvnw --batch-mode verify -Dnative -Dquarkus.native.container-runtime=docker -Dnative.cold-start-sla-ms=75
 
       - name: Prune Mutable & Failed Maven Marker Files Before Cache Save
         if: ${{ !cancelled() && steps.maven-cache.outputs.cache-hit != 'true' }}

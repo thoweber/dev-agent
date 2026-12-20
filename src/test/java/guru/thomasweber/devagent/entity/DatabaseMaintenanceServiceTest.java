@@ -4,6 +4,7 @@ import guru.thomasweber.devagent.model.DatabaseHealthReport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockedStatic;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -14,6 +15,7 @@ import java.sql.Statement;
 import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mockStatic;
 
 class DatabaseMaintenanceServiceTest {
 
@@ -86,5 +88,22 @@ class DatabaseMaintenanceServiceTest {
         DatabaseHealthReport failedCompact = service.maintain(tempDir.resolve("small.mv.db"), Duration.ofDays(7), 0L);
         assertThat(failedCompact.compacted()).isFalse();
         assertThat(service.compactNow(tempDir.resolve("absent-now.mv.db"))).isFalse();
+    }
+
+    @Test
+    @DisplayName("Given IOException reading existing DB file size - when inspecting - then distinguishes inspection error from missing file")
+    void testInspectSizeIoExceptionReportedSeparately() throws IOException {
+        DatabaseMaintenanceService service = new DatabaseMaintenanceService();
+        Path dbFile = tempDir.resolve("unreadable.mv.db");
+        Files.write(dbFile, new byte[128]);
+
+        try (MockedStatic<Files> filesMock = mockStatic(Files.class)) {
+            filesMock.when(() -> Files.exists(dbFile)).thenReturn(true);
+            filesMock.when(() -> Files.size(dbFile)).thenThrow(new IOException("permission denied"));
+
+            DatabaseHealthReport report = service.inspectFileOnly(dbFile);
+            assertThat(report.summary()).contains("Unable to inspect database file size");
+            assertThat(report.summary()).doesNotContain("not created yet");
+        }
     }
 }

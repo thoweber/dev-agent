@@ -8,14 +8,18 @@ import guru.thomasweber.devagent.model.DoctorCheckResult;
 import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.workspace.OrphanWorktreePruner;
 import guru.thomasweber.devagent.workspace.ToolchainDoctorService;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.InOrder;
 import picocli.CommandLine;
 
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -33,6 +37,23 @@ class DoctorCommandTest {
 
     @TempDir
     Path tempDir;
+
+    private String previousJdbcUrl;
+
+    @BeforeEach
+    void configureFileJdbcUrl() {
+        previousJdbcUrl = System.getProperty("quarkus.datasource.jdbc.url");
+        System.setProperty("quarkus.datasource.jdbc.url", "jdbc:h2:file:" + tempDir.resolve("agent.mv.db"));
+    }
+
+    @AfterEach
+    void restoreJdbcUrl() {
+        if (previousJdbcUrl == null) {
+            System.clearProperty("quarkus.datasource.jdbc.url");
+        } else {
+            System.setProperty("quarkus.datasource.jdbc.url", previousJdbcUrl);
+        }
+    }
 
     @Test
     @DisplayName("Given healthy toolchain and no orphans - when doctor runs with --json - then uses DB-free inspectFileOnly and exits 0")
@@ -173,6 +194,10 @@ class DoctorCommandTest {
         String home = System.getProperty("user.home", ".");
         assertThat(DoctorCommand.parseH2FilePath("jdbc:h2:file:${user.home}/.config/dev-agent/data/agent;AUTO_SERVER=TRUE"))
             .contains(Path.of(home, ".config", "dev-agent", "data", "agent.mv.db"));
+        assertThat(DoctorCommand.parseH2FilePath("jdbc:h2:file:~/custom-agent;AUTO_SERVER=TRUE"))
+            .contains(Path.of(home, "custom-agent.mv.db"));
+        assertThat(DoctorCommand.parseH2FilePath("jdbc:h2:file:~;AUTO_SERVER=TRUE"))
+            .contains(Path.of(home + ".mv.db"));
         assertThat(DoctorCommand.parseH2FilePath("jdbc:h2:file:/tmp/custom.mv.db;MODE=PostgreSQL"))
             .contains(Path.of("/tmp/custom.mv.db"));
         assertThat(DoctorCommand.parseH2FilePath("jdbc:h2:mem:dev_agent_test;DB_CLOSE_DELAY=-1")).isEmpty();
@@ -222,7 +247,54 @@ class DoctorCommandTest {
         String prev = System.getProperty("quarkus.datasource.jdbc.url");
         System.setProperty("quarkus.datasource.jdbc.url", "jdbc:h2:file:" + customPath + ";AUTO_SERVER=TRUE");
         try {
-            assertThat(DoctorCommand.resolveConfiguredDbFile()).isEqualTo(Path.of(customPath));
+            assertThat(DoctorCommand.resolveConfiguredDbFile()).contains(Path.of(customPath));
+            System.setProperty("quarkus.datasource.jdbc.url", "jdbc:h2:mem:dev_agent_test;DB_CLOSE_DELAY=-1");
+            assertThat(DoctorCommand.resolveConfiguredDbFile()).isEmpty();
+        } finally {
+            if (prev == null) {
+                System.clearProperty("quarkus.datasource.jdbc.url");
+            } else {
+                System.setProperty("quarkus.datasource.jdbc.url", prev);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Given non-file datasource URL or worktree prune failure - when doctor runs - then skips file maintenance and reports worktree FAIL")
+    void testNonFileUrlAndWorktreeFailure() {
+        ToolchainDoctorService toolchain = mock(ToolchainDoctorService.class);
+        OrphanWorktreePruner pruner = mock(OrphanWorktreePruner.class);
+        DatabaseMaintenanceService maintenance = mock(DatabaseMaintenanceService.class);
+        when(toolchain.checkToolchain(any())).thenReturn(List.of(DoctorCheckResult.ok("git", "git 2.47")));
+        when(pruner.findOrphans(any())).thenThrow(new UncheckedIOException("scan failed", new IOException("denied")));
+
+        String prev = System.getProperty("quarkus.datasource.jdbc.url");
+        System.setProperty("quarkus.datasource.jdbc.url", "jdbc:h2:mem:doctor_test");
+        try {
+            DoctorCommand cmd = new DoctorCommand(toolchain, pruner, maintenance, JacksonTestFixture.objectMapper());
+            StringWriter out = new StringWriter();
+            CommandLine cli = new CommandLine(cmd);
+            cli.setOut(new PrintWriter(out));
+
+            int exitCode = cli.execute("--dir=" + tempDir);
+
+            assertThat(exitCode).isEqualTo(1);
+            assertThat(out.toString())
+                .contains("[FAIL] worktrees", "scan failed", "Skipping file maintenance for non-file datasource URL");
+            verify(maintenance, never()).inspectFileOnly(any());
+            verify(maintenance, never()).maintain(any(), any(), any(Long.class));
+
+            when(pruner.pruneOrphans(any())).thenReturn(List.of());
+            when(maintenance.pruneExpiredPayloads(Duration.ofDays(7))).thenReturn(2L);
+            StringWriter fixOut = new StringWriter();
+            CommandLine fixCli = new CommandLine(new DoctorCommand(toolchain, pruner, maintenance, JacksonTestFixture.objectMapper()));
+            fixCli.setOut(new PrintWriter(fixOut));
+            int fixExit = fixCli.execute("--dir=" + tempDir, "--fix");
+
+            assertThat(fixExit).isZero();
+            assertThat(fixOut.toString())
+                .contains("Pruned 2 expired payload(s)", "file compaction skipped for non-file datasource URL");
+            verify(maintenance, never()).maintain(any(), any(), any(Long.class));
         } finally {
             if (prev == null) {
                 System.clearProperty("quarkus.datasource.jdbc.url");
