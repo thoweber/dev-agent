@@ -8,6 +8,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mockStatic;
 
@@ -51,11 +55,29 @@ class DevAgentMainTest {
         System.setProperty(DevAgentMain.HIBERNATE_ACTIVE_PROP, "true");
 
         try (MockedStatic<Quarkus> quarkus = mockStatic(Quarkus.class)) {
-            DevAgentMain.main("--version");
+            DevAgentMain.main("--help");
 
             assertThat(System.getProperty(DevAgentMain.DATASOURCE_ACTIVE_PROP)).isEqualTo("true");
             assertThat(System.getProperty(DevAgentMain.HIBERNATE_ACTIVE_PROP)).isEqualTo("true");
-            quarkus.verify(() -> Quarkus.run(PicocliRunner.class, new String[] {"--version"}));
+            quarkus.verify(() -> Quarkus.run(PicocliRunner.class, new String[] {"--help"}));
+        }
+    }
+
+    @Test
+    @DisplayName("Given standalone --version or -V - when main runs - then prints version without booting Quarkus")
+    void testStandaloneVersionFastPathSkipsQuarkus() {
+        PrintStream originalOut = System.out;
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        try (MockedStatic<Quarkus> quarkus = mockStatic(Quarkus.class)) {
+            System.setOut(new PrintStream(buffer, true, StandardCharsets.UTF_8));
+            DevAgentMain.main("--version");
+            DevAgentMain.main("-V");
+
+            assertThat(buffer.toString(StandardCharsets.UTF_8))
+                .isEqualTo(DevAgentMain.VERSION + System.lineSeparator() + DevAgentMain.VERSION + System.lineSeparator());
+            quarkus.verifyNoInteractions();
+        } finally {
+            System.setOut(originalOut);
         }
     }
 

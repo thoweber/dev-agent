@@ -50,4 +50,17 @@ class PayloadCodecTest {
         assertThatThrownBy(() -> PayloadCodec.decompress(invalid))
             .isInstanceOf(UncheckedIOException.class);
     }
+
+    @Test
+    @DisplayName("Given multibyte UTF-8 text exceeding maxBytes - when truncating - then preserves valid code points within byte limit")
+    void testTruncateToUtf8Bytes() {
+        assertThat(PayloadCodec.truncateToUtf8Bytes("", 10)).isEmpty();
+        assertThat(PayloadCodec.truncateToUtf8Bytes("abc", 0)).isEmpty();
+        assertThat(PayloadCodec.truncateToUtf8Bytes("abc", 10)).isEqualTo("abc");
+        assertThat(PayloadCodec.truncateToUtf8Bytes("aä€😀z", 2)).isEqualTo("a");
+        assertThat(PayloadCodec.truncateToUtf8Bytes("aä€😀z", 3)).isEqualTo("aä");
+        assertThat(PayloadCodec.truncateToUtf8Bytes("aä€😀z", 6)).isEqualTo("aä€");
+        assertThat(PayloadCodec.truncateToUtf8Bytes("aä€😀z", 9)).isEqualTo("aä€");
+        assertThat(PayloadCodec.truncateToUtf8Bytes("aä€😀z", 10)).isEqualTo("aä€😀");
+    }
 }

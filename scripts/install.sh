@@ -92,6 +92,10 @@ if [[ "${DRY_RUN}" == "true" ]]; then
 fi
 
 mkdir -p "${DEST_DIR}"
+if [[ -d "${DEST_PATH}" ]]; then
+  echo "Error: destination path '${DEST_PATH}' is a directory." >&2
+  exit 1
+fi
 install -m 0755 "${SOURCE_PATH}" "${DEST_PATH}"
 echo "Installed dev-agent for ${PLATFORM} at ${DEST_PATH}"
 

@@ -15,18 +15,28 @@ import static java.util.Objects.isNull;
 @QuarkusMain
 public final class DevAgentMain {
 
+    public static final String VERSION = "dev-agent 1.0.0-SNAPSHOT";
     static final String DATASOURCE_ACTIVE_PROP = "quarkus.datasource.active";
     static final String HIBERNATE_ACTIVE_PROP = "quarkus.hibernate-orm.active";
 
     DevAgentMain() {
     }
 
+    @SuppressWarnings("java:S106")
     public static void main(String... args) {
+        if (isStandaloneVersionRequest(args)) {
+            System.out.println(VERSION);
+            return;
+        }
         if (FastPathDetector.isDatabaseFreeCommand(args)) {
             setDefaultIfAbsent(DATASOURCE_ACTIVE_PROP, "false");
             setDefaultIfAbsent(HIBERNATE_ACTIVE_PROP, "false");
         }
         Quarkus.run(PicocliRunner.class, args);
+    }
+
+    static boolean isStandaloneVersionRequest(String... args) {
+        return args.length == 1 && ("--version".equals(args[0]) || "-V".equals(args[0]));
     }
 
     private static void setDefaultIfAbsent(String key, String value) {

@@ -198,4 +198,40 @@ class OrphanWorktreePrunerTest {
         assertThat(Files.exists(dir)).isTrue();
         verify(executor, never()).execute(any(), any(), any());
     }
+
+    @Test
+    @DisplayName("Given failing git worktree prune subprocess - when pruning orphans - then throws IllegalStateException")
+    void testGitWorktreePruneFailurePropagates() throws IOException {
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
+        SubprocessExecutor executor = mock(SubprocessExecutor.class);
+        when(executor.execute(eq(List.of("git", "worktree", "prune")), eq(tempDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.failure(1, "prune lock failed"));
+        Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-FAIL-PRUNE"));
+        socketService.writeHeartbeat(
+            tempDir,
+            WorktreeStateMother.builder("TASK-FAIL-PRUNE")
+                .status(TaskStatus.FAILED)
+                .pid(Pid.of(999_999_999L))
+                .build()
+        );
+        OrphanWorktreePruner pruner = new OrphanWorktreePruner(socketService, executor);
+
+        assertThatThrownBy(() -> pruner.pruneOrphans(tempDir))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("prune lock failed");
+    }
+
+    @Test
+    @DisplayName("Given stale git worktree metadata with zero orphan dirs - when pruning orphans - then retries git worktree prune")
+    void testStaleGitWorktreeMetadataTriggersPruneRetry() throws IOException {
+        Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees"));
+        Files.createDirectories(tempDir.resolve(".git/worktrees/TASK-STALE"));
+        SubprocessExecutor executor = mock(SubprocessExecutor.class);
+        when(executor.execute(eq(List.of("git", "worktree", "prune")), eq(tempDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.success(""));
+        OrphanWorktreePruner pruner = new OrphanWorktreePruner(JacksonTestFixture.stateSocketService(), executor);
+
+        assertThat(pruner.pruneOrphans(tempDir)).isEmpty();
+        verify(executor).execute(eq(List.of("git", "worktree", "prune")), eq(tempDir), any(Duration.class));
+    }
 }

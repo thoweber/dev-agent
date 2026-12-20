@@ -94,6 +94,7 @@ public class TaskPersistenceService {
 
         persistEntity(entity);
 
+        StepAuditEntity recordedStep = null;
         if (!sanitizedSummary.isBlank()) {
             StepAuditEntity step = new StepAuditEntity();
             step.taskRun = entity;
@@ -112,9 +113,18 @@ public class TaskPersistenceService {
             step.createdAt = event.timestamp();
             persistEntity(step);
             if (overflow) {
+                String boundedSummary = PayloadCodec.truncateToUtf8Bytes(
+                    rawSummary, PayloadCodec.DEFAULT_MAX_UNCOMPRESSED_BYTES
+                );
+                if (boundedSummary.length() < rawSummary.length()) {
+                    LOG.warnf(
+                        "Truncated oversized audit payload for %s/%s from %d chars to fit %d-byte limit",
+                        projectId, taskId, rawSummary.length(), PayloadCodec.DEFAULT_MAX_UNCOMPRESSED_BYTES
+                    );
+                }
                 StepAuditPayloadEntity payload = new StepAuditPayloadEntity();
                 payload.stepAudit = step;
-                payload.setCompressedOutput(sanitizedSummary);
+                payload.setCompressedOutput(new SanitizedOutput(boundedSummary));
                 payload.createdAt = event.timestamp();
                 persistEntity(payload);
             }
@@ -122,9 +132,28 @@ public class TaskPersistenceService {
                 entity.steps = new ArrayList<>();
             }
             entity.steps.add(step);
+            recordedStep = step;
         }
 
-        return toDomain(entity);
+        TaskRun domain = toDomain(entity);
+        if (nonNull(recordedStep) && isNull(recordedStep.id) && !sanitizedSummary.isBlank()) {
+            return restoreUnpersistedSummary(domain, recordedStep, sanitizedSummary.value());
+        }
+        return domain;
+    }
+
+    private static TaskRun restoreUnpersistedSummary(TaskRun domain, StepAuditEntity fallbackStep, String fullSummary) {
+        List<StepAudit> steps = new ArrayList<>(domain.steps());
+        for (int i = steps.size() - 1; i >= 0; i--) {
+            StepAudit candidate = steps.get(i);
+            if (candidate.id() == 0L
+                && Objects.equals(candidate.toolName(), fallbackStep.toolName)
+                && Objects.equals(candidate.createdAt(), fallbackStep.createdAt)) {
+                steps.set(i, candidate.toBuilder().outputSummary(fullSummary).build());
+                break;
+            }
+        }
+        return domain.toBuilder().steps(List.copyOf(steps)).build();
     }
 
     @Transactional

@@ -13,6 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class LlmTelemetryRecorderTest {
 
@@ -92,5 +93,63 @@ class LlmTelemetryRecorderTest {
             () -> "silent"
         );
         assertThat(result).isEqualTo("silent");
+    }
+
+    @Test
+    @DisplayName("Given action that captures usage then throws - when runWithCostTelemetry exits - then emits cost and preserves original exception")
+    void testEmitsCapturedUsageOnActionFailure() {
+        RecordingCdiEvent<UiEvent> events = new RecordingCdiEvent<>();
+        TaskId taskId = TaskId.of("TASK-TEL-ERR");
+
+        assertThatThrownBy(() -> LlmTelemetryRecorder.runWithCostTelemetry(
+            taskId,
+            CognitivePhase.REMEDIATION,
+            "remediation",
+            events,
+            () -> {
+                LlmTelemetryRecorder.capture(ChatResponse.builder()
+                    .aiMessage(AiMessage.from("partial"))
+                    .modelName("gemini-2.5-flash")
+                    .tokenUsage(new TokenUsage(400, 100))
+                    .build());
+                throw new IllegalStateException("downstream failure");
+            }
+        ))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("downstream failure");
+
+        assertThat(events.events())
+            .singleElement()
+            .isInstanceOfSatisfying(CostUpdatedEvent.class, cost -> {
+                assertThat(cost.promptTokens()).isEqualTo(400);
+                assertThat(cost.completionTokens()).isEqualTo(100);
+            });
+    }
+
+    @Test
+    @DisplayName("Given telemetry emission failure during action failure - when runWithCostTelemetry exits - then preserves original exception with suppressed cause")
+    void testPreservesOriginalExceptionWhenTelemetryEmissionFails() {
+        TaskId taskId = TaskId.of("TASK-TEL-SUP");
+        IllegalStateException emissionFailure = new IllegalStateException("sink broken");
+
+        assertThatThrownBy(() -> LlmTelemetryRecorder.runWithCostTelemetry(
+            taskId,
+            CognitivePhase.REMEDIATION,
+            "remediation",
+            _ -> {
+                throw emissionFailure;
+            },
+            () -> {
+                LlmTelemetryRecorder.capture(ChatResponse.builder()
+                    .aiMessage(AiMessage.from("partial"))
+                    .modelName("gemini-2.5-flash")
+                    .tokenUsage(new TokenUsage(100, 50))
+                    .build());
+                throw new IllegalArgumentException("primary failure");
+            }
+        ))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("primary failure")
+            .satisfies(ex -> assertThat(ex.getSuppressed()).containsExactly(emissionFailure));
     }
 }

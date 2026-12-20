@@ -379,7 +379,7 @@ class TaskPersistenceServiceTest {
                 .thenReturn(null);
             TaskRun recorded = service.recordStateChange(event, sanitized);
             assertThat(recorded.steps()).singleElement().satisfies(step ->
-                assertThat(step.outputSummary()).hasSize(TaskPersistenceService.INLINE_PAYLOAD_THRESHOLD_CHARS)
+                assertThat(step.outputSummary()).isEqualTo(longOutput)
             );
         }
 

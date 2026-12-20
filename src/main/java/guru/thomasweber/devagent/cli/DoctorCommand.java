@@ -16,6 +16,7 @@ import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
 import java.io.PrintWriter;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -72,22 +73,33 @@ public class DoctorCommand extends BaseAgentCommand implements Callable<Integer>
         Path repoRoot = getWorkspaceContextResolver().resolveRepoRoot();
         List<DoctorCheckResult> checks = new ArrayList<>(toolchainDoctor.checkToolchain(repoRoot));
 
-        List<String> orphans = fix ? orphanPruner.pruneOrphans(repoRoot) : orphanPruner.findOrphans(repoRoot);
-        checks.add(buildWorktreeCheck(orphans, fix));
+        List<String> prunedWorktrees = List.of();
+        try {
+            List<String> orphans = fix ? orphanPruner.pruneOrphans(repoRoot) : orphanPruner.findOrphans(repoRoot);
+            prunedWorktrees = fix ? orphans : List.of();
+            checks.add(buildWorktreeCheck(orphans, fix));
+        } catch (UncheckedIOException | IllegalStateException ex) {
+            checks.add(DoctorCheckResult.fail(WORKTREES_CHECK, "Worktree check failed: " + ex.getMessage()));
+        }
 
-        Path dbFile = resolveConfiguredDbFile();
+        Optional<Path> dbFileOpt = resolveConfiguredDbFile();
         Duration retention = Duration.ofDays(Math.max(0, payloadRetentionDays));
-        DatabaseHealthReport dbReport = fix
-            ? databaseMaintenance.maintain(dbFile, retention, DatabaseMaintenanceService.COMPACTION_THRESHOLD_BYTES)
-            : databaseMaintenance.inspectFileOnly(dbFile);
-        checks.add(buildDatabaseCheck(dbReport, fix));
+        if (dbFileOpt.isEmpty()) {
+            checks.add(handleNonFileDatabaseCheck(fix, retention));
+        } else {
+            Path dbFile = dbFileOpt.get();
+            DatabaseHealthReport dbReport = fix
+                ? databaseMaintenance.maintain(dbFile, retention, DatabaseMaintenanceService.COMPACTION_THRESHOLD_BYTES)
+                : databaseMaintenance.inspectFileOnly(dbFile);
+            checks.add(buildDatabaseCheck(dbReport, fix));
+        }
 
         boolean healthy = checks.stream().noneMatch(check -> check.status() == DoctorCheckResult.CheckStatus.FAIL);
         DoctorReport report = DoctorReport.builder()
             .healthy(healthy)
             .fixRequested(fix)
             .checks(List.copyOf(checks))
-            .prunedWorktrees(fix ? orphans : List.of())
+            .prunedWorktrees(prunedWorktrees)
             .build();
 
         render(report);
@@ -117,9 +129,23 @@ public class DoctorCommand extends BaseAgentCommand implements Callable<Integer>
         );
     }
 
+    private DoctorCheckResult handleNonFileDatabaseCheck(boolean fixApplied, Duration retention) {
+        if (!fixApplied) {
+            return DoctorCheckResult.ok("database", "Skipping file maintenance for non-file datasource URL");
+        }
+        long deleted = databaseMaintenance.pruneExpiredPayloads(retention);
+        return DoctorCheckResult.builder()
+            .name("database")
+            .status(DoctorCheckResult.CheckStatus.OK)
+            .detail("Pruned " + deleted + " expired payload(s) (file compaction skipped for non-file datasource URL)")
+            .fixApplied("pruned")
+            .build();
+    }
+
     private DoctorCheckResult buildDatabaseCheck(DatabaseHealthReport dbReport, boolean fixApplied) {
         boolean needsAttention = dbReport.sizeBytes() >= DatabaseMaintenanceService.COMPACTION_THRESHOLD_BYTES
-            || dbReport.summary().contains("compaction failed");
+            || dbReport.summary().contains("compaction failed")
+            || dbReport.summary().contains("Unable to inspect database file");
         DoctorCheckResult.CheckStatus status = needsAttention
             ? DoctorCheckResult.CheckStatus.WARN
             : DoctorCheckResult.CheckStatus.OK;
@@ -151,21 +177,18 @@ public class DoctorCommand extends BaseAgentCommand implements Callable<Integer>
         }
     }
 
-    static Path resolveConfiguredDbFile() {
+    static Optional<Path> resolveConfiguredDbFile() {
         try {
             Optional<String> jdbcUrl = ConfigProvider.getConfig()
                 .getOptionalValue("quarkus.datasource.jdbc.url", String.class);
             if (jdbcUrl.isPresent()) {
-                Optional<Path> parsed = parseH2FilePath(jdbcUrl.get());
-                if (parsed.isPresent()) {
-                    return parsed.get();
-                }
+                return parseH2FilePath(jdbcUrl.get());
             }
         } catch (RuntimeException _) {
             // MicroProfile Config unavailable in pure L1 unit tests
         }
         String userHome = System.getProperty("user.home", ".");
-        return Path.of(userHome, ".config", "dev-agent", "data", "agent.mv.db");
+        return Optional.of(Path.of(userHome, ".config", "dev-agent", "data", "agent.mv.db"));
     }
 
     static Optional<Path> parseH2FilePath(String jdbcUrl) {
@@ -177,6 +200,11 @@ public class DoctorCommand extends BaseAgentCommand implements Callable<Integer>
         String rawPath = semi >= 0 ? remainder.substring(0, semi) : remainder;
         String userHome = System.getProperty("user.home", ".");
         String expanded = rawPath.replace("${user.home}", userHome);
+        if (expanded.startsWith("~/")) {
+            expanded = userHome + expanded.substring(1);
+        } else if ("~".equals(expanded)) {
+            expanded = userHome;
+        }
         if (expanded.isBlank()) {
             return Optional.empty();
         }

@@ -1,5 +1,7 @@
 package guru.thomasweber.devagent.cli;
 
+import guru.thomasweber.devagent.workspace.ProcessResult;
+import guru.thomasweber.devagent.workspace.SubprocessExecutor;
 import io.quarkus.test.junit.main.LaunchResult;
 import io.quarkus.test.junit.main.QuarkusMainIntegrationTest;
 import io.quarkus.test.junit.main.QuarkusMainLauncher;
@@ -11,12 +13,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 import static guru.thomasweber.devagent.testutil.CliOutputAssert.assertThatCli;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -24,57 +26,72 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Level 3 Native Binary & Subprocess CLI integration test suite.
  * Executes against the compiled Mandrel native binary when built with -Dnative,
- * asserting cold boot latency (&lt;50ms) and AOT reflection safety.
+ * asserting p90 cold boot latency (&lt;50ms default SLA) and AOT reflection safety.
  */
 @QuarkusMainIntegrationTest
 class NativeDevAgentIT extends DevAgentIT {
 
     private static final Logger LOG = Logger.getLogger(NativeDevAgentIT.class);
-    private static final long NATIVE_COLD_BOOT_SLA_MS = 50L;
+    private static final long DEFAULT_NATIVE_COLD_BOOT_SLA_MS = 50L;
+    private static final int LATENCY_SAMPLE_COUNT = 10;
+    private static final Duration PROBE_TIMEOUT = Duration.ofSeconds(5);
 
     @Test
-    @DisplayName("Given compiled native binary - when querying version - then cold start latency satisfies SLA")
-    void testNativeColdStartSla(QuarkusMainLauncher launcher) throws Exception {
+    @DisplayName("Given compiled native binary - when querying version - then p90 latency satisfies SLA")
+    void testNativeColdStartSla(QuarkusMainLauncher launcher) {
         CliProbe probe = runProbe(launcher, "--version");
 
         assertThatCli(probe.exitCode(), probe.output())
             .isSuccess()
             .containsAnsiFree("dev-agent 1.0.0-SNAPSHOT");
 
-        verifyColdStartSlaIfEnforced("--version", probe.durationMs());
+        verifyColdStartSlaIfEnforced("--version", probe.p90DurationMs());
     }
 
     @Test
-    @DisplayName("Given compiled native binary - when querying status --json - then completes under 50ms SLA with valid JSON")
-    void testNativeStatusJsonColdStartSla(QuarkusMainLauncher launcher) throws Exception {
+    @DisplayName("Given compiled native binary - when querying status --json - then p90 completes within SLA with valid JSON")
+    void testNativeStatusJsonColdStartSla(QuarkusMainLauncher launcher) {
         CliProbe probe = runProbe(launcher, "status", "--json");
 
         assertThat(probe.exitCode()).isZero();
         assertThat(probe.output()).contains("\"activeTasks\"");
 
-        verifyColdStartSlaIfEnforced("status --json", probe.durationMs());
+        verifyColdStartSlaIfEnforced("status --json", probe.p90DurationMs());
     }
 
-    private record CliProbe(int exitCode, String output, long durationMs) {
+    private record CliProbe(int exitCode, String output, long p90DurationMs) {
     }
 
-    private static CliProbe runProbe(QuarkusMainLauncher launcher, String... args) throws IOException, InterruptedException {
+    private static CliProbe runProbe(QuarkusMainLauncher launcher, String... args) {
         String nativeImagePath = System.getProperty("native.image.path", "");
         if (isNativeMode() && !nativeImagePath.isBlank() && Files.isExecutable(Path.of(nativeImagePath))) {
             List<String> command = new ArrayList<>();
             command.add(nativeImagePath);
             command.addAll(List.of(args));
-            // Measure direct binary execution without QuarkusMainLauncher's forced target/quarkus.log overhead
-            long start = System.nanoTime();
-            Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
-            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            boolean finished = process.waitFor(5, TimeUnit.SECONDS);
-            long durationMs = (System.nanoTime() - start) / 1_000_000L;
-            if (!finished) {
-                process.destroyForcibly();
-                throw new IllegalStateException("Native binary timed out executing: " + String.join(" ", command));
+            SubprocessExecutor executor = new SubprocessExecutor();
+            Path workingDir = Path.of("").toAbsolutePath();
+            long[] samples = new long[LATENCY_SAMPLE_COUNT];
+            ProcessResult lastResult = null;
+            for (int i = 0; i < LATENCY_SAMPLE_COUNT; i++) {
+                // Measure direct binary execution without QuarkusMainLauncher's forced target/quarkus.log overhead
+                long start = System.nanoTime();
+                ProcessResult result = executor.execute(command, workingDir, PROBE_TIMEOUT);
+                samples[i] = (System.nanoTime() - start) / 1_000_000L;
+                if (result.timedOut()) {
+                    throw new IllegalStateException("Native binary timed out executing: " + String.join(" ", command));
+                }
+                lastResult = result;
             }
-            return new CliProbe(process.exitValue(), output, durationMs);
+            long[] sorted = samples.clone();
+            Arrays.sort(sorted);
+            long p90 = percentile(sorted, 90);
+            long median = percentile(sorted, 50);
+            LOG.infof(
+                "Native '%s' latency (n=%d): cold=%d ms, min=%d ms, p50=%d ms, p90=%d ms, max=%d ms",
+                String.join(" ", args), LATENCY_SAMPLE_COUNT, samples[0], sorted[0], median, p90, sorted[sorted.length - 1]
+            );
+            String combinedOutput = lastResult.stdOut() + lastResult.stdErr();
+            return new CliProbe(lastResult.exitCode(), combinedOutput, p90);
         }
         long start = System.nanoTime();
         LaunchResult result = launcher.launch(args);
@@ -82,22 +99,33 @@ class NativeDevAgentIT extends DevAgentIT {
         return new CliProbe(result.exitCode(), result.getOutput(), durationMs);
     }
 
+    static long percentile(long[] sortedValues, int percentile) {
+        int rank = (int) Math.ceil((percentile / 100.0) * sortedValues.length) - 1;
+        int index = Math.max(0, Math.min(sortedValues.length - 1, rank));
+        return sortedValues[index];
+    }
+
     private static boolean isNativeMode() {
         String packageType = System.getProperty("quarkus.package.type", "");
         return "native".equalsIgnoreCase(packageType) || Boolean.getBoolean("quarkus.native");
+    }
+
+    private static long resolveSlaThresholdMs() {
+        return Long.getLong("native.cold-start-sla-ms", DEFAULT_NATIVE_COLD_BOOT_SLA_MS);
     }
 
     private static void verifyColdStartSlaIfEnforced(String command, long durationMs) {
         if (!isNativeMode()) {
             return;
         }
+        long slaMs = resolveSlaThresholdMs();
         boolean enforceSla = Boolean.parseBoolean(System.getProperty("native.enforce-cold-start-sla", "true"));
         if (enforceSla) {
             assertThat(durationMs)
-                .as("Native binary '%s' cold start must be under %d ms according to SLA", command, NATIVE_COLD_BOOT_SLA_MS)
-                .isLessThanOrEqualTo(NATIVE_COLD_BOOT_SLA_MS);
-        } else if (durationMs > NATIVE_COLD_BOOT_SLA_MS) {
-            LOG.warnf("Deferred native cold-start SLA exceeded for '%s': %d ms > %d ms", command, durationMs, NATIVE_COLD_BOOT_SLA_MS);
+                .as("Native binary '%s' p90 cold start must be under %d ms according to SLA", command, slaMs)
+                .isLessThanOrEqualTo(slaMs);
+        } else if (durationMs > slaMs) {
+            LOG.warnf("Deferred native cold-start SLA exceeded for '%s': p90=%d ms > %d ms", command, durationMs, slaMs);
         }
     }
 

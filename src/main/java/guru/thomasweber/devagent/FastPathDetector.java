@@ -32,25 +32,32 @@ public final class FastPathDetector {
         String subcommand = "";
         boolean hasFix = false;
         boolean skipNext = false;
+        boolean endOfOptions = false;
 
         for (String arg : args) {
             if (skipNext) {
                 skipNext = false;
-            } else if (VALUE_OPTIONS.contains(arg)) {
+            } else if (!endOfOptions && "--".equals(arg)) {
+                endOfOptions = true;
+            } else if (!endOfOptions && VALUE_OPTIONS.contains(arg)) {
                 skipNext = true;
-            } else if (isHelpOrVersionFlag(arg)) {
+            } else if (!endOfOptions && isHelpOrVersionFlag(arg)) {
                 return true;
-            } else if ("--fix".equals(arg)) {
+            } else if (!endOfOptions && isFixEnabledFlag(arg)) {
                 hasFix = true;
-            } else if (isPositionalCandidate(arg, subcommand)) {
+            } else if (isPositionalCandidate(arg, subcommand, endOfOptions)) {
                 subcommand = arg;
             }
         }
         return isDbFreeSubcommand(subcommand, hasFix);
     }
 
-    private static boolean isPositionalCandidate(String arg, String currentSubcommand) {
-        return currentSubcommand.isEmpty() && !arg.startsWith("-");
+    private static boolean isFixEnabledFlag(String arg) {
+        return "--fix".equals(arg) || "--fix=true".equalsIgnoreCase(arg);
+    }
+
+    private static boolean isPositionalCandidate(String arg, String currentSubcommand, boolean endOfOptions) {
+        return currentSubcommand.isEmpty() && (endOfOptions || !arg.startsWith("-"));
     }
 
     private static boolean isDbFreeSubcommand(String subcommand, boolean hasFix) {

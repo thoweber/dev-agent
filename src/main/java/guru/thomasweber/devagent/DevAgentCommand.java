@@ -23,7 +23,7 @@ import guru.thomasweber.devagent.cli.WorkerCommand;
     name = "dev-agent",
     description = "Autonomous full-stack software engineering CLI and quality orchestrator",
     mixinStandardHelpOptions = true,
-    version = "dev-agent 1.0.0-SNAPSHOT",
+    version = DevAgentMain.VERSION,
     subcommands = {
         InitCommand.class,
         PlanCommand.class,
