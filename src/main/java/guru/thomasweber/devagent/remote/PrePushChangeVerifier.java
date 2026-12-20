@@ -1,10 +1,13 @@
 package guru.thomasweber.devagent.remote;
 
 import guru.thomasweber.devagent.cognitive.ArchitectGatekeeper;
+import guru.thomasweber.devagent.cognitive.LlmTelemetryRecorder;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.CognitivePhase;
 import guru.thomasweber.devagent.model.GateVerdict;
 import guru.thomasweber.devagent.model.TaskId;
+import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.spi.build.SanitizedLog;
 import guru.thomasweber.devagent.workspace.BackendBuildService;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
@@ -15,12 +18,14 @@ import guru.thomasweber.devagent.workspace.SecretRedactionFilter;
 import guru.thomasweber.devagent.workspace.TargetDir;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Event;
 import jakarta.inject.Inject;
 import lombok.Builder;
 import org.jboss.logging.Logger;
 import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
+import java.util.function.Consumer;
 
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
@@ -43,8 +48,25 @@ public class PrePushChangeVerifier {
     private final @Nullable PreCommitGateService preCommitGateService;
     private final GitWorktreeService gitWorktreeService;
     private final SecretRedactionFilter secretFilter;
+    private final @Nullable Event<UiEvent> uiEvents;
 
     @Inject
+    public PrePushChangeVerifier(
+        BackendBuildService buildService,
+        ArchitectGatekeeper architectGatekeeper,
+        PreCommitGateService preCommitGateService,
+        GitWorktreeService gitWorktreeService,
+        SecretRedactionFilter secretFilter,
+        Event<UiEvent> uiEvents
+    ) {
+        this.buildService = buildService;
+        this.architectGatekeeper = architectGatekeeper;
+        this.preCommitGateService = preCommitGateService;
+        this.gitWorktreeService = gitWorktreeService;
+        this.secretFilter = secretFilter;
+        this.uiEvents = uiEvents;
+    }
+
     public PrePushChangeVerifier(
         BackendBuildService buildService,
         ArchitectGatekeeper architectGatekeeper,
@@ -57,6 +79,7 @@ public class PrePushChangeVerifier {
         this.preCommitGateService = preCommitGateService;
         this.gitWorktreeService = gitWorktreeService;
         this.secretFilter = secretFilter;
+        this.uiEvents = null;
     }
 
     public PrePushChangeVerifier(
@@ -70,6 +93,7 @@ public class PrePushChangeVerifier {
         this.preCommitGateService = null;
         this.gitWorktreeService = gitWorktreeService;
         this.secretFilter = secretFilter;
+        this.uiEvents = null;
     }
 
     public PrePushChangeVerifier(GitWorktreeService gitWorktreeService) {
@@ -78,6 +102,7 @@ public class PrePushChangeVerifier {
         this.preCommitGateService = null;
         this.gitWorktreeService = gitWorktreeService;
         this.secretFilter = new SecretRedactionFilter();
+        this.uiEvents = null;
     }
 
     @RegisterForReflection
@@ -183,7 +208,14 @@ public class PrePushChangeVerifier {
         if (isNull(architectGatekeeper)) {
             return true;
         }
-        GateVerdict verdict = architectGatekeeper.evaluate(diff, retrievedAdrs);
+        Consumer<UiEvent> sink = nonNull(uiEvents) ? uiEvents::fire : _ -> {};
+        GateVerdict verdict = LlmTelemetryRecorder.runWithCostTelemetryOrCacheHit(
+            taskId,
+            CognitivePhase.GATEKEEPER,
+            "gatekeeper",
+            sink,
+            () -> architectGatekeeper.evaluate(diff, retrievedAdrs)
+        );
         if (!verdict.approved()) {
             LOG.warnf("ArchitectGatekeeper rejected remediation diff: %s", secretFilter.sanitize(verdict.summary()).value());
             return false;

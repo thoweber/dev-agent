@@ -3,6 +3,7 @@ package guru.thomasweber.devagent.orchestration;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.model.BudgetExceededException;
 import guru.thomasweber.devagent.model.BudgetSnapshot;
+import guru.thomasweber.devagent.model.CognitivePhase;
 import guru.thomasweber.devagent.model.CostUpdatedEvent;
 import guru.thomasweber.devagent.model.ModelCost;
 import guru.thomasweber.devagent.model.TaskId;
@@ -52,6 +53,12 @@ public class TaskBudgetTracker {
         BigDecimal maxUsd = BigDecimal.valueOf(budgetConfig.maxTaskCostUsd());
         long maxTokens = budgetConfig.maxTaskTokens();
         BudgetAccumulator accumulator = new BudgetAccumulator(taskId, maxUsd, maxTokens, initialConsumed);
+        BudgetSnapshot initialSnapshot = accumulator.snapshot();
+        if (initialSnapshot.exceeded()) {
+            String message = "Budget ceiling exceeded for " + initialSnapshot.taskId() + ": " + initialSnapshot.breachReason();
+            uiEvents.fire(UiEvent.error(initialSnapshot.taskId(), CognitivePhase.PLANNING.name(), message));
+            throw new BudgetExceededException(initialSnapshot);
+        }
         return ScopedValue.where(ACTIVE_BUDGET, accumulator).call(action::get);
     }
 

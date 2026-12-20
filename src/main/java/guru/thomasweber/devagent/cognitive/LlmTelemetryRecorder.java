@@ -4,6 +4,7 @@ import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.output.TokenUsage;
+import guru.thomasweber.devagent.model.BudgetExceededException;
 import guru.thomasweber.devagent.model.CognitivePhase;
 import guru.thomasweber.devagent.model.ModelCostEstimator;
 import guru.thomasweber.devagent.model.TaskId;
@@ -79,23 +80,24 @@ public final class LlmTelemetryRecorder {
 
     public static <T> T captureAround(Consumer<Optional<TokenTelemetry>> onComplete, Supplier<T> action) {
         startCapture();
-        Throwable actionFailure = null;
         try {
-            return action.get();
-        } catch (Throwable ex) {
-            actionFailure = ex;
-            throw ex;
-        } finally {
+            T result = action.get();
+            Optional<TokenTelemetry> telemetryOpt = consumeCapture();
+            onComplete.accept(telemetryOpt);
+            return result;
+        } catch (RuntimeException actionFailure) {
             Optional<TokenTelemetry> telemetryOpt = consumeCapture();
             try {
                 onComplete.accept(telemetryOpt);
+            } catch (BudgetExceededException budgetEx) {
+                budgetEx.addSuppressed(actionFailure);
+                throw budgetEx;
             } catch (RuntimeException callbackEx) {
-                if (nonNull(actionFailure)) {
-                    actionFailure.addSuppressed(callbackEx);
-                } else {
-                    throw callbackEx;
-                }
+                actionFailure.addSuppressed(callbackEx);
             }
+            throw actionFailure;
+        } finally {
+            clear();
         }
     }
 
@@ -153,7 +155,7 @@ public final class LlmTelemetryRecorder {
             () -> {
                 try {
                     return action.get();
-                } catch (Throwable ex) {
+                } catch (RuntimeException ex) {
                     failed.set(true);
                     throw ex;
                 }

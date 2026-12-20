@@ -41,6 +41,7 @@ public class DoctorCommand extends BaseAgentCommand implements Callable<Integer>
 
     private static final String JDBC_FILE_PREFIX = "jdbc:h2:file:";
     private static final String WORKTREES_CHECK = "worktrees";
+    private static final String DATABASE_CHECK = "database";
 
     @Option(names = {"--fix"}, description = "Prune terminal orphaned worktrees, tombstone expired payloads, and compact H2 if needed")
     private boolean fix;
@@ -79,6 +80,9 @@ public class DoctorCommand extends BaseAgentCommand implements Callable<Integer>
             List<TaskId> orphans = fix ? orphanPruner.pruneOrphans(repoRoot) : orphanPruner.findOrphans(repoRoot);
             prunedWorktrees = fix ? orphans : List.of();
             checks.add(buildWorktreeCheck(orphans, fix));
+        } catch (OrphanWorktreePruner.OrphanPruneException ex) {
+            prunedWorktrees = ex.prunedWorktrees();
+            checks.add(DoctorCheckResult.fail(WORKTREES_CHECK, "Worktree check failed: " + ex.getMessage()));
         } catch (UncheckedIOException | IllegalStateException ex) {
             checks.add(DoctorCheckResult.fail(WORKTREES_CHECK, "Worktree check failed: " + ex.getMessage()));
         }
@@ -133,11 +137,11 @@ public class DoctorCommand extends BaseAgentCommand implements Callable<Integer>
 
     private DoctorCheckResult handleNonFileDatabaseCheck(boolean fixApplied, Duration retention) {
         if (!fixApplied) {
-            return DoctorCheckResult.ok("database", "Skipping file maintenance for non-file datasource URL");
+            return DoctorCheckResult.ok(DATABASE_CHECK, "Skipping file maintenance for non-file datasource URL");
         }
         long deleted = databaseMaintenance.pruneExpiredPayloads(retention);
         return DoctorCheckResult.builder()
-            .name("database")
+            .name(DATABASE_CHECK)
             .status(DoctorCheckResult.CheckStatus.OK)
             .detail("Pruned " + deleted + " expired payload(s) (file compaction skipped for non-file datasource URL)")
             .fixApplied("pruned")
@@ -159,7 +163,7 @@ public class DoctorCommand extends BaseAgentCommand implements Callable<Integer>
             }
         }
         return DoctorCheckResult.builder()
-            .name("database")
+            .name(DATABASE_CHECK)
             .status(status)
             .detail(dbReport.summary())
             .fixApplied(fixLabel)

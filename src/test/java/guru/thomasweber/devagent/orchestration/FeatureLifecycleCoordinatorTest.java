@@ -635,6 +635,7 @@ class FeatureLifecycleCoordinatorTest {
         DevAgentConfig config = new DevAgentConfigLoader().loadForWorkspace(tempDir);
 
         CognitiveTddPipeline cognitivePipeline = mock(CognitiveTddPipeline.class);
+        when(worktreeService.resolveCurrentCommit(worktreeDir)).thenReturn(baseCommit.value());
         when(cognitivePipeline.execute(any())).thenAnswer(inv -> {
             budgetTracker.onUiEvent(UiEvent.cost(taskId, CognitivePhase.CODER, "coder", 50_000, 10_000, new BigDecimal("2.50"), false));
             return CognitiveExecutionResult.builder().succeeded(true).build();
@@ -697,6 +698,7 @@ class FeatureLifecycleCoordinatorTest {
         DevAgentConfig config = new DevAgentConfigLoader().loadForWorkspace(tempDir);
 
         CognitiveTddPipeline cognitivePipeline = mock(CognitiveTddPipeline.class);
+        when(worktreeService.resolveCurrentCommit(worktreeDir)).thenReturn(baseCommit.value());
         when(cognitivePipeline.execute(any())).thenAnswer(inv -> {
             budgetTracker.onUiEvent(UiEvent.cost(taskId, CognitivePhase.PLANNING, "planner", 120_000, 0, new BigDecimal("0.30"), false));
             return CognitiveExecutionResult.builder().succeeded(true).build();
@@ -905,6 +907,7 @@ class FeatureLifecycleCoordinatorTest {
             .contains("rollback skipped: missing base commit")
             .doesNotContain("rolled back");
 
+        when(worktreeService.resolveCurrentCommit(worktreeDir)).thenReturn("abc1234");
         doThrow(new RuntimeException("git reset failed"))
             .when(worktreeService).resetToBase(worktreeDir, "abc1234", TargetDir.DEFAULT_VALUE);
         WorktreeState failedReset = coordinator.execute(
@@ -938,6 +941,7 @@ class FeatureLifecycleCoordinatorTest {
         DevAgentConfig config = new DevAgentConfigLoader().loadForWorkspace(tempDir);
         TaskBudgetTracker budgetTracker = new TaskBudgetTracker(new RecordingCdiEvent<>());
         GitWorktreeService worktreeService = mock(GitWorktreeService.class);
+        when(worktreeService.resolveCurrentCommit(worktreeDir)).thenReturn("abc1234");
         doThrow(new SecurityException("symlink escape"))
             .when(worktreeService).resetToBase(worktreeDir, "abc1234", TargetDir.DEFAULT_VALUE);
         CognitiveTddPipeline cognitivePipeline = mock(CognitiveTddPipeline.class);
@@ -953,8 +957,10 @@ class FeatureLifecycleCoordinatorTest {
             mock(TaskPersistenceService.class),
             worktreeService
         );
+        RemoteDeliveryOrchestrator delivery = mock(RemoteDeliveryOrchestrator.class);
+        when(delivery.deliver(any())).thenReturn(RemoteDeliveryOutcome.builder().skipped(true).build());
         FeatureLifecycleCoordinator coordinator = new FeatureLifecycleCoordinator(
-            executor, cognitivePipeline, mock(RemoteDeliveryOrchestrator.class), mock(RetrospectiveLearningCoordinator.class), budgetTracker, new DevAgentConfigLoader()
+            executor, cognitivePipeline, delivery, mock(RetrospectiveLearningCoordinator.class), budgetTracker, new DevAgentConfigLoader()
         );
 
         WorktreeTaskExecutor.ExecutionRequest request = WorktreeTaskExecutor.ExecutionRequest.builder()
@@ -969,5 +975,55 @@ class FeatureLifecycleCoordinatorTest {
         assertThatThrownBy(() -> coordinator.execute(request))
             .isInstanceOf(SecurityException.class)
             .hasMessageContaining("symlink escape");
+    }
+
+    @Test
+    @DisplayName("Given successful task spending below ceiling - when execute completes - then records accumulated modelCost in returned state")
+    void givenBelowBudgetSuccess_whenExecuted_thenCopiesConsumedCostToOutcome() throws IOException {
+        Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-BUD-OK"));
+        TaskId taskId = TaskId.of("TASK-BUD-OK");
+        Files.createDirectories(tempDir.resolve(".agents"));
+        Files.writeString(tempDir.resolve(".agents/dev-agent.yaml"), """
+            agent:
+              budget:
+                max-task-cost-usd: 5.00
+                max-task-tokens: 250000
+                on-limit-exceeded: rollback
+            """);
+        DevAgentConfig config = new DevAgentConfigLoader().loadForWorkspace(tempDir);
+        TaskBudgetTracker budgetTracker = new TaskBudgetTracker(new RecordingCdiEvent<>());
+        BackendBuildService buildService = mock(BackendBuildService.class);
+        when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(false);
+        CognitiveTddPipeline cognitivePipeline = mock(CognitiveTddPipeline.class);
+        when(cognitivePipeline.execute(any())).thenAnswer(_ -> {
+            budgetTracker.onUiEvent(UiEvent.cost(taskId, CognitivePhase.CODER, "coder", 12_000, 3_000, new BigDecimal("0.45"), false));
+            return CognitiveExecutionResult.builder().succeeded(true).build();
+        });
+        WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
+            JacksonTestFixture.stateSocketService(),
+            mock(StateSyncService.class),
+            buildService,
+            mock(DesktopAlertService.class),
+            mock(TaskPersistenceService.class),
+            mock(GitWorktreeService.class)
+        );
+        RemoteDeliveryOrchestrator delivery = mock(RemoteDeliveryOrchestrator.class);
+        when(delivery.deliver(any())).thenReturn(RemoteDeliveryOutcome.builder().skipped(true).build());
+        FeatureLifecycleCoordinator coordinator = new FeatureLifecycleCoordinator(
+            executor, cognitivePipeline, delivery, mock(RetrospectiveLearningCoordinator.class), budgetTracker, new DevAgentConfigLoader()
+        );
+
+        WorktreeState outcome = coordinator.execute(
+            WorktreeTaskExecutor.ExecutionRequest.builder()
+                .repoRoot(tempDir)
+                .executionRoot(worktreeDir)
+                .initialState(WorktreeStateMother.builder("TASK-BUD-OK").build())
+                .instruction("Within budget")
+                .config(config)
+                .build()
+        );
+
+        assertThat(outcome.status()).isEqualTo(TaskStatus.COMPLETED);
+        assertThat(outcome.modelCost()).isEqualTo(ModelCost.of(15_000L, new BigDecimal("0.45")));
     }
 }

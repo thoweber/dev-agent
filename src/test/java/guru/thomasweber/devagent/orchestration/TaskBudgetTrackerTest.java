@@ -175,4 +175,20 @@ class TaskBudgetTrackerTest {
                 assertThat(snap.consumed().tokens()).isEqualTo(66_000L);
             });
     }
+
+    @Test
+    @DisplayName("Given seeded spend already above ceiling - when runWithinBudget starts - then throws before executing action")
+    void testAlreadyExceededSeededSpendStopsImmediately() {
+        RecordingCdiEvent<UiEvent> events = new RecordingCdiEvent<>();
+        TaskBudgetTracker tracker = new TaskBudgetTracker(events);
+        DevAgentConfig.BudgetConfig cfg = budgetConfig(2.00, 100_000L, "rollback");
+        ModelCost overBudget = ModelCost.of(10_000L, new BigDecimal("2.50"));
+
+        assertThatThrownBy(() -> tracker.runWithinBudget(TASK_ID, cfg, overBudget, () -> {
+            throw new AssertionError("action must not execute when already over budget");
+        }))
+            .isInstanceOf(BudgetExceededException.class)
+            .satisfies(ex -> assertThat(((BudgetExceededException) ex).snapshot().exceeded()).isTrue());
+        assertThat(events.events()).hasSize(1);
+    }
 }

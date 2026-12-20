@@ -217,7 +217,7 @@ public class RetrospectiveDistillationService {
                         architectGatekeeper.conductPostMortem(diff, dossier, existingLearnedRules),
                         () -> fallbackVerdict(request.taskId(), dossier)
                     );
-                } catch (Throwable ex) {
+                } catch (RuntimeException ex) {
                     failed.set(true);
                     throw ex;
                 }
@@ -225,19 +225,28 @@ public class RetrospectiveDistillationService {
         );
 
         String safeTaskId = request.taskId().value();
-        String lessonMd = RetrospectiveMarkdownRenderer.renderLessonMarkdown(safeTaskId, verdict, dossier);
-        Optional<String> lessonRelPath = artifactStore.writeLessonMarkdown(
-            request.repoRoot(), lessonsDirRel, safeTaskId, lessonMd
-        );
-        String sanitizedSlug = persistProposedRuleIfApplicable(request, verdict, learnedDirRel);
-
-        LessonRetrospective retro = buildRetrospective(
-            request, commits, verdict, changedFiles, sanitizedSlug, lessonRelPath.orElse(""), now
-        );
         LlmTelemetryRecorder.TokenTelemetry telemetry = Objects.requireNonNullElseGet(
             capturedTelemetry.get(),
             () -> new LlmTelemetryRecorder.TokenTelemetry(DEFAULT_MODEL_NAME, 0, 0)
         );
+        LessonRetrospective retro;
+        try {
+            String lessonMd = RetrospectiveMarkdownRenderer.renderLessonMarkdown(safeTaskId, verdict, dossier);
+            Optional<String> lessonRelPath = artifactStore.writeLessonMarkdown(
+                request.repoRoot(), lessonsDirRel, safeTaskId, lessonMd
+            );
+            String sanitizedSlug = persistProposedRuleIfApplicable(request, verdict, learnedDirRel);
+            retro = buildRetrospective(
+                request, commits, verdict, changedFiles, sanitizedSlug, lessonRelPath.orElse(""), now
+            );
+        } catch (RuntimeException artifactEx) {
+            if (nonNull(uiEvents) && nonNull(capturedTelemetry.get())) {
+                LlmTelemetryRecorder.emitCostEvent(
+                    request.taskId(), CognitivePhase.RETROSPECTIVE, DEFAULT_MODEL_NAME, telemetry, uiEvents
+                );
+            }
+            throw artifactEx;
+        }
         return buildCompletedOutcome(retro, telemetry);
     }
 

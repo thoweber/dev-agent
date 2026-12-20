@@ -3,8 +3,11 @@ package guru.thomasweber.devagent.cognitive;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.output.TokenUsage;
+import guru.thomasweber.devagent.model.BudgetExceededException;
+import guru.thomasweber.devagent.model.BudgetSnapshot;
 import guru.thomasweber.devagent.model.CognitivePhase;
 import guru.thomasweber.devagent.model.CostUpdatedEvent;
+import guru.thomasweber.devagent.model.ModelCost;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.testutil.RecordingCdiEvent;
@@ -177,5 +180,33 @@ class LlmTelemetryRecorderTest {
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessage("primary failure")
             .satisfies(ex -> assertThat(ex.getSuppressed()).containsExactly(emissionFailure));
+    }
+
+    @Test
+    @DisplayName("Given action throws and sink raises BudgetExceededException - when captureAround exits - then BudgetExceededException propagates with action failure suppressed")
+    void testBudgetExceededPropagatesOverActionFailure() {
+        TaskId taskId = TaskId.of("TASK-TEL-BUD");
+        IllegalStateException actionFailure = new IllegalStateException("provider error");
+        BudgetSnapshot snap = BudgetSnapshot.evaluate(taskId, ModelCost.of(10_000, new BigDecimal("3.00")), new BigDecimal("2.00"), 250_000);
+        BudgetExceededException budgetEx = new BudgetExceededException(snap);
+
+        assertThatThrownBy(() -> LlmTelemetryRecorder.runWithCostTelemetry(
+            taskId,
+            CognitivePhase.CODER,
+            "coder",
+            _ -> {
+                throw budgetEx;
+            },
+            () -> {
+                LlmTelemetryRecorder.capture(ChatResponse.builder()
+                    .aiMessage(AiMessage.from("partial"))
+                    .modelName("gemini-2.5-flash")
+                    .tokenUsage(new TokenUsage(500, 100))
+                    .build());
+                throw actionFailure;
+            }
+        ))
+            .isSameAs(budgetEx)
+            .satisfies(ex -> assertThat(ex.getSuppressed()).containsExactly(actionFailure));
     }
 }

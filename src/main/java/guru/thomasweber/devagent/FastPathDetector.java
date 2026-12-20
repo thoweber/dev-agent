@@ -37,6 +37,8 @@ public final class FastPathDetector {
         for (String arg : args) {
             if (skipNext) {
                 skipNext = false;
+            } else if (!endOfOptions && arg.startsWith("@")) {
+                return false;
             } else if (!endOfOptions && "--".equals(arg)) {
                 endOfOptions = true;
             } else if (!endOfOptions && VALUE_OPTIONS.contains(arg)) {

@@ -151,6 +151,12 @@ class DatabaseMaintenanceServiceTest {
             DatabaseHealthReport report = service.inspectFileOnly(dbFile);
             assertThat(report.summary()).contains("Unable to inspect database file size");
             assertThat(report.summary()).doesNotContain("not created yet");
+            assertThat(report.status()).isEqualTo(DatabaseHealthReport.HealthStatus.WARN);
+
+            DatabaseHealthReport maintained = service.maintain(dbFile, Duration.ofDays(7), 0L);
+            assertThat(maintained.status()).isEqualTo(DatabaseHealthReport.HealthStatus.WARN);
+            assertThat(maintained.error()).isEqualTo("size inspection failed");
+            assertThat(maintained.summary()).contains("unable to inspect database file size");
         }
     }
 }

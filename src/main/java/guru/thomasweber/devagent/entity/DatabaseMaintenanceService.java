@@ -112,17 +112,37 @@ public class DatabaseMaintenanceService {
     }
 
     public DatabaseHealthReport maintain(Path dbFile, Duration maxAge, long thresholdBytes) {
-        long sizeBefore = Math.max(0L, resolveFileSize(dbFile));
+        long rawSizeBefore = resolveFileSize(dbFile);
+        if (rawSizeBefore == INSPECTION_ERROR_SIZE) {
+            long deleted = pruneExpiredPayloads(maxAge);
+            return DatabaseHealthReport.builder()
+                .dbPath(dbFile)
+                .sizeBytes(0L)
+                .tombstoneEligibleCount(0L)
+                .deletedPayloadCount(deleted)
+                .compacted(false)
+                .status(DatabaseHealthReport.HealthStatus.WARN)
+                .error("size inspection failed")
+                .summary("Pruned " + deleted + " expired payload(s); unable to inspect database file size")
+                .build();
+        }
+        long sizeBefore = Math.max(0L, rawSizeBefore);
         long deleted = pruneExpiredPayloads(maxAge);
         CompactionResult compaction = compactIfNeededWithStatus(dbFile, thresholdBytes);
-        long sizeAfter = Math.max(0L, resolveFileSize(dbFile));
+        long rawSizeAfter = resolveFileSize(dbFile);
+        long sizeAfter = Math.max(0L, rawSizeAfter);
         String statusDetail;
         DatabaseHealthReport.HealthStatus status = DatabaseHealthReport.HealthStatus.OK;
+        String error = compaction.error();
         if (compaction.compacted()) {
             statusDetail = " (compacted from " + formatBytes(sizeBefore) + ")";
         } else if (!compaction.error().isBlank()) {
             statusDetail = " (compaction failed: " + compaction.error() + ")";
             status = DatabaseHealthReport.HealthStatus.WARN;
+        } else if (rawSizeAfter == INSPECTION_ERROR_SIZE) {
+            statusDetail = " (unable to inspect database file size)";
+            status = DatabaseHealthReport.HealthStatus.WARN;
+            error = "size inspection failed";
         } else {
             statusDetail = " (compaction not required)";
             if (sizeAfter >= COMPACTION_THRESHOLD_BYTES) {
@@ -137,7 +157,7 @@ public class DatabaseMaintenanceService {
             .deletedPayloadCount(deleted)
             .compacted(compaction.compacted())
             .status(status)
-            .error(compaction.error())
+            .error(error)
             .summary(summary)
             .build();
     }
@@ -147,6 +167,9 @@ public class DatabaseMaintenanceService {
 
     private CompactionResult compactIfNeededWithStatus(Path dbFile, long thresholdBytes) {
         long sizeBytes = resolveFileSize(dbFile);
+        if (sizeBytes == INSPECTION_ERROR_SIZE) {
+            return new CompactionResult(false, "size inspection failed");
+        }
         if (sizeBytes < 0L || sizeBytes < thresholdBytes) {
             return new CompactionResult(false, "");
         }
