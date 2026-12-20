@@ -43,7 +43,8 @@ public class DatabaseMaintenanceService {
         if (sizeBytes < 0L) {
             return buildUnavailableReport(dbFile, sizeBytes);
         }
-        String suffix = sizeBytes >= COMPACTION_THRESHOLD_BYTES
+        boolean oversized = sizeBytes >= COMPACTION_THRESHOLD_BYTES;
+        String suffix = oversized
             ? " — exceeds compaction threshold, run with --fix"
             : "";
         return DatabaseHealthReport.builder()
@@ -52,6 +53,7 @@ public class DatabaseMaintenanceService {
             .tombstoneEligibleCount(0L)
             .deletedPayloadCount(0L)
             .compacted(false)
+            .status(oversized ? DatabaseHealthReport.HealthStatus.WARN : DatabaseHealthReport.HealthStatus.OK)
             .summary("Database file size: " + formatBytes(sizeBytes) + suffix)
             .build();
     }
@@ -74,7 +76,8 @@ public class DatabaseMaintenanceService {
     }
 
     private static DatabaseHealthReport buildUnavailableReport(Path dbFile, long sizeSentinel) {
-        String summary = sizeSentinel == INSPECTION_ERROR_SIZE
+        boolean inspectionError = sizeSentinel == INSPECTION_ERROR_SIZE;
+        String summary = inspectionError
             ? "Unable to inspect database file size"
             : "Database file not created yet";
         return DatabaseHealthReport.builder()
@@ -83,6 +86,8 @@ public class DatabaseMaintenanceService {
             .tombstoneEligibleCount(0L)
             .deletedPayloadCount(0L)
             .compacted(false)
+            .status(inspectionError ? DatabaseHealthReport.HealthStatus.WARN : DatabaseHealthReport.HealthStatus.OK)
+            .error(inspectionError ? "size inspection failed" : "")
             .summary(summary)
             .build();
     }
@@ -112,12 +117,17 @@ public class DatabaseMaintenanceService {
         CompactionResult compaction = compactIfNeededWithStatus(dbFile, thresholdBytes);
         long sizeAfter = Math.max(0L, resolveFileSize(dbFile));
         String statusDetail;
+        DatabaseHealthReport.HealthStatus status = DatabaseHealthReport.HealthStatus.OK;
         if (compaction.compacted()) {
             statusDetail = " (compacted from " + formatBytes(sizeBefore) + ")";
         } else if (!compaction.error().isBlank()) {
             statusDetail = " (compaction failed: " + compaction.error() + ")";
+            status = DatabaseHealthReport.HealthStatus.WARN;
         } else {
             statusDetail = " (compaction not required)";
+            if (sizeAfter >= COMPACTION_THRESHOLD_BYTES) {
+                status = DatabaseHealthReport.HealthStatus.WARN;
+            }
         }
         String summary = "Pruned " + deleted + " expired payload(s); size=" + formatBytes(sizeAfter) + statusDetail;
         return DatabaseHealthReport.builder()
@@ -126,6 +136,8 @@ public class DatabaseMaintenanceService {
             .tombstoneEligibleCount(0L)
             .deletedPayloadCount(deleted)
             .compacted(compaction.compacted())
+            .status(status)
+            .error(compaction.error())
             .summary(summary)
             .build();
     }
@@ -139,10 +151,13 @@ public class DatabaseMaintenanceService {
             return new CompactionResult(false, "");
         }
         String rawPath = dbFile.toAbsolutePath().normalize().toString();
+        if (rawPath.indexOf(';') >= 0) {
+            throw new IllegalArgumentException("Database path must not contain ';' character: " + dbFile);
+        }
         String basePath = rawPath.endsWith(".mv.db")
             ? rawPath.substring(0, rawPath.length() - ".mv.db".length())
             : rawPath;
-        String jdbcUrl = "jdbc:h2:file:" + basePath + ";IFEXISTS=TRUE;LOCK_TIMEOUT=2000";
+        String jdbcUrl = "jdbc:h2:file:" + basePath + ";AUTO_SERVER=TRUE;IFEXISTS=TRUE;LOCK_TIMEOUT=2000";
         try (Connection connection = DriverManager.getConnection(jdbcUrl);
              Statement statement = connection.createStatement()) {
             connection.setAutoCommit(true);

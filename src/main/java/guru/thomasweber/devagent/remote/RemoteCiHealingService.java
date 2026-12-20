@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -305,7 +306,7 @@ public class RemoteCiHealingService {
             request.taskId(),
             CognitivePhase.REMEDIATION,
             "remediation",
-            uiEvents,
+            uiEventSink(),
             () -> CodeWorkspaceTools.runInRemoteRemediationScope(() ->
                 remediationAiService.remediateCiFailure(enrichedFailure, request.rulesContext(), formattedAdrs)
             )
@@ -435,6 +436,10 @@ public class RemoteCiHealingService {
             return true;
         }
         return !PASSING_CONCLUSIONS.contains(lower);
+    }
+
+    private Consumer<UiEvent> uiEventSink() {
+        return Objects.nonNull(uiEvents) ? uiEvents::fire : _ -> {};
     }
 
     private static Pattern compileFilterPattern(String regex) {

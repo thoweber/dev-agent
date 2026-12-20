@@ -381,6 +381,7 @@
                 <quarkus.native.container-build>true</quarkus.native.container-build>
                 <quarkus.native.container-runtime>docker</quarkus.native.container-runtime>
                 <native.enforce-cold-start-sla>true</native.enforce-cold-start-sla>
+                <native.cold-start-sla-ms>50</native.cold-start-sla-ms>
             </properties>
             <build>
                 <plugins>
@@ -407,6 +408,7 @@
                                         <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
                                         <quarkus.native>true</quarkus.native>
                                         <native.enforce-cold-start-sla>${native.enforce-cold-start-sla}</native.enforce-cold-start-sla>
+                                        <native.cold-start-sla-ms>${native.cold-start-sla-ms}</native.cold-start-sla-ms>
                                     </systemPropertyVariables>
                                     <includes>
                                         <include>**/Native*IT.java</include>

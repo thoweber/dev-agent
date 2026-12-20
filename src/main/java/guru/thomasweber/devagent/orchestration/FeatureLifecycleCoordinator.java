@@ -31,7 +31,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -161,9 +160,7 @@ public class FeatureLifecycleCoordinator {
         Path executionRoot = request.executionRoot();
         WorktreeState initialState = request.initialState();
         TargetDir targetDir = request.targetDir();
-        DevAgentConfig effectiveConfig = Objects.requireNonNullElseGet(
-            request.config(), () -> configLoader.loadForWorkspace(repoRoot)
-        );
+        DevAgentConfig effectiveConfig = request.config().orElseGet(() -> configLoader.loadForWorkspace(repoRoot));
         CommitSha baseCommit = worktreeTaskExecutor.resolveEffectiveBaseCommit(request, initialState, executionRoot)
             .orElse(null);
 
@@ -197,6 +194,8 @@ public class FeatureLifecycleCoordinator {
             suffix = " (worktree changes retained)";
         } else if (isNull(baseCommit)) {
             suffix = " (rollback skipped: missing base commit)";
+        } else if (hasCommitsAheadOfBase(executionRoot, baseCommit)) {
+            suffix = " (rollback skipped: commits already created past base commit)";
         } else if (worktreeTaskExecutor.rollbackToBaseSafely(executionRoot, baseCommit, targetDir)) {
             suffix = " (worktree rolled back to base commit)";
         } else {
@@ -210,6 +209,11 @@ public class FeatureLifecycleCoordinator {
             .updatedAt(Instant.now())
             .lastMessage(ChatMessage.of(summary))
             .build();
+    }
+
+    private boolean hasCommitsAheadOfBase(Path executionRoot, CommitSha baseCommit) {
+        String currentHead = worktreeTaskExecutor.resolveCommitSafely(executionRoot, "");
+        return !currentHead.isBlank() && !currentHead.equals(baseCommit.value());
     }
 
     private WorktreeState executeBudgetedStages(
@@ -254,14 +258,27 @@ public class FeatureLifecycleCoordinator {
             RemoteDeliveryOutcome effectiveDelivery = deliveryOutcomeOpt.orElseGet(
                 () -> RemoteDeliveryOutcome.builder().skipped(true).build()
             );
-            runRetrospectiveIfConfigured(
-                retrospectiveCoordinator,
-                request,
-                terminalOutcome,
-                effectiveConfig,
-                cognitiveResultOpt.get(),
-                effectiveDelivery
-            );
+            try {
+                runRetrospectiveIfConfigured(
+                    retrospectiveCoordinator,
+                    request,
+                    terminalOutcome,
+                    effectiveConfig,
+                    cognitiveResultOpt.get(),
+                    effectiveDelivery
+                );
+            } catch (BudgetExceededException ex) {
+                if (effectiveDelivery.executed() && !effectiveDelivery.skipped()) {
+                    String warning = ex.getMessage() + " (pushed PR outcome preserved; retrospective halted)";
+                    request.out().println("[dev-agent] " + warning);
+                    return terminalOutcome.toBuilder()
+                        .modelCost(ex.snapshot().consumed())
+                        .updatedAt(Instant.now())
+                        .lastMessage(ChatMessage.of(warning))
+                        .build();
+                }
+                throw ex;
+            }
         }
         return terminalOutcome;
     }

@@ -14,6 +14,6 @@ public record DoctorReport(
     boolean healthy,
     boolean fixRequested,
     List<DoctorCheckResult> checks,
-    List<String> prunedWorktrees
+    List<TaskId> prunedWorktrees
 ) {
 }

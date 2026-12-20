@@ -1,10 +1,12 @@
 package guru.thomasweber.devagent.cli;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import guru.thomasweber.devagent.entity.DatabaseMaintenanceService;
 import guru.thomasweber.devagent.model.DatabaseHealthReport;
 import guru.thomasweber.devagent.model.DoctorCheckResult;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.workspace.OrphanWorktreePruner;
 import guru.thomasweber.devagent.workspace.ToolchainDoctorService;
@@ -89,7 +91,7 @@ class DoctorCommandTest {
         OrphanWorktreePruner pruner = mock(OrphanWorktreePruner.class);
         DatabaseMaintenanceService maintenance = mock(DatabaseMaintenanceService.class);
         when(toolchain.checkToolchain(any())).thenReturn(List.of(DoctorCheckResult.ok("git", "git 2.47")));
-        when(pruner.pruneOrphans(any())).thenReturn(List.of("TASK-OLD"));
+        when(pruner.pruneOrphans(any())).thenReturn(List.of(TaskId.of("TASK-OLD")));
         when(maintenance.maintain(any(), eq(Duration.ofDays(14)), eq(DatabaseMaintenanceService.COMPACTION_THRESHOLD_BYTES)))
             .thenReturn(DatabaseHealthReport.builder()
                 .dbPath(tempDir.resolve("agent.mv.db"))
@@ -114,7 +116,7 @@ class DoctorCommandTest {
     }
 
     @Test
-    @DisplayName("Given oversized DB or failed compaction - when doctor runs - then marks database check WARN")
+    @DisplayName("Given oversized DB - when doctor runs - then marks database check WARN")
     void testOversizedDatabaseMarksWarn() {
         ToolchainDoctorService toolchain = mock(ToolchainDoctorService.class);
         OrphanWorktreePruner pruner = mock(OrphanWorktreePruner.class);
@@ -124,6 +126,7 @@ class DoctorCommandTest {
         when(maintenance.inspectFileOnly(any())).thenReturn(DatabaseHealthReport.builder()
             .dbPath(tempDir.resolve("agent.mv.db"))
             .sizeBytes(DatabaseMaintenanceService.COMPACTION_THRESHOLD_BYTES + 1L)
+            .status(DatabaseHealthReport.HealthStatus.WARN)
             .summary("Database file size: 100 MB — exceeds compaction threshold")
             .build());
 
@@ -145,7 +148,7 @@ class DoctorCommandTest {
         OrphanWorktreePruner pruner = mock(OrphanWorktreePruner.class);
         DatabaseMaintenanceService maintenance = mock(DatabaseMaintenanceService.class);
         when(toolchain.checkToolchain(any())).thenReturn(List.of(DoctorCheckResult.fail("git", "missing")));
-        when(pruner.findOrphans(any())).thenReturn(List.of("TASK-ORPHAN"));
+        when(pruner.findOrphans(any())).thenReturn(List.of(TaskId.of("TASK-ORPHAN")));
         when(maintenance.inspectFileOnly(any())).thenReturn(DatabaseHealthReport.builder()
             .dbPath(tempDir.resolve("agent.mv.db"))
             .summary("Database healthy")
@@ -163,8 +166,8 @@ class DoctorCommandTest {
     }
 
     @Test
-    @DisplayName("Given negative retention days - when doctor --fix runs - then clamps retention window to zero days")
-    void testNegativeRetentionDaysClamped() {
+    @DisplayName("Given negative retention days and failed compaction - when doctor --fix --json runs - then clamps retention to zero and marks fixApplied failed")
+    void testNegativeRetentionDaysClampedAndFailedCompaction() throws Exception {
         ToolchainDoctorService toolchain = mock(ToolchainDoctorService.class);
         OrphanWorktreePruner pruner = mock(OrphanWorktreePruner.class);
         DatabaseMaintenanceService maintenance = mock(DatabaseMaintenanceService.class);
@@ -173,18 +176,25 @@ class DoctorCommandTest {
         when(maintenance.maintain(any(), eq(Duration.ZERO), eq(DatabaseMaintenanceService.COMPACTION_THRESHOLD_BYTES)))
             .thenReturn(DatabaseHealthReport.builder()
                 .dbPath(tempDir.resolve("agent.mv.db"))
+                .status(DatabaseHealthReport.HealthStatus.WARN)
+                .error("locked")
                 .summary("compaction failed: locked")
                 .build());
 
-        DoctorCommand cmd = new DoctorCommand(toolchain, pruner, maintenance, JacksonTestFixture.objectMapper());
+        ObjectMapper mapper = JacksonTestFixture.objectMapper();
+        DoctorCommand cmd = new DoctorCommand(toolchain, pruner, maintenance, mapper);
         StringWriter out = new StringWriter();
         CommandLine cli = new CommandLine(cmd);
         cli.setOut(new PrintWriter(out));
 
-        int exitCode = cli.execute("--dir=" + tempDir, "--fix", "--payload-retention-days=-5");
+        int exitCode = cli.execute("--dir=" + tempDir, "--fix", "--json", "--payload-retention-days=-5");
 
         assertThat(exitCode).isZero();
-        assertThat(out.toString()).contains("[WARN] database", "compaction failed");
+        JsonNode json = mapper.readTree(out.toString());
+        JsonNode dbCheck = json.get("checks").get(1);
+        assertThat(dbCheck.get("status").asText()).isEqualTo("WARN");
+        assertThat(dbCheck.get("fixApplied").asText()).isEqualTo("failed");
+        assertThat(dbCheck.get("detail").asText()).contains("compaction failed");
         verify(maintenance).maintain(any(), eq(Duration.ZERO), eq(DatabaseMaintenanceService.COMPACTION_THRESHOLD_BYTES));
     }
 
@@ -205,8 +215,8 @@ class DoctorCommandTest {
     }
 
     @Test
-    @DisplayName("Given JSON serialization error and compacted fix report - when doctor runs - then logs error cleanly and records compacted fix")
-    void testRunCompactedAndJsonSerializationError() throws Exception {
+    @DisplayName("Given JSON serialization error - when doctor --json runs - then logs error cleanly")
+    void testJsonSerializationError() throws Exception {
         ToolchainDoctorService toolchain = mock(ToolchainDoctorService.class);
         OrphanWorktreePruner pruner = mock(OrphanWorktreePruner.class);
         DatabaseMaintenanceService maintenance = mock(DatabaseMaintenanceService.class);
@@ -231,12 +241,28 @@ class DoctorCommandTest {
         int exitCode = cli.execute("--dir=" + tempDir, "--fix", "--json");
         assertThat(exitCode).isZero();
         assertThat(err.toString()).contains("Failed to serialize doctor report");
+    }
+
+    @Test
+    @DisplayName("Given compacted fix report - when doctor runs in text mode - then prints HEALTHY and compacted summary")
+    void testCompactedTextOutput() {
+        ToolchainDoctorService toolchain = mock(ToolchainDoctorService.class);
+        OrphanWorktreePruner pruner = mock(OrphanWorktreePruner.class);
+        DatabaseMaintenanceService maintenance = mock(DatabaseMaintenanceService.class);
+        when(toolchain.checkToolchain(any())).thenReturn(List.of());
+        when(pruner.pruneOrphans(any())).thenReturn(List.of());
+        when(maintenance.maintain(any(), eq(Duration.ofDays(7)), eq(DatabaseMaintenanceService.COMPACTION_THRESHOLD_BYTES)))
+            .thenReturn(DatabaseHealthReport.builder()
+                .dbPath(tempDir.resolve("agent.mv.db"))
+                .compacted(true)
+                .summary("Compacted OK")
+                .build());
 
         StringWriter runOut = new StringWriter();
         CommandLine runCli = new CommandLine(new DoctorCommand(toolchain, pruner, maintenance, JacksonTestFixture.objectMapper()));
         runCli.setOut(new PrintWriter(runOut));
-        runCli.parseArgs("--dir=" + tempDir, "--fix");
-        ((DoctorCommand) runCli.getCommand()).run();
+        int exitCode = runCli.execute("--dir=" + tempDir, "--fix");
+        assertThat(exitCode).isZero();
         assertThat(runOut.toString()).contains("HEALTHY", "Compacted OK");
     }
 
@@ -260,47 +286,48 @@ class DoctorCommandTest {
     }
 
     @Test
-    @DisplayName("Given non-file datasource URL or worktree prune failure - when doctor runs - then skips file maintenance and reports worktree FAIL")
-    void testNonFileUrlAndWorktreeFailure() {
+    @DisplayName("Given worktree scan failure - when doctor dry-run executes - then exits 1 and reports worktree FAIL")
+    void testWorktreeScanFailureExitsOne() {
         ToolchainDoctorService toolchain = mock(ToolchainDoctorService.class);
         OrphanWorktreePruner pruner = mock(OrphanWorktreePruner.class);
         DatabaseMaintenanceService maintenance = mock(DatabaseMaintenanceService.class);
         when(toolchain.checkToolchain(any())).thenReturn(List.of(DoctorCheckResult.ok("git", "git 2.47")));
         when(pruner.findOrphans(any())).thenThrow(new UncheckedIOException("scan failed", new IOException("denied")));
 
-        String prev = System.getProperty("quarkus.datasource.jdbc.url");
         System.setProperty("quarkus.datasource.jdbc.url", "jdbc:h2:mem:doctor_test");
-        try {
-            DoctorCommand cmd = new DoctorCommand(toolchain, pruner, maintenance, JacksonTestFixture.objectMapper());
-            StringWriter out = new StringWriter();
-            CommandLine cli = new CommandLine(cmd);
-            cli.setOut(new PrintWriter(out));
+        DoctorCommand cmd = new DoctorCommand(toolchain, pruner, maintenance, JacksonTestFixture.objectMapper());
+        StringWriter out = new StringWriter();
+        CommandLine cli = new CommandLine(cmd);
+        cli.setOut(new PrintWriter(out));
 
-            int exitCode = cli.execute("--dir=" + tempDir);
+        int exitCode = cli.execute("--dir=" + tempDir);
 
-            assertThat(exitCode).isEqualTo(1);
-            assertThat(out.toString())
-                .contains("[FAIL] worktrees", "scan failed", "Skipping file maintenance for non-file datasource URL");
-            verify(maintenance, never()).inspectFileOnly(any());
-            verify(maintenance, never()).maintain(any(), any(), any(Long.class));
+        assertThat(exitCode).isEqualTo(1);
+        assertThat(out.toString())
+            .contains("[FAIL] worktrees", "scan failed", "Skipping file maintenance for non-file datasource URL");
+        verify(maintenance, never()).inspectFileOnly(any());
+        verify(maintenance, never()).maintain(any(), any(), any(Long.class));
+    }
 
-            when(pruner.pruneOrphans(any())).thenReturn(List.of());
-            when(maintenance.pruneExpiredPayloads(Duration.ofDays(7))).thenReturn(2L);
-            StringWriter fixOut = new StringWriter();
-            CommandLine fixCli = new CommandLine(new DoctorCommand(toolchain, pruner, maintenance, JacksonTestFixture.objectMapper()));
-            fixCli.setOut(new PrintWriter(fixOut));
-            int fixExit = fixCli.execute("--dir=" + tempDir, "--fix");
+    @Test
+    @DisplayName("Given non-file datasource URL - when doctor --fix executes - then prunes expired payloads without file compaction")
+    void testNonFileUrlFixPrunesWithoutCompaction() {
+        ToolchainDoctorService toolchain = mock(ToolchainDoctorService.class);
+        OrphanWorktreePruner pruner = mock(OrphanWorktreePruner.class);
+        DatabaseMaintenanceService maintenance = mock(DatabaseMaintenanceService.class);
+        when(toolchain.checkToolchain(any())).thenReturn(List.of(DoctorCheckResult.ok("git", "git 2.47")));
+        when(pruner.pruneOrphans(any())).thenReturn(List.of());
+        when(maintenance.pruneExpiredPayloads(Duration.ofDays(7))).thenReturn(2L);
 
-            assertThat(fixExit).isZero();
-            assertThat(fixOut.toString())
-                .contains("Pruned 2 expired payload(s)", "file compaction skipped for non-file datasource URL");
-            verify(maintenance, never()).maintain(any(), any(), any(Long.class));
-        } finally {
-            if (prev == null) {
-                System.clearProperty("quarkus.datasource.jdbc.url");
-            } else {
-                System.setProperty("quarkus.datasource.jdbc.url", prev);
-            }
-        }
+        System.setProperty("quarkus.datasource.jdbc.url", "jdbc:h2:mem:doctor_test");
+        StringWriter fixOut = new StringWriter();
+        CommandLine fixCli = new CommandLine(new DoctorCommand(toolchain, pruner, maintenance, JacksonTestFixture.objectMapper()));
+        fixCli.setOut(new PrintWriter(fixOut));
+        int fixExit = fixCli.execute("--dir=" + tempDir, "--fix");
+
+        assertThat(fixExit).isZero();
+        assertThat(fixOut.toString())
+            .contains("Pruned 2 expired payload(s)", "file compaction skipped for non-file datasource URL");
+        verify(maintenance, never()).maintain(any(), any(), any(Long.class));
     }
 }

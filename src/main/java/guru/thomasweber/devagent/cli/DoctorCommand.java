@@ -6,6 +6,7 @@ import guru.thomasweber.devagent.entity.DatabaseMaintenanceService;
 import guru.thomasweber.devagent.model.DatabaseHealthReport;
 import guru.thomasweber.devagent.model.DoctorCheckResult;
 import guru.thomasweber.devagent.model.DoctorReport;
+import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.workspace.OrphanWorktreePruner;
 import guru.thomasweber.devagent.workspace.ToolchainDoctorService;
 import io.quarkus.arc.Unremovable;
@@ -73,9 +74,9 @@ public class DoctorCommand extends BaseAgentCommand implements Callable<Integer>
         Path repoRoot = getWorkspaceContextResolver().resolveRepoRoot();
         List<DoctorCheckResult> checks = new ArrayList<>(toolchainDoctor.checkToolchain(repoRoot));
 
-        List<String> prunedWorktrees = List.of();
+        List<TaskId> prunedWorktrees = List.of();
         try {
-            List<String> orphans = fix ? orphanPruner.pruneOrphans(repoRoot) : orphanPruner.findOrphans(repoRoot);
+            List<TaskId> orphans = fix ? orphanPruner.pruneOrphans(repoRoot) : orphanPruner.findOrphans(repoRoot);
             prunedWorktrees = fix ? orphans : List.of();
             checks.add(buildWorktreeCheck(orphans, fix));
         } catch (UncheckedIOException | IllegalStateException ex) {
@@ -111,21 +112,22 @@ public class DoctorCommand extends BaseAgentCommand implements Callable<Integer>
         call();
     }
 
-    private DoctorCheckResult buildWorktreeCheck(List<String> orphans, boolean fixApplied) {
+    private DoctorCheckResult buildWorktreeCheck(List<TaskId> orphans, boolean fixApplied) {
         if (orphans.isEmpty()) {
             return DoctorCheckResult.ok(WORKTREES_CHECK, "No orphaned worktrees found");
         }
+        String joined = String.join(", ", orphans.stream().map(TaskId::value).toList());
         if (fixApplied) {
             return DoctorCheckResult.builder()
                 .name(WORKTREES_CHECK)
                 .status(DoctorCheckResult.CheckStatus.OK)
-                .detail("Pruned " + orphans.size() + " orphaned worktree(s): " + String.join(", ", orphans))
+                .detail("Pruned " + orphans.size() + " orphaned worktree(s): " + joined)
                 .fixApplied("pruned")
                 .build();
         }
         return DoctorCheckResult.warn(
             WORKTREES_CHECK,
-            "Found " + orphans.size() + " orphaned worktree(s): " + String.join(", ", orphans) + " (run with --fix)"
+            "Found " + orphans.size() + " orphaned worktree(s): " + joined + " (run with --fix)"
         );
     }
 
@@ -143,15 +145,18 @@ public class DoctorCommand extends BaseAgentCommand implements Callable<Integer>
     }
 
     private DoctorCheckResult buildDatabaseCheck(DatabaseHealthReport dbReport, boolean fixApplied) {
-        boolean needsAttention = dbReport.sizeBytes() >= DatabaseMaintenanceService.COMPACTION_THRESHOLD_BYTES
-            || dbReport.summary().contains("compaction failed")
-            || dbReport.summary().contains("Unable to inspect database file");
-        DoctorCheckResult.CheckStatus status = needsAttention
+        DoctorCheckResult.CheckStatus status = dbReport.status() == DatabaseHealthReport.HealthStatus.WARN
             ? DoctorCheckResult.CheckStatus.WARN
             : DoctorCheckResult.CheckStatus.OK;
         String fixLabel = "";
         if (fixApplied) {
-            fixLabel = dbReport.compacted() ? "compacted" : "maintained";
+            if (dbReport.compacted()) {
+                fixLabel = "compacted";
+            } else if (!dbReport.error().isBlank()) {
+                fixLabel = "failed";
+            } else {
+                fixLabel = "maintained";
+            }
         }
         return DoctorCheckResult.builder()
             .name("database")

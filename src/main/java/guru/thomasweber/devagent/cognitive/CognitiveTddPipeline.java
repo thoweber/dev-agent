@@ -23,7 +23,6 @@ import lombok.ToString;
 import lombok.experimental.Accessors;
 import org.jspecify.annotations.Nullable;
 
-import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -34,7 +33,6 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
 
 /**
  * Coordinates the multi-stage cognitive loop inside an isolated worktree:
@@ -207,25 +205,13 @@ public class CognitiveTddPipeline {
                 return progress.succeeded("Cognitive TDD pipeline completed cleanly");
             }
 
-            LlmTelemetryRecorder.startCapture();
-            GateVerdict evaluated;
-            Optional<LlmTelemetryRecorder.TokenTelemetry> telemetryOpt;
-            Throwable gateFailure = null;
-            try {
-                evaluated = architectGatekeeper.evaluate(diff, request.context().adrs());
-            } catch (Throwable ex) {
-                gateFailure = ex;
-                throw ex;
-            } finally {
-                telemetryOpt = LlmTelemetryRecorder.consumeCapture();
-                if (nonNull(gateFailure)) {
-                    Throwable capturedFailure = gateFailure;
-                    telemetryOpt.ifPresent(telemetry -> LlmTelemetryRecorder.emitCostEventSafely(
-                        taskId, CognitivePhase.GATEKEEPER, "gatekeeper", telemetry, uiEvents::fire, capturedFailure
-                    ));
-                }
-            }
-            emitGatekeeperCost(taskId, telemetryOpt.orElse(null));
+            GateVerdict evaluated = LlmTelemetryRecorder.runWithCostTelemetryOrCacheHit(
+                taskId,
+                CognitivePhase.GATEKEEPER,
+                "gatekeeper",
+                uiEvents,
+                () -> architectGatekeeper.evaluate(diff, request.context().adrs())
+            );
             GateVerdict verdict = Objects.requireNonNullElseGet(
                 evaluated,
                 () -> GateVerdict.builder().approved(true).summary("Approved by ArchitectGatekeeper").build()
@@ -312,14 +298,6 @@ public class CognitiveTddPipeline {
 
     private void emitGatekeeperWarning(TaskId taskId, String detail) {
         uiEvents.fire(UiEvent.warn(taskId, CognitivePhase.GATEKEEPER.name(), detail));
-    }
-
-    private void emitGatekeeperCost(TaskId taskId, LlmTelemetryRecorder.@Nullable TokenTelemetry telemetry) {
-        if (nonNull(telemetry)) {
-            LlmTelemetryRecorder.emitCostEvent(taskId, CognitivePhase.GATEKEEPER, "gatekeeper", telemetry, uiEvents);
-        } else {
-            uiEvents.fire(UiEvent.cost(taskId, CognitivePhase.GATEKEEPER, "gatekeeper", 0, 0, BigDecimal.ZERO, true));
-        }
     }
 
     private static boolean confirmPlanIfApproved(PipelineRequest request, ImplementationPlan plan) {

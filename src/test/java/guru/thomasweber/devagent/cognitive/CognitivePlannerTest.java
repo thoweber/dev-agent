@@ -19,6 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
@@ -127,5 +128,39 @@ class CognitivePlannerTest {
             .filteredOn(CostUpdatedEvent.class::isInstance)
             .map(CostUpdatedEvent.class::cast)
             .anyMatch(c -> "planner".equals(c.modelName()));
+    }
+
+    @Test
+    @DisplayName("Given planner throws after capturing tokens - when draftPlan runs - then still emits CostUpdatedEvent and preserves exception")
+    void givenPlannerThrowsAfterCapture_whenDraftPlan_thenEmitsCostAndRethrows() {
+        FullStackPlannerAiService plannerAi = mock(FullStackPlannerAiService.class);
+        RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
+        when(plannerAi.draftPlan(anyString(), anyString(), anyString(), anyString()))
+            .thenAnswer(_ -> {
+                LlmTelemetryRecorder.capture(ChatResponse.builder()
+                    .aiMessage(AiMessage.from("partial"))
+                    .modelName("claude-sonnet-4-6")
+                    .tokenUsage(new TokenUsage(250, 75))
+                    .build());
+                throw new IllegalStateException("planner failed");
+            });
+
+        CognitivePlanner planner = new CognitivePlanner(plannerAi, JacksonTestFixture.objectMapper(), uiEvents);
+        CognitiveContext context = CognitiveContext.empty();
+        TaskId taskId = TaskId.of("TASK-PLAN-ERR");
+
+        assertThatThrownBy(() -> planner.draftPlan(taskId, "Story", context))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("planner failed");
+
+        assertThat(uiEvents.events())
+            .filteredOn(CostUpdatedEvent.class::isInstance)
+            .map(CostUpdatedEvent.class::cast)
+            .singleElement()
+            .satisfies(cost -> {
+                assertThat(cost.taskId()).isEqualTo(taskId);
+                assertThat(cost.promptTokens()).isEqualTo(250);
+                assertThat(cost.completionTokens()).isEqualTo(75);
+            });
     }
 }

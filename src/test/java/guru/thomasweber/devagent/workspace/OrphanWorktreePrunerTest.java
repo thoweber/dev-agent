@@ -11,20 +11,26 @@ import guru.thomasweber.devagent.testutil.WorktreeStateMother;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockedStatic;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -86,11 +92,11 @@ class OrphanWorktreePrunerTest {
 
         OrphanWorktreePruner pruner = new OrphanWorktreePruner(socketService, executor);
 
-        assertThat(pruner.findOrphans(tempDir)).containsExactly("TASK-DEAD");
+        assertThat(pruner.findOrphans(tempDir)).containsExactly(TaskId.of("TASK-DEAD"));
         assertThat(Files.exists(deadDir)).isTrue();
         verify(executor, never()).execute(any(), any(), any());
 
-        assertThat(pruner.pruneOrphans(tempDir)).containsExactly("TASK-DEAD");
+        assertThat(pruner.pruneOrphans(tempDir)).containsExactly(TaskId.of("TASK-DEAD"));
         assertThat(Files.exists(deadDir)).isFalse();
         verify(executor).execute(eq(List.of("git", "worktree", "prune")), eq(tempDir), any(Duration.class));
     }
@@ -233,5 +239,38 @@ class OrphanWorktreePrunerTest {
 
         assertThat(pruner.pruneOrphans(tempDir)).isEmpty();
         verify(executor).execute(eq(List.of("git", "worktree", "prune")), eq(tempDir), any(Duration.class));
+    }
+
+    @Test
+    @DisplayName("Given IOException during second worktree deletion and failing git prune - when pruning - then propagates UncheckedIOException with suppressed prune failure")
+    void testPrimaryIoExceptionNotMaskedByGitPruneFailure() throws IOException {
+        StateSocketService socketService = JacksonTestFixture.stateSocketService();
+        SubprocessExecutor executor = mock(SubprocessExecutor.class);
+        when(executor.execute(eq(List.of("git", "worktree", "prune")), eq(tempDir), any(Duration.class)))
+            .thenReturn(ProcessResultMother.failure(128, "git prune failed"));
+
+        Path first = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-1"));
+        Path second = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-2"));
+        socketService.writeHeartbeat(tempDir, WorktreeStateMother.builder("TASK-1").status(TaskStatus.FAILED).pid(Pid.of(999_999_991L)).build());
+        socketService.writeHeartbeat(tempDir, WorktreeStateMother.builder("TASK-2").status(TaskStatus.FAILED).pid(Pid.of(999_999_992L)).build());
+        Files.writeString(second.resolve("locked.txt"), "data");
+
+        OrphanWorktreePruner pruner = new OrphanWorktreePruner(socketService, executor);
+        try (MockedStatic<Files> files = mockStatic(Files.class, CALLS_REAL_METHODS)) {
+            files.when(() -> Files.list(any(Path.class))).thenReturn(Stream.of(first, second));
+            files.when(() -> Files.deleteIfExists(argThat(p -> p != null && p.endsWith("locked.txt"))))
+                .thenThrow(new IOException("EBUSY"));
+
+            assertThatThrownBy(() -> pruner.pruneOrphans(tempDir))
+                .isInstanceOf(UncheckedIOException.class)
+                .hasMessageContaining("TASK-1")
+                .satisfies(ex -> assertThat(ex.getSuppressed())
+                    .singleElement()
+                    .satisfies(suppressed -> {
+                        assertThat(suppressed).isInstanceOf(IllegalStateException.class);
+                        assertThat(suppressed.getMessage()).contains("git prune failed");
+                    }));
+        }
+        assertThat(Files.exists(first)).isFalse();
     }
 }

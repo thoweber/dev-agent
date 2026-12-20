@@ -3,15 +3,23 @@ package guru.thomasweber.devagent.remote;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.langchain4j.data.message.AiMessage;
+import dev.langchain4j.model.chat.response.ChatResponse;
+import dev.langchain4j.model.output.TokenUsage;
 import guru.thomasweber.devagent.cognitive.AdrContextRetriever;
 import guru.thomasweber.devagent.cognitive.CodeRabbitTriageAiService;
+import guru.thomasweber.devagent.cognitive.LlmTelemetryRecorder;
 import guru.thomasweber.devagent.cognitive.RemoteRemediationAiService;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.model.BranchName;
+import guru.thomasweber.devagent.model.CognitivePhase;
 import guru.thomasweber.devagent.model.CommitSha;
+import guru.thomasweber.devagent.model.CostUpdatedEvent;
 import guru.thomasweber.devagent.model.ReviewTriageAction;
 import guru.thomasweber.devagent.model.ReviewTriageDecision;
+import guru.thomasweber.devagent.model.TaskId;
+import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.testutil.ArchitecturalRecordMother;
 import guru.thomasweber.devagent.testutil.GitHubCoordinateMother;
 import guru.thomasweber.devagent.testutil.JacksonTestFixture;
@@ -500,6 +508,54 @@ class CodeRabbitTriageServiceTest {
         )).isNotNull();
     }
 
+    @Test
+    @DisplayName("Given CodeRabbit triage AI captures token usage - when classify runs - then emits CostUpdatedEvent with real taskId")
+    void givenTriageCapturesUsage_whenTriageRuns_thenEmitsCostWithTaskId() {
+        CodeRabbitGraphQlGateway gateway = mock(CodeRabbitGraphQlGateway.class);
+        when(gateway.inspectPresence(any(), eq("tok"), eq(42L), eq(CommitSha.of("sha-1"))))
+            .thenReturn(CodeRabbitGraphQlGateway.CodeRabbitPresenceState.COMPLETED);
+        when(gateway.fetchAllReviewThreads(any(), eq("tok"), eq(42L)))
+            .thenReturn(List.of(ReviewThreadMother.unresolvedCodeRabbit("T-99", "src/Foo.java", "Check edge case")));
+
+        CodeRabbitTriageAiService triageAi = mock(CodeRabbitTriageAiService.class);
+        when(triageAi.classify(anyString(), anyString())).thenAnswer(_ -> {
+            LlmTelemetryRecorder.capture(ChatResponse.builder()
+                .aiMessage(AiMessage.from("{}"))
+                .modelName("gemini-2.5-flash")
+                .tokenUsage(new TokenUsage(200, 50))
+                .build());
+            return ReviewTriageDecision.builder()
+                .action(ReviewTriageAction.DISMISS)
+                .replyBody("Invariant verified.")
+                .build();
+        });
+        AdrContextRetriever adrRetriever = mock(AdrContextRetriever.class);
+        when(adrRetriever.formatAdrs(any())).thenReturn("ADRs");
+        RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
+        CodeRabbitTriageService service = new CodeRabbitTriageService(
+            gateway,
+            triageAi,
+            mock(RemoteRemediationAiService.class),
+            adrRetriever,
+            new VerifiedBranchPublisher(mock(PrePushChangeVerifier.class), mock(GitWorktreeService.class)),
+            new SecretRedactionFilter(),
+            uiEvents
+        );
+
+        service.triageReviews(createRequest(defaultCrConfig(1)));
+
+        assertThat(uiEvents.events())
+            .filteredOn(CostUpdatedEvent.class::isInstance)
+            .map(CostUpdatedEvent.class::cast)
+            .singleElement()
+            .satisfies(cost -> {
+                assertThat(cost.taskId()).isEqualTo(TaskId.of("TASK-42"));
+                assertThat(cost.cognitivePhase()).isEqualTo(CognitivePhase.REMEDIATION);
+                assertThat(cost.promptTokens()).isEqualTo(200);
+                assertThat(cost.completionTokens()).isEqualTo(50);
+            });
+    }
+
     private DevAgentConfig defaultCrConfig(int maxTurns) {
         return configLoader.loadFromYaml("""
             agent:
@@ -575,6 +631,7 @@ class CodeRabbitTriageServiceTest {
         CodeRabbitTriageService.CodeRabbitTriageRequest request = CodeRabbitTriageService.CodeRabbitTriageRequest.builder()
             .repoRoot(tempDir)
             .worktreePath(tempDir)
+            .taskId(TaskId.of("TASK-42"))
             .coordinate(GitHubCoordinateMother.githubCom())
             .token("tok")
             .pullRequest(PullRequestRefMother.ready(42L))

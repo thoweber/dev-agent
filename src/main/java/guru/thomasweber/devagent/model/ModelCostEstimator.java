@@ -5,6 +5,7 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * Pure-Java conservative token-to-USD estimator enabling {@code max-task-cost-usd}
@@ -24,6 +25,7 @@ public final class ModelCostEstimator {
     private static final BigDecimal OPUS_OUTPUT_PER_M = new BigDecimal("75.00");
     private static final BigDecimal DEFAULT_INPUT_PER_M = new BigDecimal("1.00");
     private static final BigDecimal DEFAULT_OUTPUT_PER_M = new BigDecimal("4.00");
+    private static final Pattern PRO_TOKEN_PATTERN = Pattern.compile("(^|[^a-z0-9])pro([^a-z0-9]|$)");
 
     private ModelCostEstimator() {
     }
@@ -46,7 +48,7 @@ public final class ModelCostEstimator {
         } else if (normalized.contains("sonnet") || normalized.contains("claude")) {
             inputRate = SONNET_INPUT_PER_M;
             outputRate = SONNET_OUTPUT_PER_M;
-        } else if (normalized.contains("pro")) {
+        } else if (PRO_TOKEN_PATTERN.matcher(normalized).find()) {
             inputRate = PRO_INPUT_PER_M;
             outputRate = PRO_OUTPUT_PER_M;
         }

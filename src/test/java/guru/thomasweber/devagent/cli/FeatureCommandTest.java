@@ -512,13 +512,13 @@ class FeatureCommandTest {
 
         WorktreeTaskExecutor.ExecutionRequest yesReq = reqCaptor.getAllValues().get(0);
         assertThat(yesReq.autoApprove()).isTrue();
-        assertThat(yesReq.config()).extracting(DevAgentConfig::build).isNotNull();
-        assertThat(yesReq.config().build().backend().targetDir()).isEqualTo("target-fg");
+        assertThat(yesReq.config()).isPresent().get().extracting(DevAgentConfig::build).isNotNull();
+        assertThat(yesReq.config().orElseThrow().build().backend().targetDir()).isEqualTo("target-fg");
 
         WorktreeTaskExecutor.ExecutionRequest noYesReq = reqCaptor.getAllValues().get(1);
         assertThat(noYesReq.autoApprove()).isFalse();
         assertThat(noYesReq.planApprovalHandler()).isNotNull();
-        assertThat(noYesReq.config().build().backend().targetDir()).isEqualTo("target-fg");
+        assertThat(noYesReq.config().orElseThrow().build().backend().targetDir()).isEqualTo("target-fg");
     }
 
     @Test

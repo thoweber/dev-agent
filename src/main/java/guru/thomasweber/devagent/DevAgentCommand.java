@@ -53,7 +53,7 @@ public class DevAgentCommand implements Runnable {
     @Override
     @SuppressWarnings("java:S106")
     public void run() {
-        System.out.println("dev-agent CLI 1.0.0-SNAPSHOT. Run with --help for available commands.");
+        System.out.println(DevAgentMain.VERSION + ". Run with --help for available commands.");
     }
 
     public boolean isVerbose() {
