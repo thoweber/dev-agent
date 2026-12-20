@@ -223,8 +223,10 @@ class OrphanWorktreePrunerTest {
         OrphanWorktreePruner pruner = new OrphanWorktreePruner(socketService, executor);
 
         assertThatThrownBy(() -> pruner.pruneOrphans(tempDir))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("prune lock failed");
+            .isInstanceOf(OrphanWorktreePruner.OrphanPruneException.class)
+            .hasMessageContaining("prune lock failed")
+            .satisfies(ex -> assertThat(((OrphanWorktreePruner.OrphanPruneException) ex).prunedWorktrees())
+                .containsExactly(TaskId.of("TASK-FAIL-PRUNE")));
     }
 
     @Test

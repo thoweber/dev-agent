@@ -28,6 +28,8 @@ import static java.util.Objects.nonNull;
 @RegisterForReflection
 public class CognitivePlanner {
 
+    private static final String DEFAULT_MODEL_NAME = "planner";
+
     private final FullStackPlannerAiService plannerAiService;
     private final ObjectMapper objectMapper;
     private final @Nullable Event<UiEvent> uiEvents;
@@ -83,10 +85,10 @@ public class CognitivePlanner {
         ImplementationPlan plan = LlmTelemetryRecorder.captureAround(
             telemetryOpt -> {
                 if (telemetryOpt.isPresent()) {
-                    LlmTelemetryRecorder.emitCostEvent(taskId, CognitivePhase.PLANNING, "planner", telemetryOpt.get(), sink);
+                    LlmTelemetryRecorder.emitCostEvent(taskId, CognitivePhase.PLANNING, DEFAULT_MODEL_NAME, telemetryOpt.get(), sink);
                 } else if (!failed.get()) {
                     LlmTelemetryRecorder.emitCostEvent(
-                        taskId, CognitivePhase.PLANNING, "planner", new LlmTelemetryRecorder.TokenTelemetry("planner", 0, 0), sink
+                        taskId, CognitivePhase.PLANNING, DEFAULT_MODEL_NAME, new LlmTelemetryRecorder.TokenTelemetry(DEFAULT_MODEL_NAME, 0, 0), sink
                     );
                 }
             },
@@ -98,7 +100,7 @@ public class CognitivePlanner {
                         ArchitectGatekeeper.sanitizeXmlPromptData(context.formattedAdrs(), secretFilter),
                         ArchitectGatekeeper.sanitizeXmlPromptData(context.frameworkGuidance(), secretFilter)
                     );
-                } catch (Throwable ex) {
+                } catch (RuntimeException ex) {
                     failed.set(true);
                     throw ex;
                 }

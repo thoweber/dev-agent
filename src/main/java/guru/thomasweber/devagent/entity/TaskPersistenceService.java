@@ -5,6 +5,7 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.transaction.Transactional;
 import org.jboss.logging.Logger;
+import org.jspecify.annotations.Nullable;
 import guru.thomasweber.devagent.model.BranchName;
 import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.Pid;
@@ -94,52 +95,71 @@ public class TaskPersistenceService {
 
         persistEntity(entity);
 
-        StepAuditEntity recordedStep = null;
-        if (!sanitizedSummary.isBlank()) {
-            StepAuditEntity step = new StepAuditEntity();
-            step.taskRun = entity;
-            step.toolName = event.phaseName();
-            String rawSummary = sanitizedSummary.value();
-            boolean overflow = rawSummary.length() > INLINE_PAYLOAD_THRESHOLD_CHARS;
-            if (overflow) {
-                step.setOutputSummary(new SanitizedOutput(
-                    truncateCodePointSafe(rawSummary, INLINE_PAYLOAD_THRESHOLD_CHARS)
-                ));
-            } else {
-                step.setOutputSummary(sanitizedSummary);
-            }
-            step.exitCode = 0;
-            step.durationMs = 0L;
-            step.createdAt = event.timestamp();
-            persistEntity(step);
-            if (overflow) {
-                String boundedSummary = PayloadCodec.truncateToUtf8Bytes(
-                    rawSummary, PayloadCodec.DEFAULT_MAX_UNCOMPRESSED_BYTES
-                );
-                if (boundedSummary.length() < rawSummary.length()) {
-                    LOG.warnf(
-                        "Truncated oversized audit payload for %s/%s from %d chars to fit %d-byte limit",
-                        projectId, taskId, rawSummary.length(), PayloadCodec.DEFAULT_MAX_UNCOMPRESSED_BYTES
-                    );
-                }
-                StepAuditPayloadEntity payload = new StepAuditPayloadEntity();
-                payload.stepAudit = step;
-                payload.setCompressedOutput(new SanitizedOutput(boundedSummary));
-                payload.createdAt = event.timestamp();
-                persistEntity(payload);
-            }
-            if (isNull(entity.steps)) {
-                entity.steps = new ArrayList<>();
-            }
-            entity.steps.add(step);
-            recordedStep = step;
-        }
-
+        StepAuditEntity recordedStep = recordStepIfPresent(entity, event, sanitizedSummary, projectId, taskId);
         TaskRun domain = toDomain(entity);
         if (nonNull(recordedStep) && isNull(recordedStep.id) && !sanitizedSummary.isBlank()) {
             return restoreUnpersistedSummary(domain, recordedStep, sanitizedSummary.value());
         }
         return domain;
+    }
+
+    private @Nullable StepAuditEntity recordStepIfPresent(
+        TaskRunEntity entity,
+        TaskStateChangeEvent event,
+        SanitizedOutput sanitizedSummary,
+        String projectId,
+        String taskId
+    ) {
+        if (sanitizedSummary.isBlank()) {
+            return null;
+        }
+        StepAuditEntity step = new StepAuditEntity();
+        step.taskRun = entity;
+        step.toolName = event.phaseName();
+        String rawSummary = sanitizedSummary.value();
+        boolean overflow = rawSummary.length() > INLINE_PAYLOAD_THRESHOLD_CHARS;
+        if (overflow) {
+            step.setOutputSummary(new SanitizedOutput(
+                truncateCodePointSafe(rawSummary, INLINE_PAYLOAD_THRESHOLD_CHARS)
+            ));
+        } else {
+            step.setOutputSummary(sanitizedSummary);
+        }
+        step.exitCode = 0;
+        step.durationMs = 0L;
+        step.createdAt = event.timestamp();
+        persistEntity(step);
+        if (overflow) {
+            persistOverflowPayload(step, event.timestamp(), rawSummary, projectId, taskId);
+        }
+        if (isNull(entity.steps)) {
+            entity.steps = new ArrayList<>();
+        }
+        entity.steps.add(step);
+        return step;
+    }
+
+    private void persistOverflowPayload(
+        StepAuditEntity step,
+        Instant createdAt,
+        String rawSummary,
+        String projectId,
+        String taskId
+    ) {
+        String boundedSummary = PayloadCodec.truncateToUtf8Bytes(
+            rawSummary, PayloadCodec.DEFAULT_MAX_UNCOMPRESSED_BYTES
+        );
+        if (boundedSummary.length() < rawSummary.length()) {
+            LOG.warnf(
+                "Truncated oversized audit payload for %s/%s from %d chars to fit %d-byte limit",
+                projectId, taskId, rawSummary.length(), PayloadCodec.DEFAULT_MAX_UNCOMPRESSED_BYTES
+            );
+        }
+        StepAuditPayloadEntity payload = new StepAuditPayloadEntity();
+        payload.stepAudit = step;
+        payload.setCompressedOutput(new SanitizedOutput(boundedSummary));
+        payload.createdAt = createdAt;
+        persistEntity(payload);
     }
 
     private static TaskRun restoreUnpersistedSummary(TaskRun domain, StepAuditEntity fallbackStep, String fullSummary) {

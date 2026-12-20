@@ -81,19 +81,36 @@ public class OrphanWorktreePruner {
             throw ex;
         } finally {
             if (applyFix && !orphans.isEmpty()) {
-                runGitWorktreePruneSafely(repoRoot, primaryFailure);
+                runGitWorktreePruneSafely(repoRoot, orphans, primaryFailure);
             }
         }
 
         if (applyFix && orphans.isEmpty() && hasGitWorktreeMetadata(layout.repoRoot())) {
-            runGitWorktreePrune(repoRoot);
+            runGitWorktreePrune(repoRoot, orphans);
         }
         return List.copyOf(orphans);
     }
 
-    private void runGitWorktreePruneSafely(Path repoRoot, @Nullable RuntimeException primaryFailure) {
+    public static final class OrphanPruneException extends IllegalStateException {
+        private final transient List<TaskId> prunedWorktrees;
+
+        OrphanPruneException(String message, List<TaskId> prunedWorktrees) {
+            super(message);
+            this.prunedWorktrees = List.copyOf(prunedWorktrees);
+        }
+
+        public List<TaskId> prunedWorktrees() {
+            return prunedWorktrees;
+        }
+    }
+
+    private void runGitWorktreePruneSafely(
+        Path repoRoot,
+        List<TaskId> prunedWorktrees,
+        @Nullable RuntimeException primaryFailure
+    ) {
         try {
-            runGitWorktreePrune(repoRoot);
+            runGitWorktreePrune(repoRoot, prunedWorktrees);
         } catch (RuntimeException pruneFailure) {
             if (isNull(primaryFailure)) {
                 throw pruneFailure;
@@ -102,11 +119,11 @@ public class OrphanWorktreePruner {
         }
     }
 
-    private void runGitWorktreePrune(Path repoRoot) {
+    private void runGitWorktreePrune(Path repoRoot, List<TaskId> prunedWorktrees) {
         ProcessResult result = subprocessExecutor.execute(List.of("git", "worktree", "prune"), repoRoot, GIT_PRUNE_TIMEOUT);
         if (!result.isSuccess()) {
             String detail = result.stdErr().isBlank() ? "exit code " + result.exitCode() : result.stdErr().strip();
-            throw new IllegalStateException("git worktree prune failed: " + detail);
+            throw new OrphanPruneException("git worktree prune failed: " + detail, prunedWorktrees);
         }
     }
 

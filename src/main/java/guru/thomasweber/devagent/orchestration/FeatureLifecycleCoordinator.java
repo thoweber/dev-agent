@@ -46,6 +46,7 @@ import static java.util.Objects.nonNull;
 public class FeatureLifecycleCoordinator {
 
     private static final Logger LOG = Logger.getLogger(FeatureLifecycleCoordinator.class);
+    private static final String CLI_PREFIX = "[dev-agent] ";
 
     private final WorktreeTaskExecutor worktreeTaskExecutor;
     private final CognitiveContextLoader contextLoader;
@@ -170,7 +171,12 @@ public class FeatureLifecycleCoordinator {
                     initialState.taskId(),
                     effectiveConfig.budget(),
                     initialState.modelCost(),
-                    () -> executeBudgetedStages(request, repoRoot, executionRoot, initialState, targetDir, baseCommit, effectiveConfig)
+                    () -> {
+                        WorktreeState outcome = executeBudgetedStages(
+                            request, repoRoot, executionRoot, initialState, targetDir, baseCommit, effectiveConfig
+                        );
+                        return applyConsumedCost(outcome, budgetTracker);
+                    }
                 );
             }
             return executeBudgetedStages(request, repoRoot, executionRoot, initialState, targetDir, baseCommit, effectiveConfig);
@@ -194,15 +200,15 @@ public class FeatureLifecycleCoordinator {
             suffix = " (worktree changes retained)";
         } else if (isNull(baseCommit)) {
             suffix = " (rollback skipped: missing base commit)";
-        } else if (hasCommitsAheadOfBase(executionRoot, baseCommit)) {
-            suffix = " (rollback skipped: commits already created past base commit)";
+        } else if (!isHeadAtBase(executionRoot, baseCommit)) {
+            suffix = " (rollback skipped: HEAD unresolved or ahead of base commit)";
         } else if (worktreeTaskExecutor.rollbackToBaseSafely(executionRoot, baseCommit, targetDir)) {
             suffix = " (worktree rolled back to base commit)";
         } else {
             suffix = " (rollback failed)";
         }
         String summary = ex.getMessage() + suffix;
-        request.out().println("[dev-agent] " + summary);
+        request.out().println(CLI_PREFIX + summary);
         return initialState.toBuilder()
             .status(TaskStatus.FAILED)
             .modelCost(ex.snapshot().consumed())
@@ -211,9 +217,15 @@ public class FeatureLifecycleCoordinator {
             .build();
     }
 
-    private boolean hasCommitsAheadOfBase(Path executionRoot, CommitSha baseCommit) {
+    private boolean isHeadAtBase(Path executionRoot, CommitSha baseCommit) {
         String currentHead = worktreeTaskExecutor.resolveCommitSafely(executionRoot, "");
-        return !currentHead.isBlank() && !currentHead.equals(baseCommit.value());
+        return !currentHead.isBlank() && currentHead.equals(baseCommit.value());
+    }
+
+    private static WorktreeState applyConsumedCost(WorktreeState outcome, TaskBudgetTracker tracker) {
+        return tracker.currentSnapshot()
+            .map(snapshot -> outcome.toBuilder().modelCost(snapshot.consumed()).build())
+            .orElse(outcome);
     }
 
     private WorktreeState executeBudgetedStages(
@@ -270,7 +282,7 @@ public class FeatureLifecycleCoordinator {
             } catch (BudgetExceededException ex) {
                 if (effectiveDelivery.executed() && !effectiveDelivery.skipped()) {
                     String warning = ex.getMessage() + " (pushed PR outcome preserved; retrospective halted)";
-                    request.out().println("[dev-agent] " + warning);
+                    request.out().println(CLI_PREFIX + warning);
                     return terminalOutcome.toBuilder()
                         .modelCost(ex.snapshot().consumed())
                         .updatedAt(Instant.now())

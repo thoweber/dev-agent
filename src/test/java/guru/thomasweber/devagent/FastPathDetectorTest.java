@@ -48,6 +48,7 @@ class FastPathDetectorTest {
         assertThat(FastPathDetector.isDatabaseFreeCommand("feature", "--", "--help")).isFalse();
         assertThat(FastPathDetector.isDatabaseFreeCommand("--", "--version")).isFalse();
         assertThat(FastPathDetector.isDatabaseFreeCommand("feature", "--help")).isTrue();
+        assertThat(FastPathDetector.isDatabaseFreeCommand("doctor", "@fix.args")).isFalse();
     }
 
     @ParameterizedTest

@@ -184,6 +184,13 @@ public class WorktreeTaskExecutor {
         try {
             terminalState = WorktreeExecutionContext.runInWorktree(executionRoot, stageRunner::get);
         } catch (SecurityException ex) {
+            String redactedError = secretFilter.sanitize(Objects.toString(ex.getMessage(), ex.getClass().getSimpleName())).value();
+            WorktreeState failedState = initialState.toBuilder()
+                .status(TaskStatus.FAILED)
+                .updatedAt(Instant.now())
+                .lastMessage(ChatMessage.of("Security violation: " + redactedError))
+                .build();
+            recordSecurityFailureSafely(repoRoot, failedState, allocation, instruction, ex);
             throw ex;
         } catch (Exception e) {
             String redactedError = secretFilter.sanitize(Objects.toString(e.getMessage(), e.getClass().getSimpleName())).value();
@@ -205,6 +212,30 @@ public class WorktreeTaskExecutor {
             worktreeService.removeWorktree(repoRoot, terminalState.taskId(), false, terminalState.branch().value());
         }
         return terminalState;
+    }
+
+    private void recordSecurityFailureSafely(
+        Path repoRoot,
+        WorktreeState failedState,
+        WorktreeAllocation allocation,
+        String instruction,
+        SecurityException primary
+    ) {
+        try {
+            socketService.writeHeartbeat(repoRoot, failedState);
+        } catch (RuntimeException bookkeepingFailure) {
+            primary.addSuppressed(bookkeepingFailure);
+        }
+        try {
+            persistTaskRun(failedState, allocation, instruction);
+        } catch (RuntimeException bookkeepingFailure) {
+            primary.addSuppressed(bookkeepingFailure);
+        }
+        try {
+            alertService.notifyTaskOutcome(repoRoot, failedState);
+        } catch (RuntimeException bookkeepingFailure) {
+            primary.addSuppressed(bookkeepingFailure);
+        }
     }
 
     public void writeHeartbeat(Path repoRoot, WorktreeState state) {

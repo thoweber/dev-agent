@@ -471,4 +471,28 @@ class TaskPersistenceServiceTest {
             assertThat(service.toDomain(parent).steps()).hasSize(1);
         }
     }
+
+    @Test
+    @DisplayName("Given oversized sanitized output exceeding 1 MB UTF-8 cap - when recordStateChange runs - then truncates before compression without failing")
+    void testOversizedPayloadExceedingMaxBytesIsTruncated() {
+        ProjectId orgRepo = ProjectId.fromCoordinate("org/repo");
+        String hugeOutput = "X".repeat(PayloadCodec.DEFAULT_MAX_UNCOMPRESSED_BYTES + 128);
+        SanitizedOutput sanitized = new SanitizedOutput(hugeOutput);
+        TaskStateChangeEvent event = TaskStateChangeEvent.builder()
+            .projectId(orgRepo)
+            .taskId(TaskId.of("TASK-HUGE"))
+            .newStatus(TaskStatus.VERIFYING)
+            .phaseName("TEST")
+            .timestamp(Instant.now())
+            .build();
+
+        try (MockedStatic<TaskRunEntity> mockedTask = mockStatic(TaskRunEntity.class)) {
+            mockedTask.when(() -> TaskRunEntity.findByProjectAndTask(orgRepo.idString(), "TASK-HUGE"))
+                .thenReturn(null);
+            TaskRun recorded = service.recordStateChange(event, sanitized);
+            assertThat(recorded.steps()).singleElement().satisfies(step ->
+                assertThat(step.outputSummary()).hasSize(hugeOutput.length())
+            );
+        }
+    }
 }
