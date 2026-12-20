@@ -1,11 +1,19 @@
 package guru.thomasweber.devagent.remote;
 
+import dev.langchain4j.data.message.AiMessage;
+import dev.langchain4j.model.chat.response.ChatResponse;
+import dev.langchain4j.model.output.TokenUsage;
 import guru.thomasweber.devagent.cognitive.ArchitectGatekeeper;
+import guru.thomasweber.devagent.cognitive.LlmTelemetryRecorder;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.CognitivePhase;
+import guru.thomasweber.devagent.model.CostUpdatedEvent;
 import guru.thomasweber.devagent.model.TaskId;
+import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.spi.build.SanitizedLog;
 import guru.thomasweber.devagent.testutil.GateVerdictMother;
+import guru.thomasweber.devagent.testutil.RecordingCdiEvent;
 import guru.thomasweber.devagent.workspace.BackendBuildService;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.PathGuard;
@@ -150,5 +158,60 @@ class PrePushChangeVerifierTest {
         assertThat(verifier.verifyChanges(request))
             .isTrue();
         verify(gatekeeper).evaluate("+ token = ghp_secret", "adrs");
+    }
+
+    @Test
+    @DisplayName("Given injected Event sink - when gatekeeper runs on cache miss - then emits GATEKEEPER CostUpdatedEvent")
+    void givenEventSink_whenGatekeeperEvaluates_thenEmitsCostEvent() {
+        BackendBuildService buildService = mock(BackendBuildService.class);
+        when(buildService.hasApplicableBuildSystem(tempDir)).thenReturn(false);
+        GitWorktreeService gitWorktreeService = mock(GitWorktreeService.class);
+        when(gitWorktreeService.computeDiffAgainstBase(tempDir, "base-1")).thenReturn("+ safe");
+        ArchitectGatekeeper gatekeeper = mock(ArchitectGatekeeper.class);
+        when(gatekeeper.evaluate("+ safe", "adrs")).thenAnswer(_ -> {
+            LlmTelemetryRecorder.capture(ChatResponse.builder()
+                .aiMessage(AiMessage.from("{}"))
+                .modelName("gemini-2.5-flash")
+                .tokenUsage(new TokenUsage(300, 60))
+                .build());
+            return GateVerdictMother.approved();
+        });
+        RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
+        PrePushChangeVerifier verifier = new PrePushChangeVerifier(
+            buildService,
+            gatekeeper,
+            mock(PreCommitGateService.class),
+            gitWorktreeService,
+            new SecretRedactionFilter(),
+            uiEvents
+        );
+        when(buildService.hasApplicableBuildSystem(tempDir)).thenReturn(false);
+        PrePushChangeVerifier.VerificationRequest request = PrePushChangeVerifier.VerificationRequest.builder()
+            .worktreePath(tempDir)
+            .targetDir(TargetDir.DEFAULT)
+            .diffBaseRef("base-1")
+            .retrievedAdrs("adrs")
+            .taskId(TaskId.of("TASK-PRE-COST"))
+            .config(new DevAgentConfigLoader().loadFromYaml(""))
+            .offline(false)
+            .build();
+        PreCommitGateService preCommit = mock(PreCommitGateService.class);
+        when(preCommit.evaluate("TASK-PRE-COST", tempDir, "+ safe", request.config(), false))
+            .thenReturn(PreCommitGateResult.builder().passed(true).summary("ok").build());
+        PrePushChangeVerifier wiredVerifier = new PrePushChangeVerifier(
+            buildService, gatekeeper, preCommit, gitWorktreeService, new SecretRedactionFilter(), uiEvents
+        );
+
+        assertThat(wiredVerifier.verifyChanges(request)).isTrue();
+        assertThat(uiEvents.events())
+            .filteredOn(CostUpdatedEvent.class::isInstance)
+            .map(CostUpdatedEvent.class::cast)
+            .singleElement()
+            .satisfies(cost -> {
+                assertThat(cost.taskId()).isEqualTo(TaskId.of("TASK-PRE-COST"));
+                assertThat(cost.cognitivePhase()).isEqualTo(CognitivePhase.GATEKEEPER);
+                assertThat(cost.promptTokens()).isEqualTo(300);
+                assertThat(cost.completionTokens()).isEqualTo(60);
+            });
     }
 }

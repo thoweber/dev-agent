@@ -330,4 +330,36 @@ class DoctorCommandTest {
             .contains("Pruned 2 expired payload(s)", "file compaction skipped for non-file datasource URL");
         verify(maintenance, never()).maintain(any(), any(), any(Long.class));
     }
+
+    @Test
+    @DisplayName("Given OrphanPruneException during doctor --fix - when executed - then preserves prunedWorktrees in JSON while reporting FAIL")
+    void testOrphanPruneExceptionPreservesPrunedIds() throws Exception {
+        ToolchainDoctorService toolchain = mock(ToolchainDoctorService.class);
+        OrphanWorktreePruner pruner = mock(OrphanWorktreePruner.class);
+        DatabaseMaintenanceService maintenance = mock(DatabaseMaintenanceService.class);
+        when(toolchain.checkToolchain(any())).thenReturn(List.of(DoctorCheckResult.ok("git", "git 2.47")));
+        OrphanWorktreePruner.OrphanPruneException pruneEx = mock(OrphanWorktreePruner.OrphanPruneException.class);
+        when(pruneEx.prunedWorktrees()).thenReturn(List.of(TaskId.of("TASK-PARTIAL")));
+        when(pruneEx.getMessage()).thenReturn("git worktree prune failed: lock");
+        when(pruner.pruneOrphans(any())).thenThrow(pruneEx);
+        when(maintenance.maintain(any(), eq(Duration.ofDays(7)), eq(DatabaseMaintenanceService.COMPACTION_THRESHOLD_BYTES)))
+            .thenReturn(DatabaseHealthReport.builder()
+                .dbPath(tempDir.resolve("agent.mv.db"))
+                .summary("maintained")
+                .build());
+
+        ObjectMapper mapper = JacksonTestFixture.objectMapper();
+        DoctorCommand cmd = new DoctorCommand(toolchain, pruner, maintenance, mapper);
+        StringWriter out = new StringWriter();
+        CommandLine cli = new CommandLine(cmd);
+        cli.setOut(new PrintWriter(out));
+
+        int exitCode = cli.execute("--dir=" + tempDir, "--fix", "--json");
+
+        assertThat(exitCode).isEqualTo(1);
+        JsonNode json = mapper.readTree(out.toString());
+        assertThat(json.get("healthy").asBoolean()).isFalse();
+        assertThat(json.get("prunedWorktrees")).hasSize(1);
+        assertThat(json.get("prunedWorktrees").get(0).asText()).isEqualTo("TASK-PARTIAL");
+    }
 }

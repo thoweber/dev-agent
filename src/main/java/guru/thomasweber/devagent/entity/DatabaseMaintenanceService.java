@@ -28,6 +28,7 @@ public class DatabaseMaintenanceService {
 
     public static final Duration DEFAULT_RETENTION = Duration.ofDays(7);
     public static final long COMPACTION_THRESHOLD_BYTES = 100L * 1024L * 1024L;
+    private static final String SIZE_INSPECTION_ERROR = "size inspection failed";
 
     private static final Logger LOG = Logger.getLogger(DatabaseMaintenanceService.class);
 
@@ -87,7 +88,7 @@ public class DatabaseMaintenanceService {
             .deletedPayloadCount(0L)
             .compacted(false)
             .status(inspectionError ? DatabaseHealthReport.HealthStatus.WARN : DatabaseHealthReport.HealthStatus.OK)
-            .error(inspectionError ? "size inspection failed" : "")
+            .error(inspectionError ? SIZE_INSPECTION_ERROR : "")
             .summary(summary)
             .build();
     }
@@ -122,7 +123,7 @@ public class DatabaseMaintenanceService {
                 .deletedPayloadCount(deleted)
                 .compacted(false)
                 .status(DatabaseHealthReport.HealthStatus.WARN)
-                .error("size inspection failed")
+                .error(SIZE_INSPECTION_ERROR)
                 .summary("Pruned " + deleted + " expired payload(s); unable to inspect database file size")
                 .build();
         }
@@ -142,7 +143,7 @@ public class DatabaseMaintenanceService {
         } else if (rawSizeAfter == INSPECTION_ERROR_SIZE) {
             statusDetail = " (unable to inspect database file size)";
             status = DatabaseHealthReport.HealthStatus.WARN;
-            error = "size inspection failed";
+            error = SIZE_INSPECTION_ERROR;
         } else {
             statusDetail = " (compaction not required)";
             if (sizeAfter >= COMPACTION_THRESHOLD_BYTES) {
@@ -168,7 +169,7 @@ public class DatabaseMaintenanceService {
     private CompactionResult compactIfNeededWithStatus(Path dbFile, long thresholdBytes) {
         long sizeBytes = resolveFileSize(dbFile);
         if (sizeBytes == INSPECTION_ERROR_SIZE) {
-            return new CompactionResult(false, "size inspection failed");
+            return new CompactionResult(false, SIZE_INSPECTION_ERROR);
         }
         if (sizeBytes < 0L || sizeBytes < thresholdBytes) {
             return new CompactionResult(false, "");

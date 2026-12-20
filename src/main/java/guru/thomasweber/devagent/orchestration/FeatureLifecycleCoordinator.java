@@ -372,7 +372,7 @@ public class FeatureLifecycleCoordinator {
             return buildOutcome;
         }
         if (!deliveryOutcome.summaryMessage().isBlank()) {
-            request.out().println("[dev-agent] " + deliveryOutcome.summaryMessage());
+            request.out().println(CLI_PREFIX + deliveryOutcome.summaryMessage());
         }
         if (deliveryOutcome.executed() && !deliveryOutcome.deliverySucceeded()) {
             return buildOutcome.toBuilder()
