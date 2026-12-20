@@ -295,4 +295,22 @@ class OrphanWorktreePrunerTest {
         assertThat(pruner.pruneOrphans(tempDir)).isEmpty();
         verify(executor).execute(eq(List.of("git", "worktree", "prune")), eq(tempDir), any(Duration.class));
     }
+
+    @Test
+    @DisplayName("Given IOException while listing worktrees before pruning any orphan - when pruning - then wraps with scan failure message and empty pruned list")
+    void testIoExceptionBeforeAnyPruneReportsEmptyPrunedList() throws IOException {
+        Path worktreesRoot = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees"));
+        SubprocessExecutor executor = mock(SubprocessExecutor.class);
+        OrphanWorktreePruner pruner = new OrphanWorktreePruner(JacksonTestFixture.stateSocketService(), executor);
+
+        try (MockedStatic<Files> files = mockStatic(Files.class, CALLS_REAL_METHODS)) {
+            files.when(() -> Files.list(worktreesRoot)).thenThrow(new IOException("permission denied"));
+
+            assertThatThrownBy(() -> pruner.pruneOrphans(tempDir))
+                .isInstanceOf(OrphanWorktreePruner.OrphanPruneException.class)
+                .hasCauseInstanceOf(IOException.class)
+                .hasMessageContaining("Failed to scan or prune worktrees directory")
+                .satisfies(ex -> assertThat(((OrphanWorktreePruner.OrphanPruneException) ex).prunedWorktrees()).isEmpty());
+        }
+    }
 }

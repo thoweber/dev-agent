@@ -6,9 +6,12 @@ import dev.langchain4j.model.output.TokenUsage;
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.model.ArchitecturalRecord;
+import guru.thomasweber.devagent.model.BudgetExceededException;
+import guru.thomasweber.devagent.model.BudgetSnapshot;
 import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.CostUpdatedEvent;
 import guru.thomasweber.devagent.model.LessonRetrospective;
+import guru.thomasweber.devagent.model.ModelCost;
 import guru.thomasweber.devagent.model.ModelCostEstimator;
 import guru.thomasweber.devagent.model.PostMortemVerdict;
 import guru.thomasweber.devagent.model.ProjectId;
@@ -27,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -593,5 +597,52 @@ class RetrospectiveDistillationServiceTest {
         assertThatThrownBy(() -> service.distill(request))
             .isSameAs(artifactEx)
             .satisfies(ex -> assertThat(ex.getSuppressed()).containsExactly(emissionEx));
+    }
+
+    @Test
+    @DisplayName("Given artifact write fails and cost emission throws BudgetExceededException - when distill runs - then promotes BudgetExceededException with artifact failure suppressed")
+    void givenArtifactFailsAndEmissionHitsBudgetCeiling_whenDistill_thenPromotesBudgetExceeded() {
+        ArchitectGatekeeper gatekeeper = mock(ArchitectGatekeeper.class);
+        GitWorktreeService gitWorktreeService = mock(GitWorktreeService.class);
+        RetrospectiveArtifactStore artifactStore = mock(RetrospectiveArtifactStore.class);
+        when(gitWorktreeService.computeDiffBetween(tempDir, "sha-1", "sha-2")).thenReturn("+ diff");
+        when(gitWorktreeService.listChangedFilesBetween(tempDir, "sha-1", "sha-2")).thenReturn(List.of("App.java"));
+        when(gatekeeper.conductPostMortem(anyString(), anyString(), anyString())).thenAnswer(_ -> {
+            LlmTelemetryRecorder.capture(ChatResponse.builder()
+                .aiMessage(AiMessage.from("ok"))
+                .modelName("claude-sonnet-4-6")
+                .tokenUsage(new TokenUsage(350, 90))
+                .build());
+            return PostMortemVerdictMother.noRule();
+        });
+        when(artifactStore.readExistingLearnedRules(any(), anyString())).thenReturn("");
+        SecurityException artifactEx = new SecurityException("symlink lesson target");
+        when(artifactStore.writeLessonMarkdown(any(), anyString(), anyString(), anyString())).thenThrow(artifactEx);
+        BudgetSnapshot snapshot = BudgetSnapshot.evaluate(
+            TaskId.of("TASK-512"),
+            ModelCost.of(440L, new BigDecimal("5.00")),
+            new BigDecimal("1.00"),
+            1000L
+        );
+        BudgetExceededException budgetEx = new BudgetExceededException(snapshot);
+        @SuppressWarnings("unchecked")
+        Event<UiEvent> failingEvents = mock(Event.class);
+        doThrow(budgetEx).when(failingEvents).fire(any());
+
+        RetrospectiveDistillationService service = new RetrospectiveDistillationService(
+            gatekeeper, gitWorktreeService, artifactStore, failingEvents
+        );
+        RetrospectiveDistillationService.DistillationRequest request = baseRequest(
+            "TASK-512", configLoader.loadFromYaml("").learning()
+        )
+            .taskRunId(12L)
+            .firstCandidateSha(CommitSha.of("sha-1"))
+            .finalCommitSha(CommitSha.of("sha-2"))
+            .internalReviewTurns(1)
+            .build();
+
+        assertThatThrownBy(() -> service.distill(request))
+            .isSameAs(budgetEx)
+            .satisfies(ex -> assertThat(ex.getSuppressed()).containsExactly(artifactEx));
     }
 }

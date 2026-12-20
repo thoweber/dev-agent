@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 class TelemetryChatModelListenerTest {
 
@@ -63,7 +64,8 @@ class TelemetryChatModelListenerTest {
             .tokenUsage(new TokenUsage(10, 5))
             .build();
 
-        listener.onResponse(new ChatModelResponseContext(response, request, ModelProvider.OTHER, Map.of()));
+        assertThatCode(() -> listener.onResponse(new ChatModelResponseContext(response, request, ModelProvider.OTHER, Map.of())))
+            .doesNotThrowAnyException();
     }
 
     @Test

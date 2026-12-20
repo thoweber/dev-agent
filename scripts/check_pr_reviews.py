@@ -18,6 +18,8 @@ Usage:
 """
 
 CODERABBIT_FREE_TIER_MAX_FILES = 100
+CODERABBIT_RATE_LIMIT_MARKER = "rate limited by coderabbit.ai"
+CODERABBIT_SKIP_REVIEW_MARKER = "skip review by coderabbit.ai"
 
 import argparse
 import json
@@ -111,31 +113,19 @@ def is_coderabbit_status_comment(user: str, body: str) -> bool:
     return any(marker in body for marker in status_markers)
 
 
-def check_coderabbit_progress(owner: str, repo: str, pr_num: int) -> Dict[str, Any]:
-    """Inspect top-level issue comments to see if CodeRabbit is actively running."""
-    endpoint = f"repos/{owner}/{repo}/issues/{pr_num}/comments"
-    code, out, err = run_gh_cmd(["api", "--paginate", endpoint])
-    if code != 0 or not out:
-        return {"in_progress": None, "status": "Unknown (API call failed)", "run_id": None}
+def _extract_rate_limit_reset(body: str) -> Optional[str]:
+    """Extract CodeRabbit rate-limit cooldown hint when present."""
+    match = re.search(r"Next included review available in\s+([^.\n*]+)", body, re.IGNORECASE)
+    if match:
+        return match.group(1).strip()
+    wait_match = re.search(r"Please wait\s+\*\*([^*]+)\*\*", body, re.IGNORECASE)
+    if wait_match:
+        return wait_match.group(1).strip()
+    return None
 
-    comments = []
-    decoder = json.JSONDecoder()
-    raw = out.strip()
-    idx = 0
-    while idx < len(raw):
-        sub = raw[idx:].lstrip()
-        if not sub:
-            break
-        try:
-            obj, offset = decoder.raw_decode(sub)
-            if isinstance(obj, list):
-                comments.extend(obj)
-            elif isinstance(obj, dict):
-                comments.append(obj)
-            idx += (len(raw[idx:]) - len(sub)) + offset
-        except json.JSONDecodeError:
-            return {"in_progress": None, "status": "Invalid JSON from GitHub API", "run_id": None}
 
+def _classify_coderabbit_comments(comments: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Classify the latest CodeRabbit status comment into progress/rate-limit/skip/completed."""
     for c in reversed(comments):
         user = (c.get("user") or {}).get("login", "")
         body = c.get("body", "")
@@ -145,23 +135,90 @@ def check_coderabbit_progress(owner: str, repo: str, pr_num: int) -> Dict[str, A
         run_id_match = re.search(r"(?:\*\*)?Run ID(?:\*\*)?:\s*`([a-f0-9-]+)`", body)
         run_id = run_id_match.group(1) if run_id_match else None
         updated_at = c.get("updated_at")
+        lower_body = body.lower()
 
-        if "Currently processing new changes in this PR" in body or "review in progress" in body.lower():
+        if "currently processing new changes in this pr" in lower_body or "review in progress" in lower_body:
             return {
                 "in_progress": True,
+                "state": "in_progress",
+                "rate_limited": False,
+                "reset_in": None,
                 "status": "Review in progress by CodeRabbit",
                 "run_id": run_id,
                 "updated_at": updated_at,
             }
-        else:
+        if CODERABBIT_RATE_LIMIT_MARKER in lower_body or "review limit reached" in lower_body:
+            reset_in = _extract_rate_limit_reset(body)
+            status = (
+                f"Review rate limited by CodeRabbit (next available in {reset_in})"
+                if reset_in
+                else "Review rate limited by CodeRabbit"
+            )
             return {
                 "in_progress": False,
-                "status": "Review completed",
+                "state": "rate_limited",
+                "rate_limited": True,
+                "reset_in": reset_in,
+                "status": status,
                 "run_id": run_id,
                 "updated_at": updated_at,
             }
+        if CODERABBIT_SKIP_REVIEW_MARKER in lower_body:
+            return {
+                "in_progress": False,
+                "state": "skipped",
+                "rate_limited": False,
+                "reset_in": None,
+                "status": "Review skipped by CodeRabbit",
+                "run_id": run_id,
+                "updated_at": updated_at,
+            }
+        return {
+            "in_progress": False,
+            "state": "completed",
+            "rate_limited": False,
+            "reset_in": None,
+            "status": "Review completed",
+            "run_id": run_id,
+            "updated_at": updated_at,
+        }
 
-    return {"in_progress": False, "status": "No CodeRabbit review comment found", "run_id": None}
+    return {
+        "in_progress": False,
+        "state": "missing",
+        "rate_limited": False,
+        "reset_in": None,
+        "status": "No CodeRabbit review comment found",
+        "run_id": None,
+    }
+
+
+def check_coderabbit_progress(owner: str, repo: str, pr_num: int) -> Dict[str, Any]:
+    """Inspect top-level issue comments to see if CodeRabbit is running, rate-limited, skipped, or done."""
+    endpoint = f"repos/{owner}/{repo}/issues/{pr_num}/comments"
+    code, out, err = run_gh_cmd(["api", "--paginate", endpoint])
+    if code != 0 or not out:
+        return {
+            "in_progress": None,
+            "state": "unknown",
+            "rate_limited": False,
+            "reset_in": None,
+            "status": "Unknown (API call failed)",
+            "run_id": None,
+        }
+
+    comments = _parse_gh_json_stream(out)
+    if comments is None:
+        return {
+            "in_progress": None,
+            "state": "unknown",
+            "rate_limited": False,
+            "reset_in": None,
+            "status": "Invalid JSON from GitHub API",
+            "run_id": None,
+        }
+
+    return _classify_coderabbit_comments(comments)
 
 
 def _parse_gh_json_stream(raw: str) -> Optional[List[Dict[str, Any]]]:
@@ -206,19 +263,24 @@ def check_coderabbit_check_run(owner: str, repo: str, head_sha: str) -> Dict[str
     }
 
 
-def _has_trigger_comment_since(owner: str, repo: str, pr_num: int, since_iso: str) -> bool:
+def _inspect_issue_comments_for_trigger(
+    owner: str, repo: str, pr_num: int, since_iso: str
+) -> Tuple[bool, Dict[str, Any]]:
     code, out, _ = run_gh_cmd(["api", "--paginate", f"repos/{owner}/{repo}/issues/{pr_num}/comments"])
     if code != 0 or not out:
-        return False
+        return False, {"state": "unknown", "rate_limited": False, "reset_in": None}
     comments = _parse_gh_json_stream(out)
     if comments is None:
-        return False
+        return False, {"state": "unknown", "rate_limited": False, "reset_in": None}
+    progress = _classify_coderabbit_comments(comments)
+    has_trigger = False
     for comment in comments:
         body = (comment.get("body") or "").lower()
         created_at = comment.get("created_at") or ""
         if "@coderabbitai review" in body and (not since_iso or created_at >= since_iso):
-            return True
-    return False
+            has_trigger = True
+            break
+    return has_trigger, progress
 
 
 def evaluate_coderabbit_trigger(
@@ -244,6 +306,7 @@ def evaluate_coderabbit_trigger(
         return {
             "should_trigger": False,
             "triggered": False,
+            "rate_limited": False,
             "head_sha": head_sha,
             "changed_files": changed_files,
             "reason": f"PR has {changed_files} changed files (>= {max_files} free-tier limit); split or review incrementally",
@@ -257,6 +320,7 @@ def evaluate_coderabbit_trigger(
             return {
                 "should_trigger": False,
                 "triggered": False,
+                "rate_limited": False,
                 "head_sha": head_sha,
                 "changed_files": changed_files,
                 "check_run": check_run,
@@ -266,6 +330,7 @@ def evaluate_coderabbit_trigger(
             return {
                 "should_trigger": False,
                 "triggered": False,
+                "rate_limited": False,
                 "head_sha": head_sha,
                 "changed_files": changed_files,
                 "check_run": check_run,
@@ -277,10 +342,32 @@ def evaluate_coderabbit_trigger(
     if c_code == 0 and c_out:
         commit_date = c_out.strip()
 
-    if _has_trigger_comment_since(owner, repo, pr_num, commit_date):
+    has_trigger, progress = _inspect_issue_comments_for_trigger(owner, repo, pr_num, commit_date)
+    if progress.get("rate_limited"):
+        reset_in = progress.get("reset_in")
+        updated_at = progress.get("updated_at") or ""
+        if not commit_date or not updated_at or updated_at >= commit_date:
+            reason = (
+                f"CodeRabbit rate limit reached; next included review available in {reset_in}"
+                if reset_in
+                else "CodeRabbit rate limit reached; wait for free-tier quota reset before retrying"
+            )
+            return {
+                "should_trigger": False,
+                "triggered": False,
+                "rate_limited": True,
+                "reset_in": reset_in,
+                "head_sha": head_sha,
+                "changed_files": changed_files,
+                "check_run": check_run,
+                "reason": reason,
+            }
+
+    if has_trigger:
         return {
             "should_trigger": False,
             "triggered": False,
+            "rate_limited": False,
             "head_sha": head_sha,
             "changed_files": changed_files,
             "check_run": check_run,
@@ -295,6 +382,7 @@ def evaluate_coderabbit_trigger(
     return {
         "should_trigger": True,
         "triggered": False,
+        "rate_limited": False,
         "head_sha": head_sha,
         "changed_files": changed_files,
         "check_run": check_run,

@@ -44,7 +44,7 @@ public final class LlmTelemetryRecorder {
         if (!ACTIVE_SCOPE.isBound()) {
             return;
         }
-        ACTIVE_SCOPE.get().record(response);
+        ACTIVE_SCOPE.get().recordResponse(response);
     }
 
     public static <T> T captureAround(Consumer<Optional<TokenTelemetry>> onComplete, Supplier<T> action) {
@@ -177,7 +177,7 @@ public final class LlmTelemetryRecorder {
         private final AtomicReference<@Nullable TokenTelemetry> current = new AtomicReference<>();
         private final AtomicReference<@Nullable ChatResponse> lastResponse = new AtomicReference<>();
 
-        private void record(ChatResponse response) {
+        private void recordResponse(ChatResponse response) {
             ChatResponse previous = lastResponse.getAndSet(response);
             if (previous == response) {
                 return;

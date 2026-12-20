@@ -655,6 +655,101 @@ Fix old bug
         self.assertFalse(deduped["should_trigger"])
         self.assertIn("already posted", deduped["reason"])
 
+    @patch("check_pr_reviews.run_gh_cmd")
+    def test_check_coderabbit_progress_rate_limited(self, mock_gh):
+        comment = {
+            "user": {"login": "coderabbitai[bot]"},
+            "body": (
+                "<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n"
+                "> ## Review limit reached\n"
+                "> **Next included review available in 39 minutes.**\n"
+                "Run ID: `395cc094-0ece-450a-b222-711c03cc9443`"
+            ),
+            "updated_at": "2026-12-20T22:52:48Z",
+        }
+        mock_gh.return_value = (0, json.dumps([comment]), "")
+
+        progress = check_pr_reviews.check_coderabbit_progress("owner", "repo", 42)
+        self.assertFalse(progress["in_progress"])
+        self.assertTrue(progress["rate_limited"])
+        self.assertEqual(progress["state"], "rate_limited")
+        self.assertEqual(progress["reset_in"], "39 minutes")
+        self.assertIn("rate limited", progress["status"].lower())
+
+    @patch("check_pr_reviews.run_gh_cmd")
+    def test_check_coderabbit_progress_skipped(self, mock_gh):
+        comment = {
+            "user": {"login": "coderabbitai[bot]"},
+            "body": (
+                "<!-- This is an auto-generated comment: skip review by coderabbit.ai -->\n"
+                "This repository does not receive automatic reviews because it has fewer than 10 stars."
+            ),
+            "updated_at": "2026-12-20T22:50:13Z",
+        }
+        mock_gh.return_value = (0, json.dumps([comment]), "")
+
+        progress = check_pr_reviews.check_coderabbit_progress("owner", "repo", 42)
+        self.assertFalse(progress["in_progress"])
+        self.assertFalse(progress["rate_limited"])
+        self.assertEqual(progress["state"], "skipped")
+        self.assertIn("skipped", progress["status"].lower())
+
+    def test_evaluate_trigger_blocks_when_rate_limited(self):
+        rate_limited_comment = json.dumps([
+            {
+                "user": {"login": "coderabbitai[bot]"},
+                "body": (
+                    "<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n"
+                    "> ## Review limit reached\n"
+                    "> **Next included review available in 39 minutes.**"
+                ),
+                "created_at": "2026-12-20T22:50:13Z",
+                "updated_at": "2026-12-20T22:52:48Z",
+            }
+        ])
+        with patch.object(
+            check_pr_reviews,
+            "run_gh_cmd",
+            side_effect=[
+                (0, '{"headRefOid":"abc123","changedFiles":14}', ""),
+                (0, '{"check_runs":[{"name":"CodeRabbit","status":"completed","conclusion":"skipped","output":{}}]}', ""),
+                (0, "2026-12-20T22:50:00Z", ""),
+                (0, rate_limited_comment, ""),
+            ],
+        ):
+            result = check_pr_reviews.evaluate_coderabbit_trigger("o", "r", 42)
+        self.assertFalse(result["should_trigger"])
+        self.assertTrue(result["rate_limited"])
+        self.assertEqual(result["reset_in"], "39 minutes")
+        self.assertIn("rate limit", result["reason"].lower())
+
+    def test_evaluate_trigger_ignores_stale_rate_limit_from_older_commit(self):
+        stale_rate_limit = json.dumps([
+            {
+                "user": {"login": "coderabbitai[bot]"},
+                "body": (
+                    "<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n"
+                    "> ## Review limit reached\n"
+                    "> **Next included review available in 5 minutes.**"
+                ),
+                "created_at": "2026-12-20T20:00:00Z",
+                "updated_at": "2026-12-20T20:01:00Z",
+            }
+        ])
+        with patch.object(
+            check_pr_reviews,
+            "run_gh_cmd",
+            side_effect=[
+                (0, '{"headRefOid":"def456","changedFiles":14}', ""),
+                (0, '{"check_runs":[{"name":"CodeRabbit","status":"completed","conclusion":"skipped","output":{}}]}', ""),
+                (0, "2026-12-20T22:50:00Z", ""),
+                (0, stale_rate_limit, ""),
+            ],
+        ):
+            result = check_pr_reviews.evaluate_coderabbit_trigger("o", "r", 42)
+        self.assertTrue(result["should_trigger"])
+        self.assertFalse(result["rate_limited"])
+
 
 if __name__ == "__main__":
     unittest.main()

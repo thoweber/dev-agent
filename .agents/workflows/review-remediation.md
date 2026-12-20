@@ -128,15 +128,16 @@ Before pushing any commit, verify that all local checks pass in accordance with 
      ./scripts/check_pr_reviews.py --trigger-if-needed
      ```
      * If `changedFiles >= 100`, do **NOT** trigger `@coderabbitai review` — stop and advise the maintainer to split the PR or review incrementally.
+     * If the latest CodeRabbit summary comment reports a **rate limit** (`rate limited by coderabbit.ai` / `Review limit reached`), do **NOT** re-trigger `@coderabbitai review` — report the reset window (e.g. `Next included review available in 39 minutes.`) and either wait until reset or hand off clearly noting that CodeRabbit is rate-limited.
      * If the CodeRabbit Check Run is `queued`, `in_progress`, or `completed` (`success`/`neutral`), do **NOT** trigger.
-     * If no Check Run exists or `conclusion == "skipped"`, the script posts `@coderabbitai review` **at most once per `<HEAD_SHA>`**.
+     * If no Check Run exists or `conclusion == "skipped"` (and not rate-limited), the script posts `@coderabbitai review` **at most once per `<HEAD_SHA>`**.
 
-   To determine when CodeRabbit has finished its review, use one of the two canonical detection methods:
+   To determine when CodeRabbit has finished its review (or hit a limit/skip), use one of the two canonical detection methods:
 
    **Method A: GitHub Check Runs API (Recommended)**  
    CodeRabbit registers a Check Run on `<HEAD_SHA>` with `name == "CodeRabbit"`.
    * **In-Progress**: `status: "queued"` or `"in_progress"`
-   * **Completed**: `status: "completed"`, `conclusion: "success"` or `"neutral"` (or `"skipped"` if blocked by rate limit or `< 100` file limit)
+   * **Completed**: `status: "completed"`, `conclusion: "success"` or `"neutral"` (or `"skipped"` if blocked by repository eligibility, rate limit, or `< 100` file limit — run `./scripts/check_pr_reviews.py --check-status` to distinguish `skipped` vs `rate_limited`)
 
    ```bash
    HEAD_SHA=$(git rev-parse HEAD)
@@ -160,15 +161,12 @@ Before pushing any commit, verify that all local checks pass in accordance with 
    **Method B: Top-Level PR Comment Marker Inspection**  
    CodeRabbit maintains a top-level summary comment in `/issues/<PR_ID>/comments`.
    * **In-Progress**: The comment body contains `<!-- This is an auto-generated comment: review in progress by coderabbit.ai -->` and `Currently processing new changes in this PR`.
+   * **Rate-Limited**: The comment body contains `<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->` or `Review limit reached` (check `Next included review available in ...`). Stop retrying and report the cooldown window.
+   * **Skipped**: The comment body contains `<!-- This is an auto-generated comment: skip review by coderabbit.ai -->` (e.g., automatic reviews disabled on repos with `< 10` stars).
    * **Completed**: The in-progress marker is removed and replaced with `<!-- recent_review_start -->` and the review summary.
 
    ```bash
-   IN_PROGRESS=$(gh api "repos/{owner}/{repo}/issues/<PR_ID>/comments" \
-     --jq '[.[] | select(.user.login == "coderabbitai[bot]")][-1].body' | grep -c "review in progress" || true)
-
-   if [ "$IN_PROGRESS" -eq 0 ]; then
-     echo "CodeRabbit has finished processing the PR summary comment."
-   fi
+   ./scripts/check_pr_reviews.py --check-status
    ```
 
 6. Autonomous Loop Termination or Re-Ingestion:  
