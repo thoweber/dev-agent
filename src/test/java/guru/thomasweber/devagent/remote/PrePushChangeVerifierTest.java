@@ -177,15 +177,6 @@ class PrePushChangeVerifierTest {
             return GateVerdictMother.approved();
         });
         RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
-        PrePushChangeVerifier verifier = new PrePushChangeVerifier(
-            buildService,
-            gatekeeper,
-            mock(PreCommitGateService.class),
-            gitWorktreeService,
-            new SecretRedactionFilter(),
-            uiEvents
-        );
-        when(buildService.hasApplicableBuildSystem(tempDir)).thenReturn(false);
         PrePushChangeVerifier.VerificationRequest request = PrePushChangeVerifier.VerificationRequest.builder()
             .worktreePath(tempDir)
             .targetDir(TargetDir.DEFAULT)
