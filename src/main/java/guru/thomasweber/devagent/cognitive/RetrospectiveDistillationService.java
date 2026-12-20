@@ -2,6 +2,7 @@ package guru.thomasweber.devagent.cognitive;
 
 import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
+import guru.thomasweber.devagent.model.CognitivePhase;
 import guru.thomasweber.devagent.model.CommitSha;
 import guru.thomasweber.devagent.model.LessonRetrospective;
 import guru.thomasweber.devagent.model.ModelCostEstimator;
@@ -9,10 +10,12 @@ import guru.thomasweber.devagent.model.PostMortemVerdict;
 import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.RuleOutcome;
 import guru.thomasweber.devagent.model.TaskId;
+import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
 import guru.thomasweber.devagent.workspace.RetrospectiveArtifactStore;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Event;
 import jakarta.inject.Inject;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
@@ -27,6 +30,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static java.util.Objects.nonNull;
 
 /**
  * Executes the unified pre-push + post-push retrospective learning pipeline (ADR-017):
@@ -42,8 +49,21 @@ public class RetrospectiveDistillationService {
     private final ArchitectGatekeeper architectGatekeeper;
     private final GitWorktreeService gitWorktreeService;
     private final RetrospectiveArtifactStore artifactStore;
+    private final @Nullable Event<UiEvent> uiEvents;
 
     @Inject
+    public RetrospectiveDistillationService(
+        ArchitectGatekeeper architectGatekeeper,
+        GitWorktreeService gitWorktreeService,
+        RetrospectiveArtifactStore artifactStore,
+        Event<UiEvent> uiEvents
+    ) {
+        this.architectGatekeeper = architectGatekeeper;
+        this.gitWorktreeService = gitWorktreeService;
+        this.artifactStore = artifactStore;
+        this.uiEvents = uiEvents;
+    }
+
     public RetrospectiveDistillationService(
         ArchitectGatekeeper architectGatekeeper,
         GitWorktreeService gitWorktreeService,
@@ -52,6 +72,7 @@ public class RetrospectiveDistillationService {
         this.architectGatekeeper = architectGatekeeper;
         this.gitWorktreeService = gitWorktreeService;
         this.artifactStore = artifactStore;
+        this.uiEvents = null;
     }
 
     public RetrospectiveDistillationService(
@@ -176,18 +197,32 @@ public class RetrospectiveDistillationService {
         String lessonsDirRel = DevAgentConfigLoader.normalizeLessonsDir(request.config().lessonsDir());
         String existingLearnedRules = artifactStore.readExistingLearnedRules(request.repoRoot(), learnedDirRel);
 
-        LlmTelemetryRecorder.startCapture();
-        PostMortemVerdict verdict;
-        Optional<LlmTelemetryRecorder.TokenTelemetry> telemetryOpt;
-        try {
-            verdict = Objects.requireNonNullElseGet(
-                architectGatekeeper.conductPostMortem(diff, dossier, existingLearnedRules),
-                () -> fallbackVerdict(request.taskId(), dossier)
-            );
-            telemetryOpt = LlmTelemetryRecorder.consumeCapture();
-        } finally {
-            LlmTelemetryRecorder.clear();
-        }
+        AtomicReference<LlmTelemetryRecorder.TokenTelemetry> capturedTelemetry = new AtomicReference<>();
+        AtomicBoolean failed = new AtomicBoolean(false);
+        PostMortemVerdict verdict = LlmTelemetryRecorder.captureAround(
+            telemetryOpt -> {
+                if (telemetryOpt.isPresent()) {
+                    LlmTelemetryRecorder.TokenTelemetry telemetry = telemetryOpt.get();
+                    capturedTelemetry.set(telemetry);
+                    if (failed.get() && nonNull(uiEvents)) {
+                        LlmTelemetryRecorder.emitCostEvent(
+                            request.taskId(), CognitivePhase.RETROSPECTIVE, DEFAULT_MODEL_NAME, telemetry, uiEvents
+                        );
+                    }
+                }
+            },
+            () -> {
+                try {
+                    return Objects.requireNonNullElseGet(
+                        architectGatekeeper.conductPostMortem(diff, dossier, existingLearnedRules),
+                        () -> fallbackVerdict(request.taskId(), dossier)
+                    );
+                } catch (Throwable ex) {
+                    failed.set(true);
+                    throw ex;
+                }
+            }
+        );
 
         String safeTaskId = request.taskId().value();
         String lessonMd = RetrospectiveMarkdownRenderer.renderLessonMarkdown(safeTaskId, verdict, dossier);
@@ -199,8 +234,9 @@ public class RetrospectiveDistillationService {
         LessonRetrospective retro = buildRetrospective(
             request, commits, verdict, changedFiles, sanitizedSlug, lessonRelPath.orElse(""), now
         );
-        LlmTelemetryRecorder.TokenTelemetry telemetry = telemetryOpt.orElse(
-            new LlmTelemetryRecorder.TokenTelemetry(DEFAULT_MODEL_NAME, 0, 0)
+        LlmTelemetryRecorder.TokenTelemetry telemetry = Objects.requireNonNullElseGet(
+            capturedTelemetry.get(),
+            () -> new LlmTelemetryRecorder.TokenTelemetry(DEFAULT_MODEL_NAME, 0, 0)
         );
         return buildCompletedOutcome(retro, telemetry);
     }

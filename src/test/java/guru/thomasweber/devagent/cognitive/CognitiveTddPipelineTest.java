@@ -944,4 +944,90 @@ class CognitiveTddPipelineTest {
         assertThat(result.succeeded()).isFalse();
         assertThat(result.approvedPlanJson()).isEqualTo("{}");
     }
+
+    @Test
+    @DisplayName("Given ArchitectGatekeeper throws after capturing tokens - when executed - then emits GATEKEEPER cost and preserves exception")
+    void givenGatekeeperThrowsAfterCapture_whenExecuted_thenEmitsCostAndRethrows() throws IOException {
+        Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-118"));
+        FullStackPlannerAiService planner = mock(FullStackPlannerAiService.class);
+        FullStackCodeSynthesizerAiService coder = mock(FullStackCodeSynthesizerAiService.class);
+        ArchitectGatekeeper gatekeeper = mock(ArchitectGatekeeper.class);
+        PreCommitGateService preCommitGate = mock(PreCommitGateService.class);
+        BackendBuildService buildService = mock(BackendBuildService.class);
+        GitWorktreeService gitService = mock(GitWorktreeService.class);
+        RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
+
+        when(planner.draftPlan(anyString(), anyString(), anyString(), anyString())).thenReturn(ImplementationPlanMother.simple());
+        when(coder.executeImplementationStep(anyString(), anyString(), anyString(), anyString(), anyString())).thenReturn("ok");
+        when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(false);
+        when(gitService.computeDiffAgainstBase(worktreeDir, "base-sha")).thenReturn("+ code");
+        when(preCommitGate.evaluate(eq("TASK-118"), eq(worktreeDir), anyString(), any(), eq(false)))
+            .thenReturn(PreCommitGateService.PreCommitGateResult.builder().passed(true).summary("ok").build());
+        when(gatekeeper.evaluate(anyString(), anyList())).thenAnswer(_ -> {
+            LlmTelemetryRecorder.capture(ChatResponse.builder()
+                .aiMessage(AiMessage.from("partial"))
+                .modelName("gemini-2.5-flash")
+                .tokenUsage(new TokenUsage(300, 80))
+                .build());
+            throw new IllegalStateException("gatekeeper outage");
+        });
+
+        CognitiveTddPipeline pipeline = newPipeline(
+            planner, coder, gatekeeper, preCommitGate, buildService, gitService,
+            mock(LoopCircuitBreaker.class), uiEvents, JacksonTestFixture.objectMapper()
+        );
+        CognitiveTddPipeline.PipelineRequest req = baseRequest("TASK-118", worktreeDir, configLoader.loadFromYaml("")).build();
+        CognitiveExecutionResult result = pipeline.execute(req);
+
+        assertThat(result.succeeded()).isFalse();
+        assertThat(result.summaryMessage()).isEqualTo("gatekeeper outage");
+
+        assertThat(uiEvents.events())
+            .filteredOn(CostUpdatedEvent.class::isInstance)
+            .map(CostUpdatedEvent.class::cast)
+            .anySatisfy(e -> {
+                assertThat(e.cognitivePhase()).isEqualTo(CognitivePhase.GATEKEEPER);
+                assertThat(e.promptTokens()).isEqualTo(300);
+                assertThat(e.completionTokens()).isEqualTo(80);
+                assertThat(e.cacheHit()).isFalse();
+            });
+    }
+
+    @Test
+    @DisplayName("Given ArchitectGatekeeper returns without capturing tokens - when executed - then emits cacheHit GATEKEEPER cost event")
+    void givenGatekeeperCacheHit_whenExecuted_thenEmitsCacheHitCostEvent() throws IOException {
+        Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-119"));
+        FullStackPlannerAiService planner = mock(FullStackPlannerAiService.class);
+        FullStackCodeSynthesizerAiService coder = mock(FullStackCodeSynthesizerAiService.class);
+        ArchitectGatekeeper gatekeeper = mock(ArchitectGatekeeper.class);
+        PreCommitGateService preCommitGate = mock(PreCommitGateService.class);
+        BackendBuildService buildService = mock(BackendBuildService.class);
+        GitWorktreeService gitService = mock(GitWorktreeService.class);
+        RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
+
+        when(planner.draftPlan(anyString(), anyString(), anyString(), anyString())).thenReturn(ImplementationPlanMother.simple());
+        when(coder.executeImplementationStep(anyString(), anyString(), anyString(), anyString(), anyString())).thenReturn("ok");
+        when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(false);
+        when(gitService.computeDiffAgainstBase(worktreeDir, "base-sha")).thenReturn("+ code");
+        when(preCommitGate.evaluate(eq("TASK-119"), eq(worktreeDir), anyString(), any(), eq(false)))
+            .thenReturn(PreCommitGateService.PreCommitGateResult.builder().passed(true).summary("ok").build());
+        when(gitService.createCandidateSnapshot(worktreeDir)).thenReturn("cand");
+        when(gatekeeper.evaluate(anyString(), anyList())).thenReturn(GateVerdictMother.approved());
+
+        CognitiveTddPipeline pipeline = newPipeline(
+            planner, coder, gatekeeper, preCommitGate, buildService, gitService,
+            mock(LoopCircuitBreaker.class), uiEvents, JacksonTestFixture.objectMapper()
+        );
+
+        CognitiveExecutionResult result = pipeline.execute(baseRequest("TASK-119", worktreeDir, configLoader.loadFromYaml("")).build());
+
+        assertThat(result.succeeded()).isTrue();
+        assertThat(uiEvents.events())
+            .filteredOn(CostUpdatedEvent.class::isInstance)
+            .map(CostUpdatedEvent.class::cast)
+            .anySatisfy(e -> {
+                assertThat(e.cognitivePhase()).isEqualTo(CognitivePhase.GATEKEEPER);
+                assertThat(e.cacheHit()).isTrue();
+            });
+    }
 }

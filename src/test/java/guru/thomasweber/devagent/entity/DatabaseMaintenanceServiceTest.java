@@ -15,6 +15,7 @@ import java.sql.Statement;
 import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mockStatic;
 
 class DatabaseMaintenanceServiceTest {
@@ -83,11 +84,57 @@ class DatabaseMaintenanceServiceTest {
         }
         DatabaseHealthReport report = service.maintain(dbFile, Duration.ofDays(7), 0L);
         assertThat(report.compacted()).isTrue();
+        assertThat(report.status()).isEqualTo(DatabaseHealthReport.HealthStatus.OK);
         assertThat(report.summary()).contains("compacted from");
-
-        DatabaseHealthReport failedCompact = service.maintain(tempDir.resolve("small.mv.db"), Duration.ofDays(7), 0L);
-        assertThat(failedCompact.compacted()).isFalse();
         assertThat(service.compactNow(tempDir.resolve("absent-now.mv.db"))).isFalse();
+    }
+
+    @Test
+    @DisplayName("Given corrupt existing H2 file and non-.mv.db suffix - when maintaining - then reports compaction failed with WARN status")
+    void testRealCompactionFailureAndNonMvDbSuffix() throws IOException {
+        DatabaseMaintenanceService service = new DatabaseMaintenanceService();
+        Path corruptDb = tempDir.resolve("corrupt.mv.db");
+        Files.writeString(corruptDb, "not-a-valid-h2-database-header");
+
+        DatabaseHealthReport failed = service.maintain(corruptDb, Duration.ofDays(7), 0L);
+        assertThat(failed.compacted()).isFalse();
+        assertThat(failed.status()).isEqualTo(DatabaseHealthReport.HealthStatus.WARN);
+        assertThat(failed.error()).isNotBlank();
+        assertThat(failed.summary()).contains("compaction failed");
+
+        Path noSuffix = tempDir.resolve("custom-no-suffix");
+        Files.writeString(noSuffix, "not-a-valid-h2-database-header");
+        assertThat(service.maintain(noSuffix, Duration.ofDays(7), 0L).status())
+            .isEqualTo(DatabaseHealthReport.HealthStatus.WARN);
+    }
+
+    @Test
+    @DisplayName("Given DB file at or above compaction threshold - when inspectFileOnly runs - then marks WARN")
+    void testInspectFileOnlyThresholdWarn() throws IOException {
+        DatabaseMaintenanceService service = new DatabaseMaintenanceService();
+        Path dbFile = tempDir.resolve("big.mv.db");
+        Files.write(dbFile, new byte[16]);
+
+        try (MockedStatic<Files> filesMock = mockStatic(Files.class)) {
+            filesMock.when(() -> Files.exists(dbFile)).thenReturn(true);
+            filesMock.when(() -> Files.size(dbFile)).thenReturn(DatabaseMaintenanceService.COMPACTION_THRESHOLD_BYTES);
+
+            DatabaseHealthReport report = service.inspectFileOnly(dbFile);
+            assertThat(report.status()).isEqualTo(DatabaseHealthReport.HealthStatus.WARN);
+            assertThat(report.summary()).contains("exceeds compaction threshold");
+        }
+    }
+
+    @Test
+    @DisplayName("Given dbFile path containing semicolon - when compacting - then rejects before opening JDBC")
+    void testRejectsSemicolonInDbPath() throws IOException {
+        DatabaseMaintenanceService service = new DatabaseMaintenanceService();
+        Path injected = tempDir.resolve("evil;INIT=RUNSCRIPT.mv.db");
+        Files.writeString(injected, "data");
+
+        assertThatThrownBy(() -> service.compactNow(injected))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining(";");
     }
 
     @Test

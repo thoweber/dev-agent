@@ -7,6 +7,7 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -47,15 +48,15 @@ public class OrphanWorktreePruner {
         this.subprocessExecutor = subprocessExecutor;
     }
 
-    public List<String> findOrphans(Path repoRoot) {
+    public List<TaskId> findOrphans(Path repoRoot) {
         return scan(repoRoot, false);
     }
 
-    public List<String> pruneOrphans(Path repoRoot) {
+    public List<TaskId> pruneOrphans(Path repoRoot) {
         return scan(repoRoot, true);
     }
 
-    private List<String> scan(Path repoRoot, boolean applyFix) {
+    private List<TaskId> scan(Path repoRoot, boolean applyFix) {
         WorktreeLayout layout = WorktreeLayout.forRoot(repoRoot);
         Path worktreesRoot = layout.worktreesRoot();
         WorktreeLayout.validateNoSymlinks(layout.repoRoot(), worktreesRoot);
@@ -63,7 +64,8 @@ public class OrphanWorktreePruner {
             return List.of();
         }
 
-        List<String> orphans = new ArrayList<>();
+        List<TaskId> orphans = new ArrayList<>();
+        RuntimeException primaryFailure = null;
         try (Stream<Path> entries = Files.list(worktreesRoot)) {
             for (Path candidate : entries.toList()) {
                 inspectCandidate(repoRoot, layout, candidate, applyFix).ifPresent(orphans::add);
@@ -71,11 +73,15 @@ public class OrphanWorktreePruner {
         } catch (IOException ex) {
             String message = orphans.isEmpty()
                 ? "Failed to scan or prune worktrees directory " + worktreesRoot
-                : "Failed after pruning " + String.join(", ", orphans) + " in " + worktreesRoot;
-            throw new UncheckedIOException(message, ex);
+                : "Failed after pruning " + joinTaskIds(orphans) + " in " + worktreesRoot;
+            primaryFailure = new UncheckedIOException(message, ex);
+            throw primaryFailure;
+        } catch (RuntimeException ex) {
+            primaryFailure = ex;
+            throw ex;
         } finally {
             if (applyFix && !orphans.isEmpty()) {
-                runGitWorktreePrune(repoRoot);
+                runGitWorktreePruneSafely(repoRoot, primaryFailure);
             }
         }
 
@@ -85,12 +91,27 @@ public class OrphanWorktreePruner {
         return List.copyOf(orphans);
     }
 
+    private void runGitWorktreePruneSafely(Path repoRoot, @Nullable RuntimeException primaryFailure) {
+        try {
+            runGitWorktreePrune(repoRoot);
+        } catch (RuntimeException pruneFailure) {
+            if (isNull(primaryFailure)) {
+                throw pruneFailure;
+            }
+            primaryFailure.addSuppressed(pruneFailure);
+        }
+    }
+
     private void runGitWorktreePrune(Path repoRoot) {
         ProcessResult result = subprocessExecutor.execute(List.of("git", "worktree", "prune"), repoRoot, GIT_PRUNE_TIMEOUT);
-        if (nonNull(result) && !result.isSuccess()) {
+        if (!result.isSuccess()) {
             String detail = result.stdErr().isBlank() ? "exit code " + result.exitCode() : result.stdErr().strip();
             throw new IllegalStateException("git worktree prune failed: " + detail);
         }
+    }
+
+    private static String joinTaskIds(List<TaskId> taskIds) {
+        return taskIds.stream().map(TaskId::value).reduce((a, b) -> a + ", " + b).orElse("");
     }
 
     private static boolean hasGitWorktreeMetadata(Path repoRoot) {
@@ -105,7 +126,7 @@ public class OrphanWorktreePruner {
         }
     }
 
-    private Optional<String> inspectCandidate(Path repoRoot, WorktreeLayout layout, Path candidate, boolean applyFix) throws IOException {
+    private Optional<TaskId> inspectCandidate(Path repoRoot, WorktreeLayout layout, Path candidate, boolean applyFix) throws IOException {
         if (Files.isSymbolicLink(candidate)) {
             LOG.warnf("Skipping forbidden symlink in worktrees directory: %s", candidate);
             return Optional.empty();
@@ -126,7 +147,7 @@ public class OrphanWorktreePruner {
         if (applyFix) {
             deleteRecursivelyNoFollow(layout.worktreeDir(taskId));
         }
-        return Optional.of(taskId.value());
+        return Optional.of(taskId);
     }
 
     private boolean isOrphaned(Path repoRoot, TaskId taskId) {

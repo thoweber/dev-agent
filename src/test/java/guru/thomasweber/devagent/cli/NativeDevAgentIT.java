@@ -1,5 +1,8 @@
 package guru.thomasweber.devagent.cli;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import guru.thomasweber.devagent.testutil.JacksonTestFixture;
 import guru.thomasweber.devagent.workspace.ProcessResult;
 import guru.thomasweber.devagent.workspace.SubprocessExecutor;
 import io.quarkus.test.junit.main.LaunchResult;
@@ -80,6 +83,9 @@ class NativeDevAgentIT extends DevAgentIT {
                 if (result.timedOut()) {
                     throw new IllegalStateException("Native binary timed out executing: " + String.join(" ", command));
                 }
+                assertThat(result.exitCode())
+                    .as("Native binary iteration %d failed for %s: %s", i, String.join(" ", command), result.stdErr())
+                    .isZero();
                 lastResult = result;
             }
             long[] sorted = samples.clone();
@@ -171,9 +177,13 @@ class NativeDevAgentIT extends DevAgentIT {
         LaunchResult result = launcher.launch("doctor", "--dir=" + tempDir, "--json");
 
         assertThat(result.exitCode()).isZero();
-        assertThat(result.getOutput().strip())
-            .startsWith("{")
-            .endsWith("}")
-            .contains("\"healthy\":true", "\"checks\"", "\"worktrees\"", "\"database\"");
+        ObjectMapper mapper = JacksonTestFixture.objectMapper();
+        JsonNode root = mapper.readTree(result.getOutput().strip());
+        assertThat(root.path("healthy").asBoolean()).isTrue();
+        assertThat(root.path("fixRequested").asBoolean()).isFalse();
+        assertThat(root.path("checks")).isNotEmpty();
+        List<String> checkNames = new ArrayList<>();
+        root.path("checks").forEach(node -> checkNames.add(node.path("name").asText()));
+        assertThat(checkNames).contains("git", "java", "maven", "worktrees", "database");
     }
 }

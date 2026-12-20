@@ -790,6 +790,73 @@ class FeatureLifecycleCoordinatorTest {
     }
 
     @Test
+    @DisplayName("Given rollback policy and budget breach during post-push retrospective - when executed - then does not reset pushed commits and preserves COMPLETED status")
+    void givenPostPushRetrospectiveBudgetBreachWithRollback_whenExecuted_thenPreservesPushedPrOutcome() throws IOException {
+        Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-BUD-POST"));
+        TaskId taskId = TaskId.of("TASK-BUD-POST");
+        CommitSha baseSha = CommitSha.of("base-sha-post");
+        Files.createDirectories(tempDir.resolve(".agents"));
+        Files.writeString(tempDir.resolve(".agents/dev-agent.yaml"), """
+            agent:
+              budget:
+                max-task-cost-usd: 1.00
+                max-task-tokens: 250000
+                on-limit-exceeded: rollback
+            """);
+        DevAgentConfig config = new DevAgentConfigLoader().loadForWorkspace(tempDir);
+        TaskBudgetTracker budgetTracker = new TaskBudgetTracker(new RecordingCdiEvent<>());
+        BackendBuildService buildService = mock(BackendBuildService.class);
+        when(buildService.hasApplicableBuildSystem(worktreeDir)).thenReturn(false);
+        CognitiveTddPipeline cognitivePipeline = mock(CognitiveTddPipeline.class);
+        when(cognitivePipeline.execute(any())).thenReturn(CognitiveExecutionResult.builder().succeeded(true).build());
+        RemoteDeliveryOrchestrator delivery = mock(RemoteDeliveryOrchestrator.class);
+        when(delivery.deliver(any())).thenReturn(
+            RemoteDeliveryOutcome.builder()
+                .executed(true)
+                .skipped(false)
+                .deliverySucceeded(true)
+                .promotedReady(true)
+                .pullRequest(PullRequestRefMother.ready(77L))
+                .finalCommitSha(CommitSha.of("pushed-sha-77"))
+                .summaryMessage("PR #77 ready for review")
+                .build()
+        );
+        RetrospectiveLearningCoordinator retro = mock(RetrospectiveLearningCoordinator.class);
+        when(retro.recordAndDistill(any())).thenAnswer(_ -> {
+            budgetTracker.onUiEvent(UiEvent.cost(taskId, CognitivePhase.RETROSPECTIVE, "retro", 4_000, 1_000, new BigDecimal("1.50"), false));
+            return LessonRetrospectiveMother.proposed("TASK-BUD-POST");
+        });
+        GitWorktreeService gitWorktreeService = mock(GitWorktreeService.class);
+        WorktreeTaskExecutor executor = new WorktreeTaskExecutor(
+            JacksonTestFixture.stateSocketService(),
+            mock(StateSyncService.class),
+            buildService,
+            mock(DesktopAlertService.class),
+            mock(TaskPersistenceService.class),
+            gitWorktreeService
+        );
+        FeatureLifecycleCoordinator coordinator = new FeatureLifecycleCoordinator(
+            executor, cognitivePipeline, delivery, retro, budgetTracker, new DevAgentConfigLoader()
+        );
+
+        WorktreeState outcome = coordinator.execute(
+            WorktreeTaskExecutor.ExecutionRequest.builder()
+                .repoRoot(tempDir)
+                .executionRoot(worktreeDir)
+                .baseCommit(baseSha)
+                .initialState(WorktreeStateMother.builder("TASK-BUD-POST").build())
+                .instruction("Post-push retro breach")
+                .config(config)
+                .build()
+        );
+
+        assertThat(outcome.status()).isEqualTo(TaskStatus.COMPLETED);
+        assertThat(outcome.modelCost()).isEqualTo(ModelCost.of(5_000L, new BigDecimal("1.50")));
+        assertThat(outcome.lastMessage().value()).contains("pushed PR outcome preserved");
+        verify(gitWorktreeService, never()).resetToBase(eq(worktreeDir), eq(baseSha.value()), anyString());
+    }
+
+    @Test
     @DisplayName("Given rollback policy with missing base commit or failed git reset - when budget exceeded - then reports accurate status without claiming rollback")
     void givenMissingBaseOrRollbackFailure_whenBudgetExceeded_thenReportsHonestStatus() throws IOException {
         Path worktreeDir = Files.createDirectories(tempDir.resolve(".git/dev-agent-worktrees/TASK-BUD-MISS"));

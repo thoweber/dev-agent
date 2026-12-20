@@ -9,16 +9,16 @@ import guru.thomasweber.devagent.model.ModelCostEstimator;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.UiEvent;
 import jakarta.enterprise.event.Event;
-import org.jspecify.annotations.Nullable;
 
 import java.math.BigDecimal;
-import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
+import static java.util.Objects.requireNonNullElse;
 
 /**
  * Thread-scoped recorder capturing actual {@link ChatResponse} model names and {@link TokenUsage}
@@ -39,8 +39,7 @@ public final class LlmTelemetryRecorder {
     }
 
     public static void capture(ChatResponse response) {
-        Objects.requireNonNull(response, "response must not be null");
-        String modelName = Objects.requireNonNullElse(response.modelName(), "");
+        String modelName = requireNonNullElse(response.modelName(), "");
         int inputTokens = 0;
         int outputTokens = 0;
         TokenUsage usage = response.tokenUsage();
@@ -78,45 +77,24 @@ public final class LlmTelemetryRecorder {
         CURRENT.remove();
     }
 
-    public static <T> T runWithCostTelemetry(
-        TaskId taskId,
-        CognitivePhase phase,
-        String defaultModel,
-        Consumer<UiEvent> uiEventSink,
-        Supplier<T> action
-    ) {
+    public static <T> T captureAround(Consumer<Optional<TokenTelemetry>> onComplete, Supplier<T> action) {
         startCapture();
-        T result;
         Throwable actionFailure = null;
         try {
-            result = action.get();
+            return action.get();
         } catch (Throwable ex) {
             actionFailure = ex;
             throw ex;
         } finally {
             Optional<TokenTelemetry> telemetryOpt = consumeCapture();
-            if (telemetryOpt.isPresent()) {
-                emitCostEventSafely(taskId, phase, defaultModel, telemetryOpt.get(), uiEventSink, actionFailure);
-            }
-        }
-        return result;
-    }
-
-    static void emitCostEventSafely(
-        TaskId taskId,
-        CognitivePhase phase,
-        String defaultModel,
-        TokenTelemetry telemetry,
-        Consumer<UiEvent> uiEventSink,
-        @Nullable Throwable actionFailure
-    ) {
-        try {
-            emitCostEvent(taskId, phase, defaultModel, telemetry, uiEventSink);
-        } catch (RuntimeException emissionEx) {
-            if (nonNull(actionFailure)) {
-                actionFailure.addSuppressed(emissionEx);
-            } else {
-                throw emissionEx;
+            try {
+                onComplete.accept(telemetryOpt);
+            } catch (RuntimeException callbackEx) {
+                if (nonNull(actionFailure)) {
+                    actionFailure.addSuppressed(callbackEx);
+                } else {
+                    throw callbackEx;
+                }
             }
         }
     }
@@ -125,11 +103,62 @@ public final class LlmTelemetryRecorder {
         TaskId taskId,
         CognitivePhase phase,
         String defaultModel,
-        @Nullable Event<UiEvent> uiEvents,
+        Consumer<UiEvent> uiEventSink,
         Supplier<T> action
     ) {
-        Consumer<UiEvent> sink = nonNull(uiEvents) ? uiEvents::fire : _ -> {};
-        return runWithCostTelemetry(taskId, phase, defaultModel, sink, action);
+        return captureAround(
+            telemetryOpt -> telemetryOpt.ifPresent(
+                telemetry -> emitCostEvent(taskId, phase, defaultModel, telemetry, uiEventSink)
+            ),
+            action
+        );
+    }
+
+    public static <T> T runWithCostTelemetry(
+        TaskId taskId,
+        CognitivePhase phase,
+        String defaultModel,
+        Event<UiEvent> uiEvents,
+        Supplier<T> action
+    ) {
+        return runWithCostTelemetry(taskId, phase, defaultModel, uiEvents::fire, action);
+    }
+
+    public static <T> T runWithCostTelemetryOrCacheHit(
+        TaskId taskId,
+        CognitivePhase phase,
+        String defaultModel,
+        Event<UiEvent> uiEvents,
+        Supplier<T> action
+    ) {
+        return runWithCostTelemetryOrCacheHit(taskId, phase, defaultModel, uiEvents::fire, action);
+    }
+
+    public static <T> T runWithCostTelemetryOrCacheHit(
+        TaskId taskId,
+        CognitivePhase phase,
+        String defaultModel,
+        Consumer<UiEvent> uiEventSink,
+        Supplier<T> action
+    ) {
+        AtomicBoolean failed = new AtomicBoolean(false);
+        return captureAround(
+            telemetryOpt -> {
+                if (telemetryOpt.isPresent()) {
+                    emitCostEvent(taskId, phase, defaultModel, telemetryOpt.get(), uiEventSink);
+                } else if (!failed.get()) {
+                    uiEventSink.accept(UiEvent.cost(taskId, phase, defaultModel, 0, 0, BigDecimal.ZERO, true));
+                }
+            },
+            () -> {
+                try {
+                    return action.get();
+                } catch (Throwable ex) {
+                    failed.set(true);
+                    throw ex;
+                }
+            }
+        );
     }
 
     public static void emitCostEvent(
@@ -157,7 +186,6 @@ public final class LlmTelemetryRecorder {
     }
 
     static ChatModel wrap(ChatModel delegate) {
-        Objects.requireNonNull(delegate, "delegate must not be null");
         return new ChatModel() {
             @Override
             public ChatResponse doChat(ChatRequest request) {

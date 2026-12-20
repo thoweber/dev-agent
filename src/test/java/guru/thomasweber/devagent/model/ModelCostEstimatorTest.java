@@ -32,5 +32,9 @@ class ModelCostEstimatorTest {
         assertThat(ModelCostEstimator.estimateUsd("gemini-2.5-flash", 1_000, 0)).isPositive();
         assertThat(ModelCostEstimator.estimateUsd("claude-opus-4", 10_000, 1_000))
             .isEqualByComparingTo(new BigDecimal("0.225000"));
+        assertThat(ModelCostEstimator.estimateUsd("my-proxy-model", 100_000, 10_000))
+            .isEqualByComparingTo(new BigDecimal("0.140000"));
+        assertThat(ModelCostEstimator.estimateUsd("prototype-llm", 100_000, 10_000))
+            .isEqualByComparingTo(new BigDecimal("0.140000"));
     }
 }

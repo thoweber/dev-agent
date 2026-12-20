@@ -16,7 +16,6 @@ public record BudgetSnapshot(
     TaskId taskId,
     ModelCost consumed,
     ModelCost maxCost,
-    long maxTokens,
     boolean exceeded,
     String breachReason
 ) {
@@ -46,10 +45,13 @@ public record BudgetSnapshot(
             .taskId(taskId)
             .consumed(consumed)
             .maxCost(ModelCost.of(maxTokens, maxCostUsd))
-            .maxTokens(maxTokens)
             .exceeded(isExceeded)
             .breachReason(reason)
             .build();
+    }
+
+    public long maxTokens() {
+        return maxCost.tokens();
     }
 
     public BigDecimal remainingUsd() {
@@ -58,7 +60,7 @@ public record BudgetSnapshot(
     }
 
     public long remainingTokens() {
-        long diff = maxTokens - consumed.tokens();
+        long diff = maxCost.tokens() - consumed.tokens();
         return Math.max(0L, diff);
     }
 }

@@ -15,7 +15,8 @@ import jakarta.inject.Inject;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
-import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 import static java.util.Objects.nonNull;
 
@@ -77,29 +78,33 @@ public class CognitivePlanner {
         fireEvent(UiEvent.info(taskId, phase, "Generating phased implementation plan"));
         fireEvent(UiEvent.toolStarted(taskId, phase, "FullStackPlannerAiService", "Draft implementation DAG"));
 
-        LlmTelemetryRecorder.startCapture();
-        ImplementationPlan plan;
-        Optional<LlmTelemetryRecorder.TokenTelemetry> telemetryOpt;
-        try {
-            plan = plannerAiService.draftPlan(
-                ArchitectGatekeeper.sanitizeXmlPromptData(instruction, secretFilter),
-                ArchitectGatekeeper.sanitizeXmlPromptData(context.rulesContext(), secretFilter),
-                ArchitectGatekeeper.sanitizeXmlPromptData(context.formattedAdrs(), secretFilter),
-                ArchitectGatekeeper.sanitizeXmlPromptData(context.frameworkGuidance(), secretFilter)
-            );
-            telemetryOpt = LlmTelemetryRecorder.consumeCapture();
-        } finally {
-            LlmTelemetryRecorder.clear();
-        }
-
-        emitCostEvent(taskId, telemetryOpt.orElse(new LlmTelemetryRecorder.TokenTelemetry("planner", 0, 0)));
+        Consumer<UiEvent> sink = nonNull(uiEvents) ? uiEvents::fire : _ -> {};
+        AtomicBoolean failed = new AtomicBoolean(false);
+        ImplementationPlan plan = LlmTelemetryRecorder.captureAround(
+            telemetryOpt -> {
+                if (telemetryOpt.isPresent()) {
+                    LlmTelemetryRecorder.emitCostEvent(taskId, CognitivePhase.PLANNING, "planner", telemetryOpt.get(), sink);
+                } else if (!failed.get()) {
+                    LlmTelemetryRecorder.emitCostEvent(
+                        taskId, CognitivePhase.PLANNING, "planner", new LlmTelemetryRecorder.TokenTelemetry("planner", 0, 0), sink
+                    );
+                }
+            },
+            () -> {
+                try {
+                    return plannerAiService.draftPlan(
+                        ArchitectGatekeeper.sanitizeXmlPromptData(instruction, secretFilter),
+                        ArchitectGatekeeper.sanitizeXmlPromptData(context.rulesContext(), secretFilter),
+                        ArchitectGatekeeper.sanitizeXmlPromptData(context.formattedAdrs(), secretFilter),
+                        ArchitectGatekeeper.sanitizeXmlPromptData(context.frameworkGuidance(), secretFilter)
+                    );
+                } catch (Throwable ex) {
+                    failed.set(true);
+                    throw ex;
+                }
+            }
+        );
         return Objects.requireNonNullElseGet(plan, () -> ImplementationPlan.builder().summary(instruction).build());
-    }
-
-    private void emitCostEvent(TaskId taskId, LlmTelemetryRecorder.TokenTelemetry telemetry) {
-        if (nonNull(uiEvents)) {
-            LlmTelemetryRecorder.emitCostEvent(taskId, CognitivePhase.PLANNING, "planner", telemetry, uiEvents);
-        }
     }
 
     private String serializePlan(ImplementationPlan plan) {

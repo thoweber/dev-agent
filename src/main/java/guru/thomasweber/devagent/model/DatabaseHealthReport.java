@@ -16,6 +16,20 @@ public record DatabaseHealthReport(
     long tombstoneEligibleCount,
     long deletedPayloadCount,
     boolean compacted,
+    HealthStatus status,
+    String error,
     String summary
 ) {
+
+    public enum HealthStatus {
+        OK,
+        WARN
+    }
+
+    public static DatabaseHealthReportBuilder builder() {
+        return new DatabaseHealthReportBuilder()
+            .status(HealthStatus.OK)
+            .error("")
+            .summary("");
+    }
 }

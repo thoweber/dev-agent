@@ -12,7 +12,7 @@ import jakarta.inject.Inject;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
-import java.util.Optional;
+import java.util.function.Consumer;
 
 import static java.util.Objects.nonNull;
 
@@ -56,25 +56,20 @@ public class CognitiveCodeStepRunner {
         String phase = CognitivePhase.CODER.name();
 
         fireEvent(UiEvent.toolStarted(taskId, phase, "FullStackCodeSynthesizerAiService", "Synthesizing TDD step"));
-        LlmTelemetryRecorder.startCapture();
-        String output;
-        Optional<LlmTelemetryRecorder.TokenTelemetry> telemetryOpt;
-        try {
-            output = coderAiService.executeImplementationStep(
+        Consumer<UiEvent> sink = nonNull(uiEvents) ? uiEvents::fire : _ -> {};
+        String output = LlmTelemetryRecorder.runWithCostTelemetry(
+            taskId,
+            CognitivePhase.CODER,
+            "coder",
+            sink,
+            () -> coderAiService.executeImplementationStep(
                 taskId.value(),
                 ArchitectGatekeeper.sanitizeXmlPromptData(prompt, secretFilter),
                 ArchitectGatekeeper.sanitizeXmlPromptData(context.rulesContext(), secretFilter),
                 ArchitectGatekeeper.sanitizeXmlPromptData(context.formattedAdrs(), secretFilter),
                 ArchitectGatekeeper.sanitizeXmlPromptData(context.frameworkGuidance(), secretFilter)
-            );
-            telemetryOpt = LlmTelemetryRecorder.consumeCapture();
-        } finally {
-            LlmTelemetryRecorder.clear();
-        }
-
-        if (telemetryOpt.isPresent() && nonNull(uiEvents)) {
-            LlmTelemetryRecorder.emitCostEvent(taskId, CognitivePhase.CODER, "coder", telemetryOpt.get(), uiEvents);
-        }
+            )
+        );
         String safeOutput = Objects.requireNonNullElse(output, "");
         if (!safeOutput.isBlank()) {
             fireEvent(UiEvent.tokenDelta(taskId, phase, "coder", safeOutput));

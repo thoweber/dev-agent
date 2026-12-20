@@ -7,13 +7,18 @@ import guru.thomasweber.devagent.config.DevAgentConfig;
 import guru.thomasweber.devagent.config.DevAgentConfigLoader;
 import guru.thomasweber.devagent.model.ArchitecturalRecord;
 import guru.thomasweber.devagent.model.CommitSha;
+import guru.thomasweber.devagent.model.CostUpdatedEvent;
 import guru.thomasweber.devagent.model.LessonRetrospective;
+import guru.thomasweber.devagent.model.ModelCostEstimator;
 import guru.thomasweber.devagent.model.PostMortemVerdict;
 import guru.thomasweber.devagent.model.ProjectId;
 import guru.thomasweber.devagent.model.RuleOutcome;
 import guru.thomasweber.devagent.model.TaskId;
+import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.testutil.PostMortemVerdictMother;
+import guru.thomasweber.devagent.testutil.RecordingCdiEvent;
 import guru.thomasweber.devagent.workspace.GitWorktreeService;
+import guru.thomasweber.devagent.workspace.RetrospectiveArtifactStore;
 import guru.thomasweber.devagent.workspace.WorkspaceContextResolver;
 import guru.thomasweber.devagent.workspace.WorkspaceRulesLoader;
 import org.junit.jupiter.api.DisplayName;
@@ -127,6 +132,7 @@ class RetrospectiveDistillationServiceTest {
         assertThat(outcome.modelName()).isEqualTo("gpt-5.4");
         assertThat(outcome.promptTokens()).isEqualTo(410);
         assertThat(outcome.completionTokens()).isEqualTo(120);
+        assertThat(outcome.costUsd()).isEqualByComparingTo(ModelCostEstimator.estimateUsd("gpt-5.4", 410, 120));
         LessonRetrospective retro = outcome.retrospective();
         assertThat(retro.ruleOutcome()).isEqualTo(RuleOutcome.PROPOSED_NEW);
         assertThat(retro.targetRuleSlug()).isEqualTo("blocking-panache-handler");
@@ -451,5 +457,49 @@ class RetrospectiveDistillationServiceTest {
         Path ruleFile = tempDir.resolve(".agents/rules/learned/null-title-rule.md");
         assertThat(ruleFile).exists();
         assertThat(Files.readString(ruleFile)).contains("# null-title-rule");
+    }
+
+    @Test
+    @DisplayName("Given post-mortem AI throws after capturing tokens - when distill runs - then emits CostUpdatedEvent and preserves original exception")
+    void givenPostMortemThrowsAfterCapture_whenDistill_thenEmitsCostAndRethrows() {
+        ArchitectGatekeeper gatekeeper = mock(ArchitectGatekeeper.class);
+        GitWorktreeService gitWorktreeService = mock(GitWorktreeService.class);
+        RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
+        when(gitWorktreeService.computeDiffBetween(tempDir, "sha-1", "sha-2")).thenReturn("+ diff");
+        when(gitWorktreeService.listChangedFilesBetween(tempDir, "sha-1", "sha-2")).thenReturn(List.of("App.java"));
+        when(gatekeeper.conductPostMortem(anyString(), anyString(), anyString())).thenAnswer(_ -> {
+            LlmTelemetryRecorder.capture(ChatResponse.builder()
+                .aiMessage(AiMessage.from("partial"))
+                .modelName("claude-sonnet-4-6")
+                .tokenUsage(new TokenUsage(500, 150))
+                .build());
+            throw new IllegalStateException("post-mortem boom");
+        });
+
+        RetrospectiveDistillationService service = new RetrospectiveDistillationService(
+            gatekeeper, gitWorktreeService, new RetrospectiveArtifactStore(), uiEvents
+        );
+        RetrospectiveDistillationService.DistillationRequest request = baseRequest(
+            "TASK-509", configLoader.loadFromYaml("").learning()
+        )
+            .taskRunId(9L)
+            .firstCandidateSha(CommitSha.of("sha-1"))
+            .finalCommitSha(CommitSha.of("sha-2"))
+            .internalReviewTurns(1)
+            .build();
+
+        assertThatThrownBy(() -> service.distill(request))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("post-mortem boom");
+
+        assertThat(uiEvents.events())
+            .filteredOn(CostUpdatedEvent.class::isInstance)
+            .map(CostUpdatedEvent.class::cast)
+            .singleElement()
+            .satisfies(cost -> {
+                assertThat(cost.taskId()).isEqualTo(TaskId.of("TASK-509"));
+                assertThat(cost.promptTokens()).isEqualTo(500);
+                assertThat(cost.completionTokens()).isEqualTo(150);
+            });
     }
 }

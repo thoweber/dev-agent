@@ -8,9 +8,10 @@ import guru.thomasweber.devagent.model.CostUpdatedEvent;
 import guru.thomasweber.devagent.model.TaskId;
 import guru.thomasweber.devagent.model.UiEvent;
 import guru.thomasweber.devagent.testutil.RecordingCdiEvent;
-import jakarta.enterprise.event.Event;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -47,13 +48,13 @@ class LlmTelemetryRecorderTest {
                 assertThat(cost.modelName()).isEqualTo("claude-sonnet-4-6");
                 assertThat(cost.promptTokens()).isEqualTo(10_000);
                 assertThat(cost.completionTokens()).isEqualTo(2_000);
-                assertThat(cost.modelCost().usd().signum()).isPositive();
+                assertThat(cost.modelCost().usd()).isEqualByComparingTo(new BigDecimal("0.060000"));
             });
     }
 
     @Test
-    @DisplayName("Given blank model name and no-op Event sink - when runWithCostTelemetry finishes - then uses defaultModel safely")
-    void testBlankModelUsesDefaultAndHandlesNullSink() {
+    @DisplayName("Given blank model name and no-op Consumer sink - when runWithCostTelemetry finishes - then uses defaultModel safely")
+    void testBlankModelUsesDefaultAndHandlesNoOpSink() {
         RecordingCdiEvent<UiEvent> events = new RecordingCdiEvent<>();
         TaskId taskId = TaskId.of("TASK-TEL-2");
 
@@ -82,17 +83,42 @@ class LlmTelemetryRecorderTest {
                 assertThat(cost.modelName()).isEqualTo("gemini-2.5-flash");
                 assertThat(cost.promptTokens()).isEqualTo(500);
                 assertThat(cost.completionTokens()).isEqualTo(100);
-                assertThat(cost.modelCost().usd().signum()).isPositive();
+                assertThat(cost.modelCost().usd()).isEqualByComparingTo(new BigDecimal("0.000400"));
             });
 
         String result = LlmTelemetryRecorder.runWithCostTelemetry(
             taskId,
             CognitivePhase.REMEDIATION,
             "fallback-model",
-            (Event<UiEvent>) null,
+            _ -> {},
             () -> "silent"
         );
         assertThat(result).isEqualTo("silent");
+    }
+
+    @Test
+    @DisplayName("Given action that succeeds after capturing tokens when sink throws - then propagates sink exception directly")
+    void testSinkExceptionPropagatesWhenActionSucceeds() {
+        TaskId taskId = TaskId.of("TASK-TEL-SINK");
+        IllegalStateException sinkFailure = new IllegalStateException("budget exceeded");
+
+        assertThatThrownBy(() -> LlmTelemetryRecorder.runWithCostTelemetry(
+            taskId,
+            CognitivePhase.CODER,
+            "coder",
+            _ -> {
+                throw sinkFailure;
+            },
+            () -> {
+                LlmTelemetryRecorder.capture(ChatResponse.builder()
+                    .aiMessage(AiMessage.from("ok"))
+                    .modelName("gemini-2.5-flash")
+                    .tokenUsage(new TokenUsage(500, 100))
+                    .build());
+                return "completed";
+            }
+        ))
+            .isSameAs(sinkFailure);
     }
 
     @Test

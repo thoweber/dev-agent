@@ -17,6 +17,7 @@ import guru.thomasweber.devagent.workspace.StateSocketService;
 import guru.thomasweber.devagent.workspace.SubprocessExecutor;
 import guru.thomasweber.devagent.workspace.ToolchainDoctorService;
 import io.quarkus.test.junit.QuarkusTest;
+import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,6 +56,9 @@ class DoctorCommandIT {
 
     @Inject
     SubprocessExecutor subprocessExecutor;
+
+    @Inject
+    Instance<DoctorCommand> doctorCommands;
 
     @Inject
     ObjectMapper objectMapper;
@@ -99,7 +103,7 @@ class DoctorCommandIT {
         );
 
         StringWriter dryOut = new StringWriter();
-        CommandLine dryCli = new CommandLine(new DoctorCommand(toolchainDoctor, orphanPruner, databaseMaintenance, objectMapper));
+        CommandLine dryCli = new CommandLine(doctorCommands.get());
         dryCli.setOut(new PrintWriter(dryOut));
         int dryExit = dryCli.execute("--dir=" + tempDir, "--json");
         assertThat(dryExit).isZero();
@@ -111,7 +115,7 @@ class DoctorCommandIT {
         assertThat(dryOut.toString()).contains("TASK-DOC-ORPHAN").doesNotContain("TASK-DOC-RESUME");
 
         StringWriter fixOut = new StringWriter();
-        CommandLine fixCli = new CommandLine(new DoctorCommand(toolchainDoctor, orphanPruner, databaseMaintenance, objectMapper));
+        CommandLine fixCli = new CommandLine(doctorCommands.get());
         fixCli.setOut(new PrintWriter(fixOut));
         int fixExit = fixCli.execute("--dir=" + tempDir, "--fix", "--json");
         assertThat(fixExit).isZero();

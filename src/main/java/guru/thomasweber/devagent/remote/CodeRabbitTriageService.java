@@ -40,6 +40,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 
 /**
@@ -162,7 +163,6 @@ public class CodeRabbitTriageService {
     ) {
         public static CodeRabbitTriageRequestBuilder builder() {
             return new CodeRabbitTriageRequestBuilder()
-                .taskId(TaskId.of("TASK-0"))
                 .targetDir(TargetDir.DEFAULT);
         }
     }
@@ -297,7 +297,7 @@ public class CodeRabbitTriageService {
                 request.taskId(),
                 CognitivePhase.REMEDIATION,
                 "triage",
-                uiEvents,
+                uiEventSink(),
                 () -> triageAiService.classify(threadContext, formattedAdrs)
             ),
             () -> ReviewTriageDecision.builder().build()
@@ -345,7 +345,7 @@ public class CodeRabbitTriageService {
             request.taskId(),
             CognitivePhase.REMEDIATION,
             "remediation",
-            uiEvents,
+            uiEventSink(),
             () -> CodeWorkspaceTools.runInRemoteRemediationScope(() ->
                 remediationAiService.applyReviewFix(threadContext, request.rulesContext(), formattedAdrs)
             )
@@ -433,6 +433,10 @@ public class CodeRabbitTriageService {
             return String.valueOf(thread.originalLine());
         }
         return "?";
+    }
+
+    private Consumer<UiEvent> uiEventSink() {
+        return Objects.nonNull(uiEvents) ? uiEvents::fire : _ -> {};
     }
 
     private static String appendAutomatedMarker(String reply) {

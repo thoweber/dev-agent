@@ -14,6 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -101,5 +102,39 @@ class CognitiveCodeStepRunnerTest {
 
         CognitiveCodeStepRunner headless = new CognitiveCodeStepRunner(coder);
         headless.executeStep(TaskId.of("TASK-CODE-3"), "Step 3", CognitiveContext.empty());
+    }
+
+    @Test
+    @DisplayName("Given coder throws after capturing tokens - when executeStep runs - then still emits CostUpdatedEvent and preserves original exception")
+    void givenCoderThrowsAfterCapture_whenExecuteStep_thenEmitsCostAndRethrows() {
+        FullStackCodeSynthesizerAiService coder = mock(FullStackCodeSynthesizerAiService.class);
+        RecordingCdiEvent<UiEvent> uiEvents = new RecordingCdiEvent<>();
+        when(coder.executeImplementationStep(anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenAnswer(_ -> {
+                LlmTelemetryRecorder.capture(ChatResponse.builder()
+                    .aiMessage(AiMessage.from("partial"))
+                    .modelName("qwen-coder")
+                    .tokenUsage(new TokenUsage(300, 100))
+                    .build());
+                throw new IllegalStateException("provider timeout");
+            });
+
+        CognitiveCodeStepRunner runner = new CognitiveCodeStepRunner(coder, uiEvents);
+        CognitiveContext context = CognitiveContext.empty();
+        TaskId taskId = TaskId.of("TASK-CODE-ERR");
+
+        assertThatThrownBy(() -> runner.executeStep(taskId, "Step fail", context))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("provider timeout");
+
+        assertThat(uiEvents.events())
+            .filteredOn(CostUpdatedEvent.class::isInstance)
+            .map(CostUpdatedEvent.class::cast)
+            .singleElement()
+            .satisfies(cost -> {
+                assertThat(cost.taskId()).isEqualTo(taskId);
+                assertThat(cost.promptTokens()).isEqualTo(300);
+                assertThat(cost.completionTokens()).isEqualTo(100);
+            });
     }
 }

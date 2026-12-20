@@ -361,8 +361,8 @@ class TaskPersistenceServiceTest {
     }
 
     @Test
-    @DisplayName("Given oversized sanitized output - when recorded and reloaded - then compresses payload and batches lookups without N+1")
-    void testOversizedPayloadCompressionAndDecompression() {
+    @DisplayName("Given oversized sanitized output when Panache is uninitialized - when recordStateChange runs - then preserves full summary in fallback")
+    void testOversizedPayloadFallbackPreservesFullSummary() {
         ProjectId orgRepo = ProjectId.fromCoordinate("org/repo");
         String longOutput = "OVERFLOW_LOG_LINE_".repeat(300);
         SanitizedOutput sanitized = SanitizedOutput.of(longOutput, new SecretRedactionFilter());
@@ -382,7 +382,72 @@ class TaskPersistenceServiceTest {
                 assertThat(step.outputSummary()).isEqualTo(longOutput)
             );
         }
+    }
 
+    @Test
+    @DisplayName("Given persisted oversized and inline steps - when mapping toDomain - then batch-loads only overflow payloads without N+1")
+    void testBatchLoadsOnlyOverflowPayloads() {
+        ProjectId orgRepo = ProjectId.fromCoordinate("org/repo");
+        String longOutput = "OVERFLOW_LOG_LINE_".repeat(300);
+        SanitizedOutput sanitized = SanitizedOutput.of(longOutput, new SecretRedactionFilter());
+
+        TaskRunEntity parent = new TaskRunEntity();
+        parent.id = 77L;
+        parent.projectId = orgRepo.idString();
+        parent.taskId = "TASK-OVF";
+        parent.status = TaskStatus.VERIFYING;
+        parent.currentPhase = "COMPILE";
+        parent.createdAt = Instant.now();
+        parent.updatedAt = Instant.now();
+
+        StepAuditEntity step = new StepAuditEntity();
+        step.id = 99L;
+        step.taskRun = parent;
+        step.toolName = "COMPILE";
+        step.setOutputSummary(new SanitizedOutput("t".repeat(TaskPersistenceService.INLINE_PAYLOAD_THRESHOLD_CHARS)));
+        step.createdAt = Instant.now();
+
+        StepAuditEntity inlineStep = new StepAuditEntity();
+        inlineStep.id = 100L;
+        inlineStep.taskRun = parent;
+        inlineStep.toolName = "LINT";
+        inlineStep.setOutputSummary(new SanitizedOutput("small ok"));
+        inlineStep.createdAt = Instant.now();
+        parent.steps = List.of(step, inlineStep);
+
+        StepAuditPayloadEntity payload = new StepAuditPayloadEntity();
+        payload.stepAudit = step;
+        payload.setCompressedInput(SanitizedOutput.of("full-input", new SecretRedactionFilter()));
+        payload.setCompressedOutput(sanitized);
+        payload.createdAt = Instant.now();
+
+        try (MockedStatic<StepAuditPayloadEntity> mockedPayload = mockStatic(StepAuditPayloadEntity.class)) {
+            mockedPayload.when(() -> StepAuditPayloadEntity.findByStepAuditIds(List.of(99L)))
+                .thenReturn(List.of(payload));
+
+            TaskRun domain = service.toDomain(parent);
+            assertThat(domain.steps()).hasSize(2);
+            assertThat(domain.steps().getFirst().sanitizedInput()).isEqualTo("full-input");
+            assertThat(domain.steps().getFirst().outputSummary()).isEqualTo(longOutput);
+            assertThat(domain.steps().get(1).outputSummary()).isEqualTo("small ok");
+            mockedPayload.verify(() -> StepAuditPayloadEntity.findByStepAuditIds(List.of(99L)), times(1));
+        }
+    }
+
+    @Test
+    @DisplayName("Given UTF-16 surrogate pair crossing inline truncation boundary - when truncating - then avoids split surrogate")
+    void testTruncateCodePointSafe() {
+        String withEmoji = "A".repeat(4095) + "\uD83D\uDE80" + "Z";
+        String truncated = TaskPersistenceService.truncateCodePointSafe(withEmoji, 4096);
+        assertThat(truncated).hasSize(4095);
+        assertThat(Character.isHighSurrogate(truncated.charAt(truncated.length() - 1))).isFalse();
+        assertThat(TaskPersistenceService.truncateCodePointSafe("short", 4096)).isEqualTo("short");
+    }
+
+    @Test
+    @DisplayName("Given uninitialized Panache during batch payload lookup - when mapping toDomain - then degrades safely to inline summaries")
+    void testBatchLoadPayloadsFallbackWithoutPanache() {
+        ProjectId orgRepo = ProjectId.fromCoordinate("org/repo");
         TaskRunEntity parent = new TaskRunEntity();
         parent.id = 77L;
         parent.projectId = orgRepo.idString();
@@ -400,44 +465,10 @@ class TaskPersistenceServiceTest {
         step.createdAt = Instant.now();
         parent.steps = List.of(step);
 
-        StepAuditPayloadEntity payload = new StepAuditPayloadEntity();
-        payload.stepAudit = step;
-        payload.setCompressedInput(SanitizedOutput.of("full-input", new SecretRedactionFilter()));
-        payload.setCompressedOutput(sanitized);
-        payload.createdAt = Instant.now();
-        assertThat(payload.decompressInput()).isEqualTo("full-input");
-        assertThat(payload.decompressOutput()).isEqualTo(longOutput);
-
-        try (MockedStatic<StepAuditPayloadEntity> mockedPayload = mockStatic(StepAuditPayloadEntity.class)) {
-            mockedPayload.when(() -> StepAuditPayloadEntity.findByStepAuditIds(List.of(99L)))
-                .thenReturn(List.of(payload));
-
-            StepAuditEntity inlineStep = new StepAuditEntity();
-            inlineStep.id = 100L;
-            inlineStep.taskRun = parent;
-            inlineStep.toolName = "LINT";
-            inlineStep.setOutputSummary(new SanitizedOutput("small ok"));
-            inlineStep.createdAt = Instant.now();
-            parent.steps = List.of(step, inlineStep);
-
-            TaskRun domain = service.toDomain(parent);
-            assertThat(domain.steps()).hasSize(2);
-            assertThat(domain.steps().getFirst().sanitizedInput()).isEqualTo("full-input");
-            assertThat(domain.steps().getFirst().outputSummary()).isEqualTo(longOutput);
-            assertThat(domain.steps().get(1).outputSummary()).isEqualTo("small ok");
-            mockedPayload.verify(() -> StepAuditPayloadEntity.findByStepAuditIds(List.of(99L)), times(1));
-        }
-
-        String withEmoji = "A".repeat(4095) + "\uD83D\uDE80" + "Z";
-        String truncated = TaskPersistenceService.truncateCodePointSafe(withEmoji, 4096);
-        assertThat(truncated).hasSize(4095);
-        assertThat(Character.isHighSurrogate(truncated.charAt(truncated.length() - 1))).isFalse();
-        assertThat(TaskPersistenceService.truncateCodePointSafe("short", 4096)).isEqualTo("short");
-
         try (MockedStatic<StepAuditPayloadEntity> mockedPayload = mockStatic(StepAuditPayloadEntity.class)) {
             mockedPayload.when(() -> StepAuditPayloadEntity.findByStepAuditIds(List.of(99L)))
                 .thenThrow(new IllegalStateException("no persistence"));
-            assertThat(service.toDomain(parent).steps()).hasSize(2);
+            assertThat(service.toDomain(parent).steps()).hasSize(1);
         }
     }
 }

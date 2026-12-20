@@ -81,6 +81,12 @@ class StepAuditPayloadEntityIT {
         assertThat(stored.decompressOutput()).doesNotContain("ghp_1234567890abcdefghijklmnopqrstuvwxyz");
         assertThat(stored.decompressOutput()).isEqualTo(sanitized.value());
 
+        Long stepAuditId = QuarkusTransaction.requiringNew().call(() ->
+            StepAuditPayloadEntity.<StepAuditPayloadEntity>findAll().firstResult().stepAudit.id
+        );
+        assertThat(QuarkusTransaction.requiringNew().call(() -> StepAuditPayloadEntity.findByStepAuditId(stepAuditId)))
+            .isPresent();
+
         TaskRun reloaded = persistenceService.findByProjectAndTask(projectId, taskId).orElseThrow();
         assertThat(reloaded.steps()).hasSize(1);
         assertThat(reloaded.steps().getFirst().outputSummary()).isEqualTo(sanitized.value());
@@ -128,6 +134,11 @@ class StepAuditPayloadEntityIT {
             freshPayload.persist();
         });
 
+        long expiredCount = QuarkusTransaction.requiringNew().call(() ->
+            StepAuditPayloadEntity.countOlderThan(now.minus(7, ChronoUnit.DAYS))
+        );
+        assertThat(expiredCount).isEqualTo(1L);
+
         long deleted = maintenanceService.pruneExpiredPayloads(Duration.ofDays(7));
         assertThat(deleted).isEqualTo(1L);
         // Lambda required: Panache bytecode enhancer rewrites static calls in lambdas, not method references
@@ -164,17 +175,25 @@ class StepAuditPayloadEntityIT {
     }
 
     @Test
-    @DisplayName("Given real file-backed H2 DB and existing expired rows - when inspect and compactNow run - then compacts cleanly without TransactionRequiredException")
+    @DisplayName("Given real file-backed H2 DB opened with AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1 - when compactNow runs - then compacts cleanly and remains readable")
     void testRealFileBackedCompactionAndInspectWithExpiredRows() throws Exception {
         Path dbBase = tempDir.resolve("compact-test");
         Path dbFile = tempDir.resolve("compact-test.mv.db");
-        try (Connection conn = DriverManager.getConnection("jdbc:h2:file:" + dbBase);
+        String autoServerUrl = "jdbc:h2:file:" + dbBase + ";AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1";
+        try (Connection conn = DriverManager.getConnection(autoServerUrl);
              Statement stmt = conn.createStatement()) {
             stmt.execute("CREATE TABLE probe (id INT PRIMARY KEY, body VARCHAR(1024))");
             stmt.execute("INSERT INTO probe VALUES (1, 'cycle6-compact-check')");
+            assertThat(Files.exists(dbFile)).isTrue();
+            assertThat(maintenanceService.compactNow(dbFile)).isTrue();
         }
-        assertThat(Files.exists(dbFile)).isTrue();
-        assertThat(maintenanceService.compactNow(dbFile)).isTrue();
+
+        try (Connection reopened = DriverManager.getConnection(autoServerUrl);
+             Statement stmt = reopened.createStatement();
+             var rs = stmt.executeQuery("SELECT body FROM probe WHERE id = 1")) {
+            assertThat(rs.next()).isTrue();
+            assertThat(rs.getString(1)).isEqualTo("cycle6-compact-check");
+        }
 
         DatabaseHealthReport inspected = maintenanceService.inspectFileOnly(dbFile);
         assertThat(inspected.sizeBytes()).isGreaterThan(0L);

@@ -13,7 +13,7 @@ Harden `dev-agent` into a sub-50 ms GraalVM/Mandrel native executable (`~/.local
 ## Proposed Deliverables
 
 1. **Sub-50 ms Mandrel AOT Native Binary (`pom.xml`, `native/`, `cli/`):**
-   - Suppress eager Hibernate ORM / Agroal / H2 `AUTO_SERVER` initialization on fast read-only/diagnostic subcommands (`status`, `logs`, `metrics`, `doctor` fast path) so native CLI invocations satisfy the $<50\text{ ms}$ cold-boot SLA in CI and locally (re-enabling strict SLA failure inside CI `.github/workflows/ci.yml`).
+   - Suppress eager Hibernate ORM / Agroal / H2 `AUTO_SERVER` initialization on fast read-only/diagnostic subcommands (`status`, `logs`, `metrics`, `doctor` fast path) so native CLI invocations satisfy the $<50\text{ ms}$ default cold-boot SLA (`native.cold-start-sla-ms=50` in `pom.xml`; shared GitHub Actions `ubuntu-latest` CI overrides `-Dnative.cold-start-sla-ms=75` with p90 of 10 probes in `.github/workflows/ci.yml` due to hypervisor jitter).
    - Bundle `harness-templates/**` inside native resources (`resources-config` / Quarkus native includes).
    - Enforce `@RegisterForReflection` across all entities, DTOs, typed UI events (`ADR-016`), and `@Tool` beans via `AgentArchitectureTest`.
    - Package global installer script/target for `~/.local/bin/dev-agent` across Linux, macOS, and WSL2.
@@ -22,7 +22,7 @@ Harden `dev-agent` into a sub-50 ms GraalVM/Mandrel native executable (`~/.local
    - When exceeded, immediately halt loops, roll back uncommitted worktree changes via `GitWorktreeService.resetToBase`, emit terminal heartbeat/notification, and exit cleanly.
 3. **H2 MVStore Tuning & `StepAuditPayloadEntity` LOB Compression (`application.properties`, `entity/`):**
    - Retain strict single-file ACID storage in `~/.config/dev-agent/data/agent.mv.db` (`RETENTION_TIME=0`, `MAX_LENGTH_INPLACE_LOB=4096`, `MAX_COMPACT_TIME=50`).
-   - Introduce compressed payload storage (`StepAuditPayloadEntity` with LZ4/GZIP compression) and background compaction/defragmentation when `agent.mv.db` exceeds `100 MB`.
+   - Introduce compressed payload storage (`StepAuditPayloadEntity` with GZIP compression) and on-demand compaction/defragmentation invoked via `dev-agent doctor --fix` (with `WARN` status reported by `dev-agent doctor` when `agent.mv.db` exceeds `100 MB`).
 4. **Operational Self-Check Command (`dev-agent doctor [--fix]`):**
    - Audit host toolchain readiness (`git`, `java`, `./mvnw`, optional `bwrap` sandbox).
    - Detect and prune orphaned worktrees under `.git/dev-agent-worktrees/` with `--fix`.
@@ -33,6 +33,6 @@ Harden `dev-agent` into a sub-50 ms GraalVM/Mandrel native executable (`~/.local
 ---
 
 ## Verification Plan
-- **L3 Native Verification (`./mvnw verify -Dnative`):** Strict `<50 ms` `NativeDevAgentIT` SLA enabled and passing in local and GitHub Actions Docker Mandrel builds.
+- **L3 Native Verification (`./mvnw verify -Dnative`):** Strict `<50 ms` default `NativeDevAgentIT` SLA enforced locally (`native.cold-start-sla-ms=50`); CI Docker Mandrel verification enforces `p90 <= 75 ms` via `-Dnative.cold-start-sla-ms=75` on shared `ubuntu-latest` runners.
 - **Database & Doctor Integration Tests:** `*IT` tests for `StepAuditPayloadEntity` LOB round-trip compression, `SHUTDOWN COMPACT` safety, and `dev-agent doctor --fix` orphaned worktree pruning.
 - **Budget Circuit Breaker Tests:** Deterministic unit & integration tests verifying rollback + non-destructive termination when cumulative cost exceeds `$2.00` or token threshold exceeds `250k`.

@@ -104,7 +104,7 @@ public class WorktreeTaskExecutor {
         private final boolean autoApprove;
         private final boolean offline;
         private final Predicate<ImplementationPlan> planApprovalHandler;
-        private final DevAgentConfig config;
+        private final @Nullable DevAgentConfig config;
         private final PrintWriter out;
         private final PrintWriter err;
 
@@ -121,7 +121,7 @@ public class WorktreeTaskExecutor {
             boolean autoApprove,
             boolean offline,
             Predicate<ImplementationPlan> planApprovalHandler,
-            DevAgentConfig config,
+            @Nullable DevAgentConfig config,
             PrintWriter out,
             PrintWriter err
         ) {
@@ -157,6 +157,10 @@ public class WorktreeTaskExecutor {
 
         public Optional<CommitSha> baseCommit() {
             return Optional.ofNullable(baseCommit);
+        }
+
+        public Optional<DevAgentConfig> config() {
+            return Optional.ofNullable(config);
         }
     }
 

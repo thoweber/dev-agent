@@ -3,7 +3,7 @@
 > All numerical SLA thresholds are configured strictly in `.agents/config.json` under `qualityGoalsAndSLA`.
 
 ## 1. Boot Timing & Resource Guardrails
-* **Sub-50ms Native Cold Boot:** The GraalVM native binary (`dev-agent`) MUST achieve $<50\text{ ms}$ cold start latency when executing `--help` or `status`.
+* **Sub-50ms Native Cold Boot:** The GraalVM native binary (`dev-agent`) MUST achieve $<50\text{ ms}$ cold start latency when executing `--help` or `status` (enforced by default via `native.cold-start-sla-ms=50` in `pom.xml`; shared GitHub Actions `ubuntu-latest` runners carry an explicit CI override of `-Dnative.cold-start-sla-ms=75` using p90 of 10 probes in `.github/workflows/ci.yml` to accommodate hypervisor jitter).
 * **JVM Cold Boot:** Development JVM runs must initialize in $<800\text{ ms}$.
 * **Surefire Memory Limits:** Inner Maven test forks are bounded with `-Xmx512m -XX:+TieredCompilation -XX:TieredStopAtLevel=1` to prevent workstation memory exhaustion.
 * **Worker Concurrency Limit:** Bounded per CLI invocation via an in-memory `Semaphore` (`LocalWorkerLimiter`) configured by `agent.max-concurrent-workers` in `.agents/dev-agent.yaml` (default `2`). Overflowing tasks transition to `TaskStatus.QUEUED` in `state.json` until a permit opens.
