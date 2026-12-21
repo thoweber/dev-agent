@@ -20,13 +20,19 @@ Usage:
 CODERABBIT_FREE_TIER_MAX_FILES = 100
 CODERABBIT_RATE_LIMIT_MARKER = "rate limited by coderabbit.ai"
 CODERABBIT_SKIP_REVIEW_MARKER = "skip review by coderabbit.ai"
+CODERABBIT_DEFAULT_COOLDOWN_SECONDS = 3600
 
 import argparse
+from datetime import datetime, timezone
 import json
+import os
+from pathlib import Path
 import re
 import signal
 import subprocess
 import sys
+import tempfile
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 # Enable graceful pipe handling (e.g. | head)
@@ -124,6 +130,171 @@ def _extract_rate_limit_reset(body: str) -> Optional[str]:
     return None
 
 
+def _parse_reset_duration_seconds(reset_in: Optional[str]) -> int:
+    """Parse durations like '39 minutes' or '1 hour and 15 minutes' into seconds."""
+    if not reset_in:
+        return CODERABBIT_DEFAULT_COOLDOWN_SECONDS
+    total = 0
+    matched = False
+    for amount_str, unit in re.findall(r"(\d+)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b", reset_in, re.IGNORECASE):
+        amount = int(amount_str)
+        unit_lower = unit.lower()
+        if unit_lower.startswith("h"):
+            total += amount * 3600
+            matched = True
+        elif unit_lower.startswith("m"):
+            total += amount * 60
+            matched = True
+        elif unit_lower.startswith("s"):
+            total += amount
+            matched = True
+    return total if matched and total > 0 else CODERABBIT_DEFAULT_COOLDOWN_SECONDS
+
+
+def _format_remaining_seconds(seconds: float) -> str:
+    """Format remaining cooldown seconds as a concise human-readable duration."""
+    remaining = max(1, int(round(seconds)))
+    if remaining >= 3600:
+        hours, rem = divmod(remaining, 3600)
+        minutes = (rem + 59) // 60
+        if minutes == 60:
+            hours += 1
+            minutes = 0
+        hour_label = "hour" if hours == 1 else "hours"
+        if minutes > 0:
+            min_label = "minute" if minutes == 1 else "minutes"
+            return f"{hours} {hour_label} {minutes} {min_label}"
+        return f"{hours} {hour_label}"
+    if remaining >= 60:
+        minutes = (remaining + 59) // 60
+        min_label = "minute" if minutes == 1 else "minutes"
+        return f"{minutes} {min_label}"
+    sec_label = "second" if remaining == 1 else "seconds"
+    return f"{remaining} {sec_label}"
+
+
+def _parse_iso_timestamp(value: Optional[str]) -> Optional[float]:
+    if not value:
+        return None
+    normalized = value.strip()
+    if normalized.endswith("Z"):
+        normalized = normalized[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.timestamp()
+
+
+def default_cooldown_cache_path() -> Path:
+    """Resolve the persistent per-user cache file for CodeRabbit cooldown state."""
+    override = os.environ.get("CODERABBIT_COOLDOWN_CACHE_PATH")
+    if override:
+        return Path(override)
+    xdg_cache = os.environ.get("XDG_CACHE_HOME")
+    base = Path(xdg_cache) if xdg_cache else Path.home() / ".cache"
+    return base / "dev-agent" / "coderabbit-cooldown.json"
+
+
+def _read_cooldown_cache(path: Path) -> Dict[str, Any]:
+    try:
+        if not path.is_file():
+            return {}
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _write_cooldown_cache(path: Path, data: Dict[str, Any]) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=".coderabbit-cooldown-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(data, handle, indent=2, sort_keys=True)
+            os.replace(tmp_name, path)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+    except OSError:
+        return
+
+
+def _load_cooldown_entry(
+    owner: str,
+    repo: str,
+    cache_path: Optional[Path] = None,
+    now: Optional[float] = None,
+) -> Optional[Dict[str, Any]]:
+    path = cache_path if cache_path is not None else default_cooldown_cache_path()
+    current_time = time.time() if now is None else now
+    key = f"{owner}/{repo}"
+    entry = _read_cooldown_cache(path).get(key)
+    if not isinstance(entry, dict):
+        return None
+    until = entry.get("rate_limited_until")
+    if not isinstance(until, (int, float)) or until <= current_time:
+        return None
+    remaining = float(until) - current_time
+    enriched = dict(entry)
+    enriched["remaining_seconds"] = remaining
+    enriched["remaining_human"] = _format_remaining_seconds(remaining)
+    return enriched
+
+
+def _save_cooldown_entry(
+    owner: str,
+    repo: str,
+    pr_num: int,
+    reset_in: Optional[str],
+    updated_at: Optional[str] = None,
+    cache_path: Optional[Path] = None,
+    now: Optional[float] = None,
+) -> Optional[Dict[str, Any]]:
+    path = cache_path if cache_path is not None else default_cooldown_cache_path()
+    current_time = time.time() if now is None else now
+    anchor = _parse_iso_timestamp(updated_at) or current_time
+    duration = _parse_reset_duration_seconds(reset_in)
+    until = anchor + duration
+    if until <= current_time:
+        return None
+    cache = _read_cooldown_cache(path)
+    key = f"{owner}/{repo}"
+    existing = cache.get(key)
+    if isinstance(existing, dict):
+        existing_until = existing.get("rate_limited_until")
+        if isinstance(existing_until, (int, float)) and existing_until > until:
+            until = float(existing_until)
+    entry = {
+        "rate_limited_until": until,
+        "recorded_at": updated_at or datetime.fromtimestamp(current_time, tz=timezone.utc).isoformat().replace("+00:00", "Z"),
+        "reset_in": reset_in,
+        "pr_number": pr_num,
+    }
+    cache[key] = entry
+    _write_cooldown_cache(path, cache)
+    return entry
+
+
+def _clear_cooldown_entry(
+    owner: str,
+    repo: str,
+    cache_path: Optional[Path] = None,
+) -> None:
+    path = cache_path if cache_path is not None else default_cooldown_cache_path()
+    cache = _read_cooldown_cache(path)
+    key = f"{owner}/{repo}"
+    if key in cache:
+        cache.pop(key, None)
+        _write_cooldown_cache(path, cache)
+
+
 def _classify_coderabbit_comments(comments: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Classify the latest CodeRabbit status comment into progress/rate-limit/skip/completed."""
     for c in reversed(comments):
@@ -193,7 +364,13 @@ def _classify_coderabbit_comments(comments: List[Dict[str, Any]]) -> Dict[str, A
     }
 
 
-def check_coderabbit_progress(owner: str, repo: str, pr_num: int) -> Dict[str, Any]:
+def check_coderabbit_progress(
+    owner: str,
+    repo: str,
+    pr_num: int,
+    cache_path: Optional[Path] = None,
+    now: Optional[float] = None,
+) -> Dict[str, Any]:
     """Inspect top-level issue comments to see if CodeRabbit is running, rate-limited, skipped, or done."""
     endpoint = f"repos/{owner}/{repo}/issues/{pr_num}/comments"
     code, out, err = run_gh_cmd(["api", "--paginate", endpoint])
@@ -218,7 +395,23 @@ def check_coderabbit_progress(owner: str, repo: str, pr_num: int) -> Dict[str, A
             "run_id": None,
         }
 
-    return _classify_coderabbit_comments(comments)
+    progress = _classify_coderabbit_comments(comments)
+    state = progress.get("state")
+    if state == "rate_limited":
+        _save_cooldown_entry(
+            owner, repo, pr_num, progress.get("reset_in"), progress.get("updated_at"), cache_path=cache_path, now=now
+        )
+    elif state in ("in_progress", "completed"):
+        _clear_cooldown_entry(owner, repo, cache_path=cache_path)
+    elif state in ("skipped", "missing"):
+        cached = _load_cooldown_entry(owner, repo, cache_path=cache_path, now=now)
+        if cached is not None:
+            remaining = cached["remaining_human"]
+            progress["rate_limited"] = True
+            progress["cached_cooldown"] = True
+            progress["reset_in"] = remaining
+            progress["status"] = f"{progress['status']} (cached rate-limit cooldown: {remaining} remaining)"
+    return progress
 
 
 def _parse_gh_json_stream(raw: str) -> Optional[List[Dict[str, Any]]]:
@@ -288,6 +481,8 @@ def evaluate_coderabbit_trigger(
     repo: str,
     pr_num: int,
     max_files: int = CODERABBIT_FREE_TIER_MAX_FILES,
+    cache_path: Optional[Path] = None,
+    now: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Determine whether a manual '@coderabbitai review' trigger is needed and allowed."""
     code, out, err = run_gh_cmd([
@@ -317,6 +512,7 @@ def evaluate_coderabbit_trigger(
         status = check_run["status"]
         conclusion = check_run["conclusion"]
         if status in ("queued", "in_progress"):
+            _clear_cooldown_entry(owner, repo, cache_path=cache_path)
             return {
                 "should_trigger": False,
                 "triggered": False,
@@ -327,6 +523,7 @@ def evaluate_coderabbit_trigger(
                 "reason": f"CodeRabbit check run already {status}",
             }
         if status == "completed" and conclusion in ("success", "neutral"):
+            _clear_cooldown_entry(owner, repo, cache_path=cache_path)
             return {
                 "should_trigger": False,
                 "triggered": False,
@@ -347,6 +544,9 @@ def evaluate_coderabbit_trigger(
         reset_in = progress.get("reset_in")
         updated_at = progress.get("updated_at") or ""
         if not commit_date or not updated_at or updated_at >= commit_date:
+            _save_cooldown_entry(
+                owner, repo, pr_num, reset_in, updated_at or None, cache_path=cache_path, now=now
+            )
             reason = (
                 f"CodeRabbit rate limit reached; next included review available in {reset_in}"
                 if reset_in
@@ -356,6 +556,7 @@ def evaluate_coderabbit_trigger(
                 "should_trigger": False,
                 "triggered": False,
                 "rate_limited": True,
+                "cached_cooldown": False,
                 "reset_in": reset_in,
                 "head_sha": head_sha,
                 "changed_files": changed_files,
@@ -363,11 +564,27 @@ def evaluate_coderabbit_trigger(
                 "reason": reason,
             }
 
+    cached_cooldown = _load_cooldown_entry(owner, repo, cache_path=cache_path, now=now)
+    if cached_cooldown is not None:
+        remaining = cached_cooldown["remaining_human"]
+        return {
+            "should_trigger": False,
+            "triggered": False,
+            "rate_limited": True,
+            "cached_cooldown": True,
+            "reset_in": remaining,
+            "head_sha": head_sha,
+            "changed_files": changed_files,
+            "check_run": check_run,
+            "reason": f"CodeRabbit rate-limit cooldown active (cached); next included review available in {remaining}",
+        }
+
     if has_trigger:
         return {
             "should_trigger": False,
             "triggered": False,
             "rate_limited": False,
+            "cached_cooldown": False,
             "head_sha": head_sha,
             "changed_files": changed_files,
             "check_run": check_run,
@@ -383,6 +600,7 @@ def evaluate_coderabbit_trigger(
         "should_trigger": True,
         "triggered": False,
         "rate_limited": False,
+        "cached_cooldown": False,
         "head_sha": head_sha,
         "changed_files": changed_files,
         "check_run": check_run,

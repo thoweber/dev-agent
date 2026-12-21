@@ -128,7 +128,7 @@ Before pushing any commit, verify that all local checks pass in accordance with 
      ./scripts/check_pr_reviews.py --trigger-if-needed
      ```
      * If `changedFiles >= 100`, do **NOT** trigger `@coderabbitai review` — stop and advise the maintainer to split the PR or review incrementally.
-     * If the latest CodeRabbit summary comment reports a **rate limit** (`rate limited by coderabbit.ai` / `Review limit reached`), do **NOT** re-trigger `@coderabbitai review` — report the reset window (e.g. `Next included review available in 39 minutes.`) and either wait until reset or hand off clearly noting that CodeRabbit is rate-limited.
+     * If the latest CodeRabbit summary comment reports a **rate limit** (`rate limited by coderabbit.ai` / `Review limit reached`), do **NOT** re-trigger `@coderabbitai review` — report the reset window (e.g. `Next included review available in 39 minutes.`) and either wait until reset or hand off clearly noting that CodeRabbit is rate-limited. The script caches active cooldown windows per repository in `~/.cache/dev-agent/coderabbit-cooldown.json` (override via `CODERABBIT_COOLDOWN_CACHE_PATH`) so subsequent pushes that revert the sticky comment to `skip review` still back off until expiry or until a review completes.
      * If the CodeRabbit Check Run is `queued`, `in_progress`, or `completed` (`success`/`neutral`), do **NOT** trigger.
      * If no Check Run exists or `conclusion == "skipped"` (and not rate-limited), the script posts `@coderabbitai review` **at most once per `<HEAD_SHA>`**.
 

@@ -5,6 +5,7 @@ Unit tests for scripts/check_pr_reviews.py
 
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -17,6 +18,18 @@ import check_pr_reviews
 
 
 class TestCheckPrReviews(unittest.TestCase):
+
+    def setUp(self):
+        self._cache_dir = tempfile.TemporaryDirectory()
+        self.cache_path = Path(self._cache_dir.name) / "coderabbit-cooldown.json"
+        self._cache_patcher = patch.object(
+            check_pr_reviews, "default_cooldown_cache_path", return_value=self.cache_path
+        )
+        self._cache_patcher.start()
+
+    def tearDown(self):
+        self._cache_patcher.stop()
+        self._cache_dir.cleanup()
 
     # -------------------------------------------------------------------------
     # extract_outside_diff_section tests
@@ -749,6 +762,123 @@ Fix old bug
             result = check_pr_reviews.evaluate_coderabbit_trigger("o", "r", 42)
         self.assertTrue(result["should_trigger"])
         self.assertFalse(result["rate_limited"])
+
+    def test_cooldown_cache_persists_across_skip_review_overwrite_and_expires(self):
+        base_now = check_pr_reviews._parse_iso_timestamp("2026-12-20T22:52:48Z")
+        rate_limited_comment = json.dumps([
+            {
+                "user": {"login": "coderabbitai[bot]"},
+                "body": (
+                    "<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n"
+                    "> ## Review limit reached\n"
+                    "> **Next included review available in 39 minutes.**"
+                ),
+                "created_at": "2026-12-20T22:50:13Z",
+                "updated_at": "2026-12-20T22:52:48Z",
+            }
+        ])
+        skipped_comment = json.dumps([
+            {
+                "user": {"login": "coderabbitai[bot]"},
+                "body": (
+                    "<!-- This is an auto-generated comment: skip review by coderabbit.ai -->\n"
+                    "This repository does not receive automatic reviews because it has fewer than 10 stars."
+                ),
+                "created_at": "2026-12-20T22:50:13Z",
+                "updated_at": "2026-12-20T22:56:49Z",
+            }
+        ])
+
+        # 1. Record rate limit from first check
+        with patch.object(check_pr_reviews, "run_gh_cmd", return_value=(0, rate_limited_comment, "")):
+            progress = check_pr_reviews.check_coderabbit_progress(
+                "o", "r", 42, cache_path=self.cache_path, now=base_now
+            )
+        self.assertTrue(progress["rate_limited"])
+        self.assertTrue(self.cache_path.is_file())
+
+        # 2. 10 minutes later, sticky comment was overwritten with skip review; cache still blocks trigger
+        ten_min_later = base_now + 600
+        with patch.object(
+            check_pr_reviews,
+            "run_gh_cmd",
+            side_effect=[
+                (0, '{"headRefOid":"def456","changedFiles":14}', ""),
+                (0, '{"check_runs":[{"name":"CodeRabbit","status":"completed","conclusion":"skipped","output":{}}]}', ""),
+                (0, "2026-12-20T22:56:40Z", ""),
+                (0, skipped_comment, ""),
+            ],
+        ):
+            decision = check_pr_reviews.evaluate_coderabbit_trigger(
+                "o", "r", 42, cache_path=self.cache_path, now=ten_min_later
+            )
+        self.assertFalse(decision["should_trigger"])
+        self.assertTrue(decision["rate_limited"])
+        self.assertTrue(decision["cached_cooldown"])
+        self.assertEqual(decision["reset_in"], "29 minutes")
+        self.assertIn("cached", decision["reason"])
+
+        # 3. check_coderabbit_progress also surfaces cached cooldown on skip review
+        with patch.object(check_pr_reviews, "run_gh_cmd", return_value=(0, skipped_comment, "")):
+            skip_progress = check_pr_reviews.check_coderabbit_progress(
+                "o", "r", 42, cache_path=self.cache_path, now=ten_min_later
+            )
+        self.assertTrue(skip_progress["rate_limited"])
+        self.assertTrue(skip_progress["cached_cooldown"])
+        self.assertIn("29 minutes remaining", skip_progress["status"])
+
+        # 4. After cooldown expires, triggering is allowed again
+        after_expiry = base_now + 40 * 60
+        with patch.object(
+            check_pr_reviews,
+            "run_gh_cmd",
+            side_effect=[
+                (0, '{"headRefOid":"def456","changedFiles":14}', ""),
+                (0, '{"check_runs":[{"name":"CodeRabbit","status":"completed","conclusion":"skipped","output":{}}]}', ""),
+                (0, "2026-12-20T23:33:00Z", ""),
+                (0, skipped_comment, ""),
+            ],
+        ):
+            expired_decision = check_pr_reviews.evaluate_coderabbit_trigger(
+                "o", "r", 42, cache_path=self.cache_path, now=after_expiry
+            )
+        self.assertTrue(expired_decision["should_trigger"])
+        self.assertFalse(expired_decision["rate_limited"])
+
+    def test_cooldown_cache_clears_on_successful_check_run_and_parses_durations(self):
+        base_now = check_pr_reviews._parse_iso_timestamp("2026-12-20T22:52:48Z")
+        check_pr_reviews._save_cooldown_entry(
+            "o", "r", 42, "1 hour and 15 minutes", "2026-12-20T22:52:48Z", cache_path=self.cache_path, now=base_now
+        )
+        self.assertEqual(check_pr_reviews._parse_reset_duration_seconds("1 hour and 15 minutes"), 4500)
+        self.assertEqual(check_pr_reviews._parse_reset_duration_seconds("45 seconds"), 45)
+        self.assertEqual(
+            check_pr_reviews._parse_reset_duration_seconds("soon"),
+            check_pr_reviews.CODERABBIT_DEFAULT_COOLDOWN_SECONDS,
+        )
+        self.assertEqual(check_pr_reviews._format_remaining_seconds(4500), "1 hour 15 minutes")
+        self.assertEqual(check_pr_reviews._format_remaining_seconds(3600), "1 hour")
+        self.assertEqual(check_pr_reviews._format_remaining_seconds(45), "45 seconds")
+
+        with patch.object(
+            check_pr_reviews,
+            "run_gh_cmd",
+            side_effect=[
+                (0, '{"headRefOid":"abc123","changedFiles":10}', ""),
+                (0, '{"check_runs":[{"name":"CodeRabbit","status":"completed","conclusion":"success","output":{}}]}', ""),
+            ],
+        ):
+            result = check_pr_reviews.evaluate_coderabbit_trigger(
+                "o", "r", 42, cache_path=self.cache_path, now=base_now + 60
+            )
+        self.assertFalse(result["should_trigger"])
+        self.assertIsNone(
+            check_pr_reviews._load_cooldown_entry("o", "r", cache_path=self.cache_path, now=base_now + 60)
+        )
+
+    def test_cooldown_cache_tolerates_corrupt_json(self):
+        self.cache_path.write_text("{not valid json", encoding="utf-8")
+        self.assertIsNone(check_pr_reviews._load_cooldown_entry("o", "r", cache_path=self.cache_path))
 
 
 if __name__ == "__main__":
